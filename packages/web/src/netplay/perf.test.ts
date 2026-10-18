@@ -97,6 +97,31 @@ describe("createPerfMeter", () => {
     expect(meter.snapshot().raf.fps).toBe(10);
   });
 
+  it("separates active ticks (which stepped a frame) from waiting ticks", () => {
+    let clock = 0;
+    const meter = createPerfMeter({ now: () => clock });
+
+    // Waiting tick: no core.step, only scheduling overhead.
+    meter.measure("tick", () => {
+      clock += 1;
+    });
+    // Active tick: one stepped frame.
+    meter.measure("tick", () => {
+      meter.measure("step", () => {
+        clock += 12;
+      });
+      clock += 4;
+    });
+
+    const snapshot = meter.snapshot();
+    expect(snapshot.samples).toBe(2);
+    expect(snapshot.activeSamples).toBe(1);
+    expect(snapshot.activeTick.meanMs).toBe(16);
+    expect(snapshot.activeParts.step).toBe(12);
+    expect(snapshot.activeOutsideCoreMs).toBe(4);
+    expect(snapshot.activeOutsideCorePct).toBe(25);
+  });
+
   it("returns a copy and clears on reset", () => {
     let clock = 0;
     const meter = createPerfMeter({ now: () => clock });

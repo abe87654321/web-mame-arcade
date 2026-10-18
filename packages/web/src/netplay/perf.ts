@@ -34,6 +34,20 @@ export interface PerfSnapshot {
     p95Ms: number;
     maxMs: number;
   };
+  /** Ticks that stepped at least one frame (waiting ticks excluded). */
+  activeSamples: number;
+  /** Tick duration over active ticks only; a waiting tick is not a budget. */
+  activeTick: {
+    meanMs: number;
+    p95Ms: number;
+    maxMs: number;
+  };
+  /** Mean ms per active tick spent in each named part. */
+  activeParts: PerfParts;
+  /** Mean ms per active tick outside `core.step`. */
+  activeOutsideCoreMs: number | null;
+  /** `activeOutsideCoreMs` as a percentage of the active tick. */
+  activeOutsideCorePct: number | null;
   /** Mean ms per tick spent in each named part. */
   parts: PerfParts;
   /** Mean ms per tick not attributed to a named part (JS/GC/scheduling). */
@@ -93,8 +107,10 @@ export function createPerfMeter(deps: PerfDeps): PerfMeter {
   const windowMs = deps.windowMs ?? DEFAULT_WINDOW_MS;
   const arrivals: number[] = [];
   const tickSamples: number[] = [];
+  const activeTickSamples: number[] = [];
   const partTotals = emptyParts();
   let tickTotal = 0;
+  let activeTickTotal = 0;
   let longestGapMs = 0;
   let gapsOver50 = 0;
   let lastRafAt: number | null = null;
@@ -115,6 +131,7 @@ export function createPerfMeter(deps: PerfDeps): PerfMeter {
 
     measure<T>(part: PerfMeasurePart, fn: () => T): T {
       const startedAt = deps.now();
+      const stepBefore = partTotals.step;
       try {
         return fn();
       } finally {
@@ -122,6 +139,12 @@ export function createPerfMeter(deps: PerfDeps): PerfMeter {
         if (part === "tick") {
           tickTotal += elapsed;
           tickSamples.push(elapsed);
+          // A tick that stepped at least one frame is the only one whose
+          // duration is a frame budget; waiting ticks are mostly idle.
+          if (partTotals.step > stepBefore) {
+            activeTickTotal += elapsed;
+            activeTickSamples.push(elapsed);
+          }
         } else {
           partTotals[part] += elapsed;
         }
@@ -130,16 +153,27 @@ export function createPerfMeter(deps: PerfDeps): PerfMeter {
 
     snapshot(): PerfSnapshot {
       const samples = tickSamples.length;
+      const activeSamples = activeTickSamples.length;
       const meanTick = samples > 0 ? tickTotal / samples : 0;
+      const meanActiveTick =
+        activeSamples > 0 ? activeTickTotal / activeSamples : 0;
       const parts = emptyParts();
+      const activeParts = emptyParts();
       let partSum = 0;
       for (const part of PARTS) {
         parts[part] = samples > 0 ? partTotals[part] / samples : 0;
+        activeParts[part] =
+          activeSamples > 0 ? partTotals[part] / activeSamples : 0;
         partSum += partTotals[part];
       }
       const sorted = [...tickSamples].sort((a, b) => a - b);
+      const sortedActive = [...activeTickSamples].sort((a, b) => a - b);
       const outsideCore =
         samples > 0 ? Math.max(0, (tickTotal - partTotals.step) / samples) : null;
+      const activeOutsideCore =
+        activeSamples > 0
+          ? Math.max(0, (activeTickTotal - partTotals.step) / activeSamples)
+          : null;
       const span =
         arrivals.length > 1
           ? (arrivals[arrivals.length - 1] ?? 0) - (arrivals[0] ?? 0)
@@ -160,6 +194,18 @@ export function createPerfMeter(deps: PerfDeps): PerfMeter {
           p95Ms: percentile(sorted, 0.95),
           maxMs: sorted[sorted.length - 1] ?? 0,
         },
+        activeSamples,
+        activeTick: {
+          meanMs: meanActiveTick,
+          p95Ms: percentile(sortedActive, 0.95),
+          maxMs: sortedActive[sortedActive.length - 1] ?? 0,
+        },
+        activeParts,
+        activeOutsideCoreMs: activeOutsideCore,
+        activeOutsideCorePct:
+          activeOutsideCore !== null && meanActiveTick > 0
+            ? (activeOutsideCore / meanActiveTick) * 100
+            : null,
         parts,
         residualMs:
           samples > 0 ? Math.max(0, (tickTotal - partSum) / samples) : null,
@@ -174,8 +220,10 @@ export function createPerfMeter(deps: PerfDeps): PerfMeter {
     reset(): void {
       arrivals.length = 0;
       tickSamples.length = 0;
+      activeTickSamples.length = 0;
       for (const part of PARTS) partTotals[part] = 0;
       tickTotal = 0;
+      activeTickTotal = 0;
       longestGapMs = 0;
       gapsOver50 = 0;
       lastRafAt = null;
