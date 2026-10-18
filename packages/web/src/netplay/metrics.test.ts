@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { createMetrics } from "./metrics";
 
 /** A decoded input packet's diagnostic fields. */
-function packet(ackFrame: number, firstFrame: number) {
-  return { ackFrame, firstFrame };
+function packet(ackFrame: number, firstFrame: number, endFrame?: number) {
+  return endFrame === undefined
+    ? { ackFrame, firstFrame }
+    : { ackFrame, firstFrame, endFrame };
 }
 
 describe("createMetrics", () => {
@@ -14,7 +16,7 @@ describe("createMetrics", () => {
     metrics.onPeerPacket(1, packet(10, 4), "p2p", 1050);
 
     expect(metrics.snapshot(12).peers).toEqual([
-      expect.objectContaining({ slot: 1, rttMs: 50 }),
+      expect.objectContaining({ slot: 1, rttMs: 50, rttInformational: true }),
     ]);
   });
 
@@ -36,17 +38,94 @@ describe("createMetrics", () => {
     expect(metrics.snapshot(0).peers[0]).toMatchObject({ slot: 1, rttMs: null });
   });
 
-  it("counts lost packets from gaps in the firstFrame series", () => {
-    const metrics = createMetrics({ mySlot: 0, players: [0, 1], now: () => 0 });
+  it("counts lost frames from gaps in the firstFrame series", () => {
+    const metrics = createMetrics({
+      mySlot: 0,
+      players: [0, 1],
+      now: () => 0,
+      lossGraceFrames: 0,
+    });
 
     metrics.onPeerPacket(1, packet(0, 0), "p2p", 0);
     metrics.onPeerPacket(1, packet(0, 1), "p2p", 16);
-    // Frames 2..4 never arrived as new packets: three gaps.
+    // Frames 2..4 never arrived as new packets.
     metrics.onPeerPacket(1, packet(0, 5), "p2p", 100);
 
     expect(metrics.snapshot(0).peers[0]).toMatchObject({
       lost: 3,
+      lostAfterBoth: 3,
       received: 3,
+    });
+  });
+
+  it("tracks P2P and relay gaps separately", () => {
+    const metrics = createMetrics({ mySlot: 0, players: [0, 1], now: () => 0 });
+
+    metrics.onPeerPacket(1, packet(0, 0), "p2p", 0);
+    metrics.onPeerPacket(1, packet(0, 1), "p2p", 16);
+    metrics.onPeerPacket(1, packet(0, 5), "p2p", 32);
+    metrics.onPeerPacket(1, packet(0, 5), "relay", 48);
+
+    expect(metrics.snapshot(0).peers[0]).toMatchObject({
+      p2p: 3,
+      relay: 1,
+      p2pGaps: 3,
+      relayGaps: 0,
+    });
+  });
+
+  it("does not count a frame lost when the other path fills it", () => {
+    const metrics = createMetrics({ mySlot: 0, players: [0, 1], now: () => 0 });
+
+    metrics.onPeerPacket(1, packet(0, 0), "p2p", 0);
+    // P2P jumps to frame 10, leaving 1..9 missing on that path.
+    metrics.onPeerPacket(1, packet(0, 10), "p2p", 16);
+    // The relay delivers the missing range before the grace window closes.
+    metrics.onPeerPacket(1, packet(0, 1, 9), "relay", 32);
+
+    expect(metrics.snapshot(0).peers[0]).toMatchObject({
+      p2pGaps: 9,
+      lost: 0,
+      lostAfterBoth: 0,
+    });
+  });
+
+  it("counts a frame lost only after both paths miss it past the grace window", () => {
+    const metrics = createMetrics({ mySlot: 0, players: [0, 1], now: () => 0 });
+
+    metrics.onPeerPacket(1, packet(0, 0), "p2p", 0);
+    metrics.onPeerPacket(1, packet(0, 10), "p2p", 16);
+
+    // Highest is 10 and grace is 8, so frames 1 and 2 are finalised as missing.
+    expect(metrics.snapshot(0).peers[0]).toMatchObject({
+      lost: 2,
+      lostAfterBoth: 2,
+    });
+  });
+
+  it("suppresses duplicate packets that carry no new frame", () => {
+    const metrics = createMetrics({ mySlot: 0, players: [0, 1], now: () => 0 });
+
+    metrics.onPeerPacket(1, packet(0, 4, 6), "p2p", 0);
+    metrics.onPeerPacket(1, packet(0, 4, 6), "p2p", 16);
+
+    expect(metrics.snapshot(0).peers[0]).toMatchObject({
+      received: 2,
+      duplicates: 1,
+      p2pGaps: 0,
+    });
+  });
+
+  it("treats a missing endFrame as a single-frame packet", () => {
+    const metrics = createMetrics({ mySlot: 0, players: [0, 1], now: () => 0 });
+
+    metrics.onPeerPacket(1, packet(0, 7), "p2p", 0);
+    metrics.onPeerPacket(1, packet(0, 8), "p2p", 16);
+
+    expect(metrics.snapshot(0).peers[0]).toMatchObject({
+      lostAfterBoth: 0,
+      p2pGaps: 0,
+      duplicates: 0,
     });
   });
 

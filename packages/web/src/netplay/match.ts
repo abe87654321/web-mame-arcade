@@ -780,7 +780,15 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       if (metrics) {
         try {
           const packet = decodeInput(bytes);
-          metrics.onPeerPacket(packet.player, packet, source, deps.now());
+          metrics.onPeerPacket(
+            packet.player,
+            {
+              ...packet,
+              endFrame: packet.firstFrame + packet.inputs.length - 1,
+            },
+            source,
+            deps.now(),
+          );
         } catch {
           // Malformed/foreign packets are dropped by the lockstep too.
         }

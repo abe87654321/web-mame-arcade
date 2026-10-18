@@ -16,19 +16,50 @@ export interface PacketView {
   ackFrame: number;
   /** Frame of the packet's oldest carried input. */
   firstFrame: number;
+  /**
+   * Frame of the packet's newest carried input. Optional for older callers;
+   * defaults to `firstFrame` (a single-frame packet).
+   */
+  endFrame?: number;
+}
+
+/** Per-path packet counters (T54). */
+export interface PathMetrics {
+  /** Packets received over this path. */
+  received: number;
+  /** New frames this path skipped between packets (a gap estimate). */
+  gaps: number;
+  /** Highest firstFrame seen on this path. */
+  highestFirst: number;
 }
 
 export interface PeerMetrics {
   slot: number;
-  /** Latest measured round-trip time in ms, or null until an ack lands. */
+  /**
+   * Latest round-trip estimate from the packet `ack_frame`, in ms, or null.
+   * Informational only: in lockstep the sender's ack is its own current frame,
+   * not a real network RTT (T54).
+   */
   rttMs: number | null;
+  /** True when `rttMs` is the informational ack estimate (always true now). */
+  rttInformational: boolean;
   /** Smoothed inter-arrival deviation in ms, or null with < 2 packets. */
   jitterMs: number | null;
-  /** Packets implied missing by gaps in the peer's `firstFrame` series. */
+  /** Frames still missing after both paths, past the grace window (T54). */
   lost: number;
+  /** Alias of `lost`, so the dual-path meaning is explicit at call sites. */
+  lostAfterBoth: number;
   received: number;
   p2p: number;
   relay: number;
+  /** New frames skipped on the P2P path (gap estimate, not true loss). */
+  p2pGaps: number;
+  /** New frames skipped on the relay path (gap estimate, not true loss). */
+  relayGaps: number;
+  /** Packets that carried no frame not already seen on either path. */
+  duplicates: number;
+  p2pInfo: PathMetrics;
+  relayInfo: PathMetrics;
 }
 
 export interface MetricsSnapshot {
@@ -44,6 +75,12 @@ export interface MetricsDeps {
   mySlot: number;
   players: readonly number[];
   now: () => number;
+  /**
+   * Frames to keep undecided before declaring one lost on both paths. The
+   * input packet repeats the last 8 frames, so a gap on one path is usually
+   * filled by the other within that window (T54); default 8.
+   */
+  lossGraceFrames?: number;
 }
 
 export interface Metrics {
@@ -63,11 +100,23 @@ export interface Metrics {
 interface PeerState {
   rttMs: number | null;
   jitterMs: number | null;
-  lost: number;
   received: number;
   p2p: number;
   relay: number;
-  highestFirst: number;
+  duplicates: number;
+  p2pInfo: PathMetrics;
+  relayInfo: PathMetrics;
+  /** Newest frame seen on either path. */
+  highestFrame: number;
+  /** Frames up to this one have been classified (seen or lost). */
+  finalisedThrough: number;
+  /** Frames observed on either path (bounded; older ones are pruned). */
+  seen: Set<number>;
+  /**
+   * Frames classified as lost after the grace window but still correctable by
+   * a late packet on the other path. The count is `lostAfterBoth`.
+   */
+  lostFrames: Set<number>;
   lastArrival: number | null;
   lastDelta: number | null;
 }
@@ -75,16 +124,28 @@ interface PeerState {
 /** Keep at most this many local frame send-times (older acks are forgotten). */
 const SENT_WINDOW = 512;
 const JITTER_SMOOTHING = 0.9;
+const DEFAULT_LOSS_GRACE_FRAMES = 8;
+/** Bound the frame/loss sets so a long match cannot grow telemetry forever. */
+const FRAME_WINDOW = 4096;
+
+function freshPath(): PathMetrics {
+  return { received: 0, gaps: 0, highestFirst: -1 };
+}
 
 function freshPeer(): PeerState {
   return {
     rttMs: null,
     jitterMs: null,
-    lost: 0,
     received: 0,
     p2p: 0,
     relay: 0,
-    highestFirst: -1,
+    duplicates: 0,
+    p2pInfo: freshPath(),
+    relayInfo: freshPath(),
+    highestFrame: -1,
+    finalisedThrough: -1,
+    seen: new Set(),
+    lostFrames: new Set(),
     lastArrival: null,
     lastDelta: null,
   };
@@ -94,6 +155,10 @@ export function createMetrics(deps: MetricsDeps): Metrics {
   const peers = new Map<number, PeerState>();
   /** frame -> local wall-clock time it was scheduled (insertion ordered). */
   const sentAt = new Map<number, number>();
+  const lossGraceFrames = Math.max(
+    0,
+    Math.floor(deps.lossGraceFrames ?? DEFAULT_LOSS_GRACE_FRAMES),
+  );
   let framesSent = 0;
 
   function ensure(player: number): PeerState {
@@ -130,17 +195,66 @@ export function createMetrics(deps: MetricsDeps): Metrics {
       if (source === "p2p") state.p2p += 1;
       else state.relay += 1;
 
-      // Loss: a strictly forward jump means packets that never arrived as new
-      // data. Reordered/overlapping packets never move `highestFirst` backwards,
-      // so they are not miscounted as loss.
-      if (
-        state.highestFirst >= 0 &&
-        packet.firstFrame > state.highestFirst + 1
-      ) {
-        state.lost += packet.firstFrame - state.highestFirst - 1;
+      // Per-path gap estimate: a strictly forward jump means this path never
+      // carried the frame as new data. It is not true loss while the other
+      // path can still fill it (T54).
+      const path = source === "p2p" ? state.p2pInfo : state.relayInfo;
+      path.received += 1;
+      if (path.highestFirst >= 0 && packet.firstFrame > path.highestFirst + 1) {
+        path.gaps += packet.firstFrame - path.highestFirst - 1;
       }
-      if (packet.firstFrame > state.highestFirst) {
-        state.highestFirst = packet.firstFrame;
+      if (packet.firstFrame > path.highestFirst) {
+        path.highestFirst = packet.firstFrame;
+      }
+
+      const firstFrame = packet.firstFrame;
+      const endFrame = Math.max(firstFrame, packet.endFrame ?? firstFrame);
+      // The very first frame we ever see is the baseline: earlier frames are
+      // not "lost", we simply joined the stream there.
+      if (state.highestFrame < 0) state.finalisedThrough = firstFrame - 1;
+
+      let newFrames = false;
+      for (let frame = firstFrame; frame <= endFrame; frame++) {
+        if (!state.seen.has(frame)) {
+          state.seen.add(frame);
+          newFrames = true;
+        }
+        // A late packet on the other path can still rescue a frame that was
+        // provisionally counted lost; remove it rather than double-count.
+        state.lostFrames.delete(frame);
+      }
+      if (!newFrames) state.duplicates += 1;
+      if (endFrame > state.highestFrame) state.highestFrame = endFrame;
+
+      // Effective loss: a frame is only provisionally lost once both paths had
+      // their chance and the grace window (the packet redundancy span) passed.
+      // `lostFrames` keeps the decision reversible for a late packet.
+      const finaliseThrough = state.highestFrame - lossGraceFrames;
+      if (finaliseThrough > state.finalisedThrough) {
+        for (
+          let frame = state.finalisedThrough + 1;
+          frame <= finaliseThrough;
+          frame++
+        ) {
+          if (!state.seen.has(frame)) state.lostFrames.add(frame);
+        }
+        for (const frame of state.seen) {
+          if (frame <= finaliseThrough) state.seen.delete(frame);
+        }
+        state.finalisedThrough = finaliseThrough;
+      }
+
+      // Keep the sets bounded on a long match; frames this old are no longer
+      // correctable by the 8-frame redundancy anyway.
+      while (state.seen.size > FRAME_WINDOW) {
+        const oldest = state.seen.values().next().value;
+        if (oldest === undefined) break;
+        state.seen.delete(oldest);
+      }
+      while (state.lostFrames.size > FRAME_WINDOW) {
+        const oldest = state.lostFrames.values().next().value;
+        if (oldest === undefined) break;
+        state.lostFrames.delete(oldest);
       }
 
       // RTT: the peer's ack names one of our frames; we timed when we sent it.
@@ -170,14 +284,24 @@ export function createMetrics(deps: MetricsDeps): Metrics {
       for (const slot of [...deps.players].sort((a, b) => a - b)) {
         if (slot === deps.mySlot) continue;
         const state = peers.get(slot);
+        const p2pInfo = state?.p2pInfo ?? freshPath();
+        const relayInfo = state?.relayInfo ?? freshPath();
+        const lost = state?.lostFrames.size ?? 0;
         list.push({
           slot,
           rttMs: state?.rttMs ?? null,
+          rttInformational: true,
           jitterMs: state?.jitterMs ?? null,
-          lost: state?.lost ?? 0,
+          lost,
+          lostAfterBoth: lost,
           received: state?.received ?? 0,
           p2p: state?.p2p ?? 0,
           relay: state?.relay ?? 0,
+          p2pGaps: p2pInfo.gaps,
+          relayGaps: relayInfo.gaps,
+          duplicates: state?.duplicates ?? 0,
+          p2pInfo: { ...p2pInfo },
+          relayInfo: { ...relayInfo },
         });
       }
       return { frame, framesSent, peers: list };
