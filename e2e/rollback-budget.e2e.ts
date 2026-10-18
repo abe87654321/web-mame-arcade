@@ -36,6 +36,8 @@ interface Budget {
   saveMs: number;
   loadMs: number;
   hashMs: number;
+  /** JS-side upper/lower proxy for the per-tick save/hash allocation (T54). */
+  allocMs: number;
   stepMs: number;
   silentStepMs: number;
   /** OSD presentation inferred from the normal/silent step difference (T54). */
@@ -116,6 +118,15 @@ for (const entry of games) {
         const hashMs = avg(() => {
           core.hash();
         });
+        // `saveState()`/`netplay_hash()` allocate their buffers in JS/C++ on
+        // every call (netplay_post.js `_malloc` + `HEAPU8.slice`). A plain JS
+        // allocation of the same size is a conservative proxy for the part a
+        // reusable buffer could remove.
+        let sink: Uint8Array | null = null;
+        const allocMs = avg(() => {
+          sink = new Uint8Array(bytes);
+        });
+        if (sink === null) throw new Error("allocation proxy was optimized away");
 
         const measureSteps = (silent: boolean): number => {
           core.load(boot, -1);
@@ -149,6 +160,7 @@ for (const entry of games) {
           saveMs,
           loadMs,
           hashMs,
+          allocMs,
           stepMs,
           silentStepMs,
           presentMs,
