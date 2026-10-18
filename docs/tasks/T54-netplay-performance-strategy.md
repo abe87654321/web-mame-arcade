@@ -310,13 +310,16 @@ authoritative real-window check.
 
 A first manual real-window check is recorded in `core/spike/README.md`. On a
 144 Hz monitor with `raiden` (rollback): solo was normal at a 15.4 ms active
-tick and 0.85 ms outside `core.step`; two players on the **same PC** raised
-`core.step` to 25.0 ms while outside-core stayed at 1.7 ms and produced a
-`stall-escalate` recovery (1 689 ms max tick). This confirms the decision:
-the removable main-thread share is still <2 ms, and the two-window result is
-inflated by same-PC CPU contention. A P2 dump and a two-machine run are still
-needed to separate CPU contention from the network; neither is expected to
-change the no-go for Option 3. If a two-machine run contradicts the ~2 ms
+tick and 0.85 ms outside `core.step`; two players on **two separate machines**
+raised the active tick to 26.7 ms while outside-core stayed at 1.7 ms and
+produced a `stall-escalate` recovery (1 689 ms max tick). `activeParts.step` is
+step work per active tick, not one step: the single-step probe is ~13 ms, so the
+25 ms mean indicates catch-up bursts (more than one step in some ticks) and/or
+rollback re-simulation, not JS isolation. This confirms the decision: the
+removable main-thread share is still <2 ms. A P2 dump is still needed to see
+which side waits and whether both peers inflate; neither is expected to change
+the no-go for Option 3, but the two-machine result is a real pacing/catch-up
+signal for the follow-up work. If a two-machine run contradicts the ~2 ms
 outside-core result, reopen this decision before starting either implementation.
 
 ## Non-goals
