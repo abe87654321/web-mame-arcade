@@ -308,9 +308,16 @@ authoritative real-window check.
 | **Option 4 — T45 server-authoritative native MAME + video** | **NO-GO as the default; keep as a pilot option** | Client-side cost is acceptable for same-region casual play, and no driver in this set requires it. Trigger: ranked/competitive integrity, cross-region play, weak clients, or a driver that cannot be made netplay-safe client-side. Latency assumption stays `RTT + 40–100 ms`; cost stays one server sim + video stream per player (prior estimate: ~2.7 TB/day at 100 × 720p60 @ 2.5 Mbps, ~13 GPUs at 8 encodes/GPU). |
 | **Neither — keep lockstep/rollback and fix cheap items** | **Selected** | The measured tick is dominated by emulation, not main-thread overhead. Continue T29-style visibility/pacing work and the T28/T54 metrics. Revisit at the triggers above. |
 
-The manual two-window run in `core/spike/README.md` should confirm the visible
-numbers; if it contradicts the ~2 ms outside-core result, reopen this decision
-before starting either implementation.
+A first manual real-window check is recorded in `core/spike/README.md`. On a
+144 Hz monitor with `raiden` (rollback): solo was normal at a 15.4 ms active
+tick and 0.85 ms outside `core.step`; two players on the **same PC** raised
+`core.step` to 25.0 ms while outside-core stayed at 1.7 ms and produced a
+`stall-escalate` recovery (1 689 ms max tick). This confirms the decision:
+the removable main-thread share is still <2 ms, and the two-window result is
+inflated by same-PC CPU contention. A P2 dump and a two-machine run are still
+needed to separate CPU contention from the network; neither is expected to
+change the no-go for Option 3. If a two-machine run contradicts the ~2 ms
+outside-core result, reopen this decision before starting either implementation.
 
 ## Non-goals
 

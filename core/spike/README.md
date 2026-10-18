@@ -326,3 +326,34 @@ estimates and differ by path (`rygar`/`commando`: p2p 0–3, relay 6–17;
 `duplicates` are large (the packet repeats 8 frames), which is expected. The
 ack RTT is explicitly labelled `rtt(ack)` in the overlay and is informational
 only; in one run it showed 763 ms while the real localhost RTT was near zero.
+
+### Manual real-window check (2026-10-18)
+
+Not headless: one 144 Hz Chromium window on the dev machine, `raiden`
+(rollback) in a netplay room. The solo run has no peers; the two-player run
+uses two windows on the same PC. The P2 dump for the two-player run was not
+captured, so only P1 is shown.
+
+| Scenario | Client | active samples | active tick ms | step ms | save ms | outside core ms | fps | longest gap ms | notes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| solo (no peers) | P1 | 2 525 | 15.36 | 14.51 | 0.66 | 0.85 (5.5%) | 58.6 | 363 | normal feel |
+| two players, same PC | P1 | 1 102 | 26.72 | 25.00 | 1.43 | 1.71 (6.4%) | 56.5 | 1 689 | `stall-escalate` at frames 2025 and 2290 |
+
+- Solo fits the 60 Hz budget (15.4 ms active tick) and the user reported a
+  normal feel.
+- With two players on the same PC, `core.step` nearly doubles to 25 ms while
+  everything outside `core.step` stays at **1.7 ms**. That is CPU contention
+  between two emulators (and the lockstep waiting on the slower one), not JS /
+  main-thread overhead.
+- The 1 689 ms `max tick` is the same event as the longest rAF gap and lines up
+  with `stall-escalate`: the host published a recovery snapshot and the peer
+  reloaded it. It is not a normal frame and should not be averaged into the
+  steady tick.
+- `relayGaps: 401` with `lostAfterBoth: 0` is the per-path metric working as
+  intended: a gap on the relay path was filled by P2P. `rtt(ack) = 1897 ms` is
+  informational only and is not a network RTT.
+
+This does not change the T54 decision: the removable main-thread share is
+still <2 ms. It does show that the same-PC two-window test exaggerates the
+stutter through CPU contention, and that the next pacing work must be measured
+on separate machines as well.
