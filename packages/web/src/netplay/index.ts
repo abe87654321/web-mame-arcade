@@ -43,6 +43,15 @@ export type {
   PacketView,
   PeerMetrics,
 } from "./metrics";
+export { createPerfMeter } from "./perf";
+export type {
+  PerfDeps,
+  PerfMeasurePart,
+  PerfMeter,
+  PerfPart,
+  PerfParts,
+  PerfSnapshot,
+} from "./perf";
 export { createViewer } from "./viewer";
 export type {
   Viewer,
