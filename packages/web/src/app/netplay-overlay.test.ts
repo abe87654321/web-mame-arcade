@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { PerfSnapshot } from "../netplay/perf";
 import type { ViewNode } from "../ui/view";
 import { buildNetplayOverlay, type NetplayOverlayState } from "./netplay-overlay";
 
@@ -18,11 +19,25 @@ function findAll(node: ViewNode, className: string): ViewNode[] {
   return out;
 }
 
+function perf(overrides: Partial<PerfSnapshot> = {}): PerfSnapshot {
+  return {
+    samples: 60,
+    raf: { arrivals: 61, fps: 60, longestGapMs: 34, gapsOver50: 0 },
+    tick: { meanMs: 14, p95Ms: 18, maxMs: 30 },
+    parts: { step: 6, save: 2, hash: 0, send: 1, load: 0, render: 0 },
+    residualMs: 5,
+    outsideCoreMs: 8,
+    outsideCorePct: 57.1,
+    ...overrides,
+  };
+}
+
 function state(overrides: Partial<NetplayOverlayState> = {}): NetplayOverlayState {
   return {
     frame: 120,
     status: "playing online",
     framesSent: 122,
+    perf: perf(),
     peers: [
       {
         slot: 1,
@@ -56,10 +71,13 @@ describe("buildNetplayOverlay", () => {
     const tree = buildNetplayOverlay(state());
     const rows = findAll(tree, "netplay-peer");
     expect(rows).toHaveLength(1);
-    expect(find(rows[0]!, "netplay-peer__rtt")?.text).toBe("rtt 42ms");
+    expect(find(rows[0]!, "netplay-peer__rtt")?.text).toBe("rtt(ack) 42ms");
     expect(find(rows[0]!, "netplay-peer__jitter")?.text).toBe("jit 3ms");
     expect(find(rows[0]!, "netplay-peer__loss")?.text).toBe("lost 1/120");
-    expect(find(rows[0]!, "netplay-peer__src")?.text).toBe("p2p 118 · relay 2");
+    expect(find(rows[0]!, "netplay-peer__src")?.text).toBe(
+      "p2p 118 (g3) · relay 2 (g1)",
+    );
+    expect(find(rows[0]!, "netplay-peer__dup")?.text).toBe("dup 4");
   });
 
   it("shows a dash for a peer with no samples yet", () => {
@@ -85,11 +103,23 @@ describe("buildNetplayOverlay", () => {
         ],
       }),
     );
-    expect(find(tree, "netplay-peer__rtt")?.text).toBe("rtt —");
+    expect(find(tree, "netplay-peer__rtt")?.text).toBe("rtt(ack) —");
   });
 
   it("says so when there are no peers", () => {
     const tree = buildNetplayOverlay(state({ peers: [] }));
     expect(find(tree, "netplay-empty")?.text).toBe("no peers");
+  });
+
+  it("shows fps, the longest rAF gap and the tick split", () => {
+    const tree = buildNetplayOverlay(state());
+    expect(find(tree, "netplay-fps")?.text).toBe("fps 60 · gap 34ms");
+    expect(find(tree, "netplay-tick")?.text).toBe("tick 14ms (p95 18, max 30)");
+    expect(find(tree, "netplay-outside")?.text).toBe("outside core 8ms (57%)");
+  });
+
+  it("omits the perf rows when no meter is attached", () => {
+    const tree = buildNetplayOverlay(state({ perf: undefined }));
+    expect(find(tree, "netplay-perf")).toBeUndefined();
   });
 });

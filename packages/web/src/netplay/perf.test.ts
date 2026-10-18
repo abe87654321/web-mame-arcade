@@ -75,8 +75,7 @@ describe("createPerfMeter", () => {
   });
 
   it("ignores the first rAF arrival for gap and measures gaps afterwards", () => {
-    let clock = 0;
-    const meter = createPerfMeter({ now: () => clock });
+    const meter = createPerfMeter({ now: () => 0 });
 
     meter.noteRaf(0);
     expect(meter.snapshot().raf.longestGapMs).toBe(0);

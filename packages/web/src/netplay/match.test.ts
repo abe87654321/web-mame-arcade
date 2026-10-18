@@ -3,6 +3,7 @@ import { PROTOCOL_VERSION, encodeInput } from "@wma/protocol";
 import type { Core, FrameInputs } from "../core/types";
 import { createMatch, type LobbyState, type MatchDeps, type MatchStatus } from "./match";
 import type { MetricsSnapshot } from "./metrics";
+import { createPerfMeter, type PerfSnapshot } from "./perf";
 import {
   FakePeerConnection,
   FakeWebSocket,
@@ -1023,6 +1024,63 @@ describe("createMatch (live scoreboard, T32)", () => {
     setClock(5000);
     match.tick(0x01);
     expect(core.readScore).not.toHaveBeenCalled();
+    match.close();
+  });
+
+  it("records the tick and core.step cost in the perf meter", async () => {
+    let clock = 0;
+    const perf = createPerfMeter({ now: () => clock });
+    const snapshots: PerfSnapshot[] = [];
+    const core = fakeCore();
+    const step = core.step.bind(core);
+    core.step = (frame: number, inputs: FrameInputs) => {
+      clock += 10;
+      step(frame, inputs);
+    };
+    const { socket, match } = harness(0, {
+      core,
+      now: () => clock,
+      perf,
+      perfIntervalMs: 0,
+      onPerf: (snapshot) => snapshots.push(snapshot),
+    });
+    await flush();
+    socket.emitMessage(JSON.stringify(roomState(0, [0, 1])));
+    await flush();
+    socket.emitMessage(JSON.stringify({ t: "game.start", startFrame: 0, inputDelay: 0 }));
+    await flush();
+    socket.emitMessage(peerPacket(1, 0, [0x02]));
+
+    match.tick(0x01);
+
+    const measured = perf.snapshot();
+    expect(measured.samples).toBe(1);
+    expect(measured.parts.step).toBeGreaterThanOrEqual(10);
+    expect(measured.tick.meanMs).toBeGreaterThanOrEqual(10);
+    expect(snapshots.length).toBeGreaterThan(0);
+    expect(snapshots.at(-1)?.samples).toBe(1);
+    match.close();
+  });
+
+  it("measures rAF arrivals even before the lockstep starts", async () => {
+    let clock = 0;
+    const perf = createPerfMeter({ now: () => clock });
+    const snapshots: PerfSnapshot[] = [];
+    const { socket, match } = harness(0, {
+      now: () => clock,
+      perf,
+      perfIntervalMs: 0,
+      onPerf: (snapshot) => snapshots.push(snapshot),
+    });
+    await flush();
+    socket.emitMessage(JSON.stringify(roomState(0, [0])));
+    await flush();
+
+    clock = 16;
+    match.tick(0);
+
+    expect(perf.snapshot().raf.arrivals).toBe(1);
+    expect(snapshots).toHaveLength(1);
     match.close();
   });
 });

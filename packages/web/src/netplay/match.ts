@@ -23,6 +23,7 @@ import type { Core } from "../core/types";
 import { selectInputDelay } from "./delay";
 import { createLockstep, type LockstepDeps, type NetplayLoop } from "./lockstep";
 import { createMetrics, type Metrics, type MetricsSnapshot } from "./metrics";
+import type { PerfMeter, PerfSnapshot } from "./perf";
 import { createRollback, type RollbackDegradeReason } from "./rollback";
 import { createSession, type NetplaySession } from "./session";
 import { createScoreboard, isSampleDue, type ScoreRow } from "./scoreboard";
@@ -123,6 +124,15 @@ export interface MatchDeps {
   /** Minimum gap between metrics emissions, ms; default 250 (T28). */
   metricsIntervalMs?: number;
   /**
+   * Optional DEV-only tick/rAF meter (T54). When absent, no timing wrapper is
+   * installed and the emulation path is byte-identical to before.
+   */
+  perf?: PerfMeter;
+  /** Periodic performance snapshot for the DEV overlay (T54). */
+  onPerf?: (snapshot: PerfSnapshot) => void;
+  /** Minimum gap between perf emissions, ms; default 1000 (T54). */
+  perfIntervalMs?: number;
+  /**
    * Upload a save state and return a fetchable URL (T25). Defaults to POSTing
    * to the relay's in-memory snapshot endpoint derived from `relayUrl`.
    */
@@ -170,6 +180,8 @@ export interface NetplayMatch {
   lobby(): LobbyState;
   /** The current connection metrics, or null before the match starts (T28). */
   metrics(): MetricsSnapshot | null;
+  /** The latest tick/rAF performance snapshot, or null without a meter (T54). */
+  perfSnapshot(): PerfSnapshot | null;
   /** Latest live score per reported slot, ascending (T32). */
   scores(): ScoreRow[];
   /** The underlying session (exposed for the play page / status UI). */
@@ -188,6 +200,8 @@ const DEFAULT_SNAPSHOT_INTERVAL_MS = 5000;
 const RESYNC_INTERVAL_MS = 1000;
 /** Minimum gap between dev-overlay metrics emissions (T28). */
 const DEFAULT_METRICS_INTERVAL_MS = 250;
+/** Minimum gap between DEV perf emissions (T54). */
+const DEFAULT_PERF_INTERVAL_MS = 1000;
 /** Milliseconds between a player's own live-score samples (T32). */
 const DEFAULT_SCORE_INTERVAL_MS = 1000;
 /** Rollback keeps the minimum input delay; prediction hides network RTT (T40). */
@@ -213,6 +227,36 @@ function httpBase(relayUrl: string): string {
   }
 }
 
+/**
+ * Wrap a core so its hot methods feed the T54 meter. Behaviour is unchanged:
+ * every method delegates with the same arguments and returns the same value.
+ * Only built when a DEV meter is supplied; a production match calls the core
+ * directly.
+ */
+function createTimedCore(core: Core, perf: PerfMeter): Core {
+  const timed: Core = {
+    load: ((state?: Uint8Array, frame?: number) => {
+      if (state === undefined) return core.load();
+      return perf.measure("load", () => core.load(state, frame!));
+    }) as Core["load"],
+    step: (frame, inputs) =>
+      perf.measure("step", () => core.step(frame, inputs)),
+    save: () => perf.measure("save", () => core.save()),
+    hash: () => perf.measure("hash", () => core.hash()),
+    readScore: (slot) => core.readScore(slot),
+    reset: () => core.reset(),
+    destroy: () => core.destroy(),
+  };
+  if (core.setSilent) {
+    timed.setSilent = (on) =>
+      perf.measure("render", () => core.setSilent!(on));
+  }
+  if (core.renderNow) {
+    timed.renderNow = () => perf.measure("render", () => core.renderNow!());
+  }
+  return timed;
+}
+
 export function createMatch(deps: MatchDeps): NetplayMatch {
   const startFrame = deps.startFrame ?? 0;
   const snapshotIntervalMs = deps.snapshotIntervalMs ?? DEFAULT_SNAPSHOT_INTERVAL_MS;
@@ -220,6 +264,10 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
   const scoreIntervalMs = deps.scoreIntervalMs ?? DEFAULT_SCORE_INTERVAL_MS;
   const log = deps.log;
   const inputScript = deps.inputScript;
+  const perf = deps.perf;
+  const perfIntervalMs = deps.perfIntervalMs ?? DEFAULT_PERF_INTERVAL_MS;
+  /** Timed only in DEV; otherwise the exact core object the caller passed. */
+  const core = perf ? createTimedCore(deps.core, perf) : deps.core;
   const createSnapshot =
     deps.createSnapshot ??
     (async (state: Uint8Array): Promise<string> => {
@@ -274,6 +322,8 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
   /** Connection telemetry, armed with the lockstep (T28). */
   let metrics: Metrics | null = null;
   let lastMetricsAt: number | null = null;
+  /** Last DEV perf emission, used to throttle the overlay (T54). */
+  let lastPerfAt: number | null = null;
   /** Per-peer lobby RTT (ms) measured for the adaptive input delay (T29). */
   let measuredRtts: Record<number, number> = {};
   /** Our own pause intent (tab hidden), and the relay's aggregate (T29). */
@@ -446,19 +496,23 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     lastScoreAt = null;
     const players = roster.length > 0 ? roster.map((p) => p.slot) : [self];
     const loopDeps: LockstepDeps = {
-      core: deps.core,
+      core,
       mySlot: self,
       players,
       inputDelay: delay,
       startFrame: frame,
       sendInput: (packet) => {
-        const buffer = packet.buffer as ArrayBuffer;
-        session.broadcast(buffer);
-        session.sendBinary(buffer);
+        const send = (): void => {
+          const buffer = packet.buffer as ArrayBuffer;
+          session.broadcast(buffer);
+          session.sendBinary(buffer);
+        };
+        if (perf) perf.measure("send", send);
+        else send();
       },
       now: deps.now,
       onStatus: setStatus,
-      hash: () => deps.core.hash(),
+      hash: () => core.hash(),
       ...(deps.hashInterval !== undefined ? { hashInterval: deps.hashInterval } : {}),
       ...(deps.stallEscalateMs !== undefined
         ? { stallEscalateMs: deps.stallEscalateMs }
@@ -491,7 +545,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       try {
         lockstep = createRollback({
           ...loopDeps,
-          core: deps.core,
+          core,
           ...(deps.rollbackWindow !== undefined
             ? { window: deps.rollbackWindow }
             : {}),
@@ -546,7 +600,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     if (!isHost() || !lockstep || frame < 0) return;
     let state: Uint8Array;
     try {
-      state = deps.core.save();
+      state = core.save();
     } catch (error) {
       log?.("resync-error", { frame, error: String(error) });
       return;
@@ -577,6 +631,18 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     }
   }
 
+  /** Emit a throttled tick/rAF snapshot for the dev overlay (T54). */
+  function emitPerf(now: number): void {
+    if (!perf || !deps.onPerf) return;
+    if (lastPerfAt !== null && now - lastPerfAt < perfIntervalMs) return;
+    lastPerfAt = now;
+    try {
+      deps.onPerf(perf.snapshot());
+    } catch {
+      // Telemetry must never break the animation loop.
+    }
+  }
+
   /**
    * Apply the host's boot state (T53), then open the gate. `state.snapshot`
    * normally means "resume at frame + 1"; for the boot state the host saved
@@ -590,7 +656,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       .then((bytes) => {
         // A timeout may have opened the gate while the fetch was in flight.
         if (!awaitingBoot) return;
-        deps.core.load(bytes, waiting.startFrame - 1);
+        core.load(bytes, waiting.startFrame - 1);
         awaitingBoot = null;
         pendingBoot = null;
         pendingStart = null;
@@ -658,7 +724,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     lastViewerSnapshotAt = now;
     let state: Uint8Array;
     try {
-      state = deps.core.save();
+      state = core.save();
     } catch (error) {
       log?.("viewer-snapshot-error", { frame, error: String(error) });
       return;
@@ -704,7 +770,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     lastScoreAt = now;
     let score: number;
     try {
-      score = deps.core.readScore(self);
+      score = core.readScore(self);
     } catch {
       return;
     }
@@ -829,7 +895,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
             log?.("resync-stale", { frame: message.frame, applied: lastAppliedSnapshotFrame });
             return;
           }
-          deps.core.load(bytes, message.frame);
+          core.load(bytes, message.frame);
           lockstep?.resync(message.frame, bytes);
           lastAppliedSnapshotFrame = message.frame;
           log?.("resync-applied", { frame: message.frame });
@@ -863,7 +929,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     },
   });
 
-  void deps.core
+  void core
     .load()
     .then(() => {
       coreReady = true;
@@ -875,36 +941,46 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       // A boot failure is surfaced by the play page's own load handling.
     });
 
+  function tickLockstep(localMask: number): void {
+    if (!lockstep) {
+      // T53 fail-open: a missing/failed boot snapshot must not wedge the
+      // lobby forever. Start from this peer's own frozen state and let the
+      // normal resync path handle a resulting desync.
+      if (awaitingBoot && deps.now() >= awaitingBoot.deadline) {
+        const { startFrame: frame, inputDelay: delay } = awaitingBoot;
+        awaitingBoot = null;
+        pendingBoot = null;
+        pendingStart = null;
+        log?.("boot-sync-timeout", { frame });
+        startLockstep(frame, delay);
+      }
+      return;
+    }
+    const now = deps.now();
+    // Record when our own frame is scheduled so a later peer ack yields RTT.
+    metrics?.noteLocalFrame(lockstep.scheduledFrame(), now);
+    // The e2e harness (T26) supplies a deterministic per-slot mask keyed on
+    // the frame being scheduled, so the input a frame receives is independent
+    // of when this animation tick fired.
+    if (inputScript && self !== null) {
+      lockstep.tick(inputScript(self, lockstep.scheduledFrame()));
+    } else {
+      lockstep.tick(localMask);
+    }
+    maybeViewerSnapshot(now);
+    maybeSampleScore(now);
+    emitMetrics(now);
+  }
+
   return {
     tick: (localMask) => {
-      if (!lockstep) {
-        // T53 fail-open: a missing/failed boot snapshot must not wedge the
-        // lobby forever. Start from this peer's own frozen state and let the
-        // normal resync path handle a resulting desync.
-        if (awaitingBoot && deps.now() >= awaitingBoot.deadline) {
-          const { startFrame: frame, inputDelay: delay } = awaitingBoot;
-          awaitingBoot = null;
-          pendingBoot = null;
-          pendingStart = null;
-          log?.("boot-sync-timeout", { frame });
-          startLockstep(frame, delay);
-        }
-        return;
-      }
-      const now = deps.now();
-      // Record when our own frame is scheduled so a later peer ack yields RTT.
-      metrics?.noteLocalFrame(lockstep.scheduledFrame(), now);
-      // The e2e harness (T26) supplies a deterministic per-slot mask keyed on
-      // the frame being scheduled, so the input a frame receives is independent
-      // of when this animation tick fired.
-      if (inputScript && self !== null) {
-        lockstep.tick(inputScript(self, lockstep.scheduledFrame()));
-      } else {
-        lockstep.tick(localMask);
-      }
-      maybeViewerSnapshot(now);
-      maybeSampleScore(now);
-      emitMetrics(now);
+      // One rAF arrival and one whole-tick sample (T54); the inner parts are
+      // recorded by the timed core/send wrappers. Emit after the tick closes
+      // so the snapshot includes this tick.
+      perf?.noteRaf();
+      if (perf) perf.measure("tick", () => tickLockstep(localMask));
+      else tickLockstep(localMask);
+      emitPerf(deps.now());
     },
     frame: () => (lockstep ? lockstep.frame() : startFrame),
     status: () => status,
@@ -956,6 +1032,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     },
     lobby,
     metrics: () => (metrics ? metrics.snapshot(lockstep ? lockstep.frame() : 0) : null),
+    perfSnapshot: () => (perf ? perf.snapshot() : null),
     scores: () => scoreboard.rows(),
     session: () => session,
     close: () => {

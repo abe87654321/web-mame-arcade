@@ -1,4 +1,5 @@
 import type { PeerMetrics } from "../netplay/metrics";
+import type { PerfSnapshot } from "../netplay/perf";
 import type { ViewNode } from "../ui/view";
 
 /**
@@ -14,6 +15,8 @@ export interface NetplayOverlayState {
   status: string;
   /** Local frames whose send time was recorded (RTT sample pool). */
   framesSent: number;
+  /** Tick/rAF telemetry, when a DEV meter is attached (T54). */
+  perf?: PerfSnapshot;
   peers: readonly PeerMetrics[];
 }
 
@@ -27,7 +30,11 @@ function peerRow(peer: PeerMetrics): ViewNode {
     className: "netplay-peer",
     children: [
       { tag: "span", className: "netplay-peer__id", text: `P${peer.slot + 1}` },
-      { tag: "span", className: "netplay-peer__rtt", text: `rtt ${ms(peer.rttMs)}` },
+      {
+        tag: "span",
+        className: "netplay-peer__rtt",
+        text: `rtt(ack) ${ms(peer.rttMs)}`,
+      },
       {
         tag: "span",
         className: "netplay-peer__jitter",
@@ -41,13 +48,49 @@ function peerRow(peer: PeerMetrics): ViewNode {
       {
         tag: "span",
         className: "netplay-peer__src",
-        text: `p2p ${peer.p2p} · relay ${peer.relay}`,
+        text: `p2p ${peer.p2p} (g${peer.p2pGaps}) · relay ${peer.relay} (g${peer.relayGaps})`,
+      },
+      {
+        tag: "span",
+        className: "netplay-peer__dup",
+        text: `dup ${peer.duplicates}`,
       },
     ],
   };
 }
 
 export function buildNetplayOverlay(state: NetplayOverlayState): ViewNode {
+  const perfRows: ViewNode[] = state.perf
+    ? [
+        {
+          tag: "div",
+          className: "netplay-perf",
+          children: [
+            {
+              tag: "span",
+              className: "netplay-fps",
+              text: `fps ${Math.round(state.perf.raf.fps)} · gap ${Math.round(
+                state.perf.raf.longestGapMs,
+              )}ms`,
+            },
+            {
+              tag: "span",
+              className: "netplay-tick",
+              text: `tick ${Math.round(state.perf.tick.meanMs)}ms (p95 ${Math.round(
+                state.perf.tick.p95Ms,
+              )}, max ${Math.round(state.perf.tick.maxMs)})`,
+            },
+            {
+              tag: "span",
+              className: "netplay-outside",
+              text: `outside core ${Math.round(
+                state.perf.outsideCoreMs ?? 0,
+              )}ms (${Math.round(state.perf.outsideCorePct ?? 0)}%)`,
+            },
+          ],
+        },
+      ]
+    : [];
   return {
     tag: "aside",
     className: "netplay-overlay",
@@ -65,6 +108,7 @@ export function buildNetplayOverlay(state: NetplayOverlayState): ViewNode {
         className: "netplay-frame",
         text: `frame ${state.frame} · sent ${state.framesSent}`,
       },
+      ...perfRows,
       {
         tag: "ul",
         className: "netplay-peers",

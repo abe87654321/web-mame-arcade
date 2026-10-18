@@ -12,6 +12,7 @@ import {
   browserRtcFactory,
   browserWebSocketFactory,
   createMatch,
+  createPerfMeter,
   createReplay,
   createViewer,
   createVideoPublisher,
@@ -24,6 +25,7 @@ import {
   type LobbyState,
   type MatchStatus,
   type NetplayMatch,
+  type PerfSnapshot,
   type Replay,
   type RtcFactory,
   type Viewer,
@@ -554,6 +556,10 @@ export function createApp(deps: AppDeps): AppController {
           const overlayHost =
             deps.env.devOverlay === true ? deps.env.doc.createElement("div") : null;
           if (overlayHost) overlayHost.className = "netplay-overlay-host";
+          // DEV-only tick/rAF meter (T54); never created in a production build.
+          const perfMeter = overlayHost
+            ? createPerfMeter({ now: () => performance.now() })
+            : undefined;
           const renderLobby = (state: LobbyState): void => {
             host.textContent = "";
             host.append(
@@ -646,10 +652,23 @@ export function createApp(deps: AppDeps): AppController {
                           frame: snapshot.frame,
                           framesSent: snapshot.framesSent,
                           status: matchStatusText(match?.status() ?? "running"),
+                          ...(perfMeter ? { perf: perfMeter.snapshot() } : {}),
                           peers: snapshot.peers,
                         }),
                       ),
                     );
+                  },
+                }
+              : {}),
+            ...(perfMeter
+              ? {
+                  perf: perfMeter,
+                  onPerf: (snapshot: PerfSnapshot) => {
+                    (
+                      globalThis as unknown as {
+                        __WMA_PERF__?: PerfSnapshot;
+                      }
+                    ).__WMA_PERF__ = snapshot;
                   },
                 }
               : {}),
