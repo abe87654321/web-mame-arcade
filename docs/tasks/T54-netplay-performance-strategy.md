@@ -280,6 +280,38 @@ Record in this file and in `docs/08-roadmap-risks.md`:
 
 ---
 
+## T54 result (2026-10-18)
+
+Measured with `core/spike/README.md` → `## T54 profiling` on the local headless
+Chromium + SwiftShader machine. The probe reached only 6–14 fps, so the numbers
+are a conservative dev-machine sample; the manual two-window run remains the
+authoritative real-window check.
+
+### Measured overhead split
+
+- `core.step` dominates an active tick: **8.6–19.9 ms** for
+  `rygar`/`commando`/`raiden` in the live two-client run.
+- Outside `core.step` (save/hash/send + JS/browser/GC): **0.2–4.4 ms** in the
+  visible runs, median ~**1.9 ms**. The single 9.1 ms sample in the
+  background-attempt run was not reproduced on the other client (0.5 ms).
+- Rollback's per-tick `save()` is **1.2–5.0 ms** and the every-60-frames hash is
+  **0.9–3.9 ms** (amortised <0.07 ms/frame). A JS allocation proxy was
+  0.01–0.55 ms, so a reusable save buffer would recover less than 1 ms.
+- Build flags are not a lever: `mame/makefile` already defaults
+  `OPTIMIZE=3`, and there is no supported LTO switch without editing `mame/`.
+
+### Go/no-go
+
+| Option | Decision | Rationale / trigger to revisit |
+| --- | --- | --- |
+| **Option 3 — Worker / OffscreenCanvas / AudioWorklet** | **NO-GO now** | The removable non-core share is below the 5–8 ms trigger on this machine (median ~1.9 ms), and Worker isolation cannot make the 8.6–19.9 ms WASM step cheaper. Revisit if a real visible 60 Hz run shows >5–8 ms outside `core.step` **and** Phase B confirms it is main-thread contention. |
+| **Option 4 — T45 server-authoritative native MAME + video** | **NO-GO as the default; keep as a pilot option** | Client-side cost is acceptable for same-region casual play, and no driver in this set requires it. Trigger: ranked/competitive integrity, cross-region play, weak clients, or a driver that cannot be made netplay-safe client-side. Latency assumption stays `RTT + 40–100 ms`; cost stays one server sim + video stream per player (prior estimate: ~2.7 TB/day at 100 × 720p60 @ 2.5 Mbps, ~13 GPUs at 8 encodes/GPU). |
+| **Neither — keep lockstep/rollback and fix cheap items** | **Selected** | The measured tick is dominated by emulation, not main-thread overhead. Continue T29-style visibility/pacing work and the T28/T54 metrics. Revisit at the triggers above. |
+
+The manual two-window run in `core/spike/README.md` should confirm the visible
+numbers; if it contradicts the ~2 ms outside-core result, reopen this decision
+before starting either implementation.
+
 ## Non-goals
 
 - Implementing Worker/OffscreenCanvas in this task.

@@ -161,7 +161,7 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   Docs: 04, 06. Depends: T30, T43.
 
 ## Phase 5 · Strong-sync (SLO C): server-authoritative emulation
-- [ ] **T54 Netplay performance strategy (decision spike, no implementation)** – measure where a
+- [x] **T54 Netplay performance strategy (decision spike, no implementation)** – measure where a
   netplay tick spends its budget (core step vs save/hash/send/OSD/JS), then decide between
   Worker+OffscreenCanvas+AudioWorklet isolation, the T45 server-authoritative pilot, or neither.
   Timeboxed: profiling + cheap-optimization assessment + written go/no-go; no production changes
@@ -176,6 +176,10 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   two clients, a dual-path `lost` metric that can overstate real loss, and an informational
   `ack_frame` that makes the overlay RTT untrustworthy in lockstep. Phase A must add a real rAF/FPS
   meter and per-path metrics before any go/no-go.
+  Result: measured non-core overhead is **0.2–4.4 ms** (median ~1.9 ms) for rygar/commando/raiden,
+  below the 5–8 ms trigger, so **Option 3 is no-go now**; T45 stays a pilot option for
+  ranked/cross-region/weak clients; keep lockstep/rollback and fix cheap visibility/pacing items.
+  Report: `core/spike/README.md` → `## T54 profiling`; memo: `docs/tasks/T54-netplay-performance-strategy.md`.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

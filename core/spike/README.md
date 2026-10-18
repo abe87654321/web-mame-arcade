@@ -233,3 +233,96 @@ hardware before widening the enabled set.
 \* Fits the CPU budget but failed the two-tab gate (geminij/commando without netem or under
 `tc netem "100ms 1%"`; gridlee/jackal/rygar under netem), so they stay `lockstep` until T53's
 start/arming race is fixed. The enabled set after the netem gate is **raiden**.
+
+## T54 profiling
+
+Where a netplay tick spends its budget, measured for the three T54 drivers:
+`rygar` and `commando` (lockstep) and `raiden` (rollback). Numbers are
+wall-clock on the same headless Chromium + SwiftShader dev machine as the T40
+probe; they are indicative, not a guarantee.
+
+### Reproduce
+
+```sh
+# Per-driver steady tick: save/load/step/silent-step/hash/allocation.
+pnpm --filter @wma/e2e test:rollback-budget
+
+# Live two-client split (visible run, then background run).
+WMA_E2E_DRIVERS=rygar,commando,raiden pnpm --filter @wma/e2e test:perf
+WMA_E2E_DRIVERS=rygar,commando,raiden WMA_PERF_OCCLUDE=1 pnpm --filter @wma/e2e test:perf
+```
+
+The live probe waits for 60 frames, resets the meter (JIT warm-up), then
+samples at least 30 **active** ticks (ticks that actually stepped a frame).
+`WMA_PERF_WARMUP_FRAMES` and `WMA_PERF_ACTIVE_SAMPLES` override those counts.
+A full 60 Hz run needs a machine that is not headless/SwiftShader; the FPS
+column below shows what this environment actually reached.
+
+### Per-driver tick cost
+
+One `test:rollback-budget` run (20 iterations, 60-frame warm-up):
+
+| Driver | Mode | State bytes | save ms | load ms | hash ms | alloc ms* | step ms | silent step ms | tick ms | verdict |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| raiden | rollback | 330 511 | 1.23 | 0.85 | 0.94 | 0.01 | 13.15 | 15.86 | 14.38 | PASS |
+| raiden2 | lockstep | 1 284 471 | 1.95 | 1.16 | 1.51 | 0.03 | 13.28 | 17.06 | 15.23 | PASS |
+| commando | lockstep | 4 081 958 | 5.04 | 2.12 | 3.94 | 0.55 | 15.30 | 15.79 | 20.34 | FAIL |
+| rygar | lockstep | 1 862 400 | 2.89 | 1.07 | 2.09 | 0.04 | 10.62 | 15.95 | 13.51 | PASS |
+
+\* `allocMs` is a JS `new Uint8Array(bytes)` proxy, not MAME's `_malloc`; it
+bounds the allocation part a reusable save buffer could remove. It is
+0.01–0.55 ms, far below `saveMs`, so buffer reuse is not a meaningful T54
+lever.
+
+`presentMs = step - silent step` is **not** reported: on this build the silent
+step is not consistently cheaper (the driver still draws; only OSD
+presentation is suppressed), so the differential is noise. The live tick's
+`step` column therefore includes presentation.
+
+### Live two-client split
+
+`WMA_E2E_DRIVERS=rygar,commando,raiden pnpm --filter @wma/e2e test:perf`
+(steady state, active ticks only):
+
+| Driver | Client | active tick ms | step ms | save ms | send ms | outside core ms | outside % | fps | longest gap ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| rygar | P1 | 19.9 | 18.0 | 0.1 | 0.3 | 1.9 | 9.6 | 8.2 | 264 |
+| rygar | P2 | 20.1 | 19.9 | 0.0 | 0.3 | 0.2 | 0.9 | 9.7 | 194 |
+| commando | P1 | 11.2 | 8.6 | 0.4 | 0.4 | 2.6 | 23.4 | 9.8 | 990 |
+| commando | P2 | 13.4 | 12.9 | 0.0 | 0.7 | 0.6 | 4.4 | 10.4 | 369 |
+| raiden | P1 | 21.0 | 16.6 | 3.3 | 0.3 | 4.4 | 20.8 | 7.7 | 235 |
+| raiden | P2 | 13.3 | 10.7 | 2.2 | 0.2 | 2.6 | 19.6 | 10.0 | 169 |
+
+`outside core` = active tick − `core.step`; it includes save/hash/send,
+DEV overlay work, browser scheduling and GC. Median across clients is ~1.9 ms
+(range 0.2–4.4 ms). The WASM step (8.6–19.9 ms) dominates.
+
+### Background / occlusion attempt
+
+`WMA_PERF_OCCLUDE=1` brings one page to the front and leaves the other in the
+background. In headless Chromium **both pages still report
+`visibilityState: "visible"`**, so this run is not proof of OS-window
+occlusion:
+
+| Driver | Client | active tick ms | step ms | save ms | outside core ms | fps | longest gap ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| rygar | P1 | 30.7 | 30.5 | 0.0 | 0.3 | 10.7 | 406 |
+| rygar | P2 | 23.4 | 20.2 | 0.4 | 3.2 | 14.0 | 700 |
+| commando | P1 | 13.2 | 4.1 | 0.4 | 9.1 | 9.2 | 997 |
+| commando | P2 | 9.1 | 8.6 | 0.0 | 0.5 | 7.3 | 164 |
+| raiden | P1 | 16.2 | 13.0 | 2.6 | 3.1 | 9.1 | 191 |
+| raiden | P2 | 32.2 | 26.1 | 5.0 | 6.1 | 6.3 | 461 |
+
+The commando P1 9.1 ms outside-core sample is the only one above the 5–8 ms
+trigger; it is not reproduced on P2 (0.5 ms), so it is treated as a scheduling
+hitch, not steady main-thread contention. A manual two-window run on real
+hardware is still the authoritative occlusion check (see the T54 memo).
+
+### Dual-path input telemetry
+
+`lostAfterBoth` stayed **0** in every run. The per-path gap counters are
+estimates and differ by path (`rygar`/`commando`: p2p 0–3, relay 6–17;
+`raiden` P2 under the background run: relay 42). `received` grows quickly and
+`duplicates` are large (the packet repeats 8 frames), which is expected. The
+ack RTT is explicitly labelled `rtt(ack)` in the overlay and is informational
+only; in one run it showed 763 ms while the real localhost RTT was near zero.
