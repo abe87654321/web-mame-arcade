@@ -35,8 +35,11 @@ interface Budget {
   bytes: number;
   saveMs: number;
   loadMs: number;
+  hashMs: number;
   stepMs: number;
   silentStepMs: number;
+  /** OSD presentation inferred from the normal/silent step difference (T54). */
+  presentMs: number;
   tickMs: number;
   correction8Ms: number;
   suggestedWindow: number;
@@ -85,6 +88,7 @@ for (const entry of games) {
           save(): Uint8Array;
           load(state: Uint8Array, frame: number): void;
           step(frame: number, inputs: readonly number[]): void;
+          hash(): number;
           setSilent?(on: boolean): void;
           renderNow?(): void;
         }
@@ -105,6 +109,12 @@ for (const entry of games) {
         const bytes = boot.length;
         const saveMs = avg(() => {
           core.save();
+        });
+        // Hash runs only every 60 frames, but the per-call cost is what the
+        // report amortises; keep it out of the steady tick budget.
+        core.hash();
+        const hashMs = avg(() => {
+          core.hash();
         });
 
         const measureSteps = (silent: boolean): number => {
@@ -132,13 +142,16 @@ for (const entry of games) {
         // Re-simulation is incremental (one already-shown frame per tick), so
         // the steady cost is one normal/corrected step plus the per-frame save.
         const tickMs = saveMs + Math.min(stepMs, silentStepMs);
+        const presentMs = Math.max(0, stepMs - silentStepMs);
         const passes = tickMs <= budgetMs;
         return {
           bytes,
           saveMs,
           loadMs,
+          hashMs,
           stepMs,
           silentStepMs,
+          presentMs,
           tickMs,
           correction8Ms: loadMs + maxWindow * Math.min(stepMs, silentStepMs),
           suggestedWindow: passes ? maxWindow : 0,

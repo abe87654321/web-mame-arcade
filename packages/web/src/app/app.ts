@@ -24,6 +24,7 @@ import {
   type LiveKitFactory,
   type LobbyState,
   type MatchStatus,
+  type MetricsSnapshot,
   type NetplayMatch,
   type PerfSnapshot,
   type Replay,
@@ -560,6 +561,13 @@ export function createApp(deps: AppDeps): AppController {
           const perfMeter = overlayHost
             ? createPerfMeter({ now: () => performance.now() })
             : undefined;
+          if (perfMeter) {
+            // The perf e2e resets after the WASM/JIT warm-up so the report is
+            // steady-state, not first-step compilation.
+            (
+              globalThis as unknown as { __WMA_PERF_RESET__?: () => void }
+            ).__WMA_PERF_RESET__ = () => perfMeter.reset();
+          }
           const renderLobby = (state: LobbyState): void => {
             host.textContent = "";
             host.append(
@@ -643,7 +651,21 @@ export function createApp(deps: AppDeps): AppController {
             ...(deps.env.inputScript ? { inputScript: deps.env.inputScript } : {}),
             ...(overlayHost
               ? {
-                  onMetrics: (snapshot) => {
+                  onMetrics: (snapshot: MetricsSnapshot) => {
+                    (
+                      globalThis as unknown as {
+                        __WMA_METRICS__?: MetricsSnapshot;
+                      }
+                    ).__WMA_METRICS__ = snapshot;
+                    // Keep the perf probe's two snapshots in step: a stale
+                    // pre-step perf sample must not be paired with live metrics.
+                    if (perfMeter) {
+                      (
+                        globalThis as unknown as {
+                          __WMA_PERF__?: PerfSnapshot;
+                        }
+                      ).__WMA_PERF__ = perfMeter.snapshot();
+                    }
                     overlayHost.textContent = "";
                     overlayHost.append(
                       renderTree(
