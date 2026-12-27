@@ -56,7 +56,7 @@ Task numbers refer to the [task list](docs/tasks/README.md).
 | Commando | `commando` | Lockstep |
 | Gemini Wing | `geminij` | Lockstep |
 | Gridlee | `gridlee` | Lockstep |
-| Guerrilla War | `gwar` | Solo only |
+| Guerrilla War | `gwar` | Lockstep |
 | Jackal | `jackal` | Lockstep |
 | Raiden | `raiden` | Rollback |
 | Raiden II | `raiden2` | Lockstep |

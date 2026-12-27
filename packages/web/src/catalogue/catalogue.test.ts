@@ -178,12 +178,16 @@ describe("committed catalogue (packages/web/public/games.json)", () => {
     expect(findGame(games, "gridlee")?.romLicensed).toBe(true);
   });
 
-  it("catalogues twincobr and gwar as solo-only (no MACHINE_SUPPORTS_SAVE)", () => {
-    for (const driver of ["twincobr", "gwar"]) {
-      const entry = findGame(games, driver);
-      expect(entry?.supportsSave).toBe(false);
-      expect(entry?.netplayMode).toBe("none");
-    }
+  it("catalogues twincobr as solo-only (no MACHINE_SUPPORTS_SAVE)", () => {
+    const entry = findGame(games, "twincobr");
+    expect(entry?.supportsSave).toBe(false);
+    expect(entry?.netplayMode).toBe("none");
+  });
+
+  it("catalogues gwar as lockstep (T63: save state and dial patched)", () => {
+    const entry = findGame(games, "gwar");
+    expect(entry?.supportsSave).toBe(true);
+    expect(entry?.netplayMode).toBe("lockstep");
   });
 
   it("geminij mounts its parent set and tigerh its device ROM", () => {

@@ -160,8 +160,8 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   Out of scope: rollback (T40 measured 17.06 ms per tick against the 16 ms gate); player 2's live score
   (the scoremap has slot 0 only); verified scores (T48).
   Docs: 01, 02, 03. Runbook: T51 below. Depends: T46, T49, T51.
-- [ ] **T63 Netplay for Guerrilla War (gap)** – `gwar` is an **SNK** game (`src/mame/snk/snk.cpp`, see
-  `core/drivers.sh`), not Toaplan's Gulf War II (`gulfwar2`), so T62 does not cover it. It is catalogued
+- [x] **T63 Netplay for Guerrilla War (gap)** – `gwar` is an **SNK** game (`src/mame/snk/snk.cpp`, see
+  `core/drivers.sh`), not Toaplan's Gulf War II (`gulfwar2`), so T62 does not cover it. It was catalogued
   `supportsSave:false` / `netplayMode:"none"` because MAME omits `MACHINE_SUPPORTS_SAVE`. It may need less
   work than T62: the T53 entry says save-integrity PASSes for the drivers it lists, `gwar` included, and
   `e2e/fixtures/inputs/gwar.e2e.json` exists. Its recorded two-tab run desynced at frames 60/120/180/240,
@@ -181,10 +181,11 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   Missing save state: `y8950::save_restore` (ymfm) skips the chip's ADPCM-B engine, which plays the game's
   samples, so a reload during a sample diverged; fixed by `0014-y8950-save.patch`. The rest of `snk.cpp`,
   `snk_v.cpp`, the tilemaps, Z80s and YM3526 register what `gwar` uses.
-  Evidence (WASM core with a synthetic ROM set of small Z80 test programs, **not** the real game):
-  save-integrity FAILed without `0014` and PASSes with it (boot/span 120/120, 1200/600, 37/1), the two-tab
-  lockstep run passes, and the new gate `e2e/dial.e2e.ts` passes, but fails if the dial reads the keyboard.
-  Left: steps 1, 4 and 5 with the real ROM set (including `-g "gwar: the dial"`), then step 6.
+  Evidence (core `a25c06bc`, real ROM set matching `romHash`): save-integrity PASSes at boot/span 120/120 and
+  1800/600, and three times mid-game; `e2e/dial.e2e.ts` (new gate) passes; the two-tab lockstep run agrees on
+  every hash to frame 2100 (`WMA_E2E_HASHES=35`), with both players in play from about frame 1700. Controls,
+  run with a synthetic ROM set: save-integrity fails without `0014`, and the dial gate fails without `0013`.
+  Not run: `tc netem`, and two separate machines.
   Out of scope: rollback (T40 measured 20.07 ms per tick against the 16 ms gate).
   Docs: 01, 02, 03. Runbook: T51 below. Depends: T46, T49, T51, T53.
 
