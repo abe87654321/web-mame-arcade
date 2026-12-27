@@ -251,6 +251,20 @@ void inject(frame_inputs const &inputs)
 	}
 }
 
+// Run the timers that are already due. Device resets leave zero-delay temporary
+// timers pending at time 0 (Twin Cobra: input lines and a sound chip write). MAME
+// refuses to save while such timers exist, because a load discards them: the line
+// change is lost, and the line's event queue never schedules another timer. No CPU
+// runs and no time passes here: timeslice() only executes due timers when the first
+// one is due, exactly as the next frame would have started. Every stepped frame ends
+// with none due, so this does nothing after frame 0 (T62).
+void run_due_timers(running_machine &machine)
+{
+	device_scheduler &scheduler = machine.scheduler();
+	if (machine.phase() == machine_phase::RUNNING && scheduler.first_timer()->expire() <= scheduler.time())
+		scheduler.timeslice();
+}
+
 attotime frame_period(running_machine &machine)
 {
 	screen_device *screen = screen_device_enumerator(machine.root_device()).first();
@@ -478,6 +492,7 @@ int netplay_save_state(uint8_t *buf)
 	running_machine *machine = current_machine();
 	if (machine == nullptr || buf == nullptr)
 		return 0;
+	run_due_timers(*machine);
 	size_t const size = machine->save().buffer_size();
 	if (machine->save().write_buffer(buf, size) != STATERR_NONE)
 		return 0;
@@ -534,6 +549,7 @@ int netplay_load_state(uint8_t const *buf)
 	running_machine *machine = current_machine();
 	if (machine == nullptr || buf == nullptr)
 		return 0;
+	run_due_timers(*machine);
 	size_t const size = machine->save().buffer_size();
 	if (machine->save().read_buffer(buf, size) != STATERR_NONE)
 		return 0;
@@ -618,6 +634,7 @@ uint32_t netplay_hash()
 	running_machine *machine = current_machine();
 	if (machine == nullptr)
 		return 0;
+	run_due_timers(*machine);
 
 	save_manager &save = machine->save();
 	size_t const size = save.buffer_size();

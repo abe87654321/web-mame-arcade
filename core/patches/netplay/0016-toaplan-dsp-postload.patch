@@ -1,0 +1,29 @@
+diff --git a/src/mame/toaplan/toaplan_dsp.cpp b/src/mame/toaplan/toaplan_dsp.cpp
+index d41a9250..a70b68c1 100644
+--- a/src/mame/toaplan/toaplan_dsp.cpp
++++ b/src/mame/toaplan/toaplan_dsp.cpp
+@@ -75,12 +75,6 @@ void toaplan_dsp_device::device_reset()
+ 	m_dsp_bio = CLEAR_LINE;
+ }
+ 
+-void toaplan_dsp_device::device_post_load()
+-{
+-	dsp_int_w(m_dsp_on);
+-}
+-
+-
+ void toaplan_dsp_device::dsp_addrsel_w(u16 data)
+ {
+ 	m_host_addr_cb(data, m_main_ram_seg, m_dsp_addr_w);
+diff --git a/src/mame/toaplan/toaplan_dsp.h b/src/mame/toaplan/toaplan_dsp.h
+index 802e1a56..7506549a 100644
+--- a/src/mame/toaplan/toaplan_dsp.h
++++ b/src/mame/toaplan/toaplan_dsp.h
+@@ -32,7 +32,6 @@ public:
+ protected:
+ 	virtual void device_start() override ATTR_COLD;
+ 	virtual void device_reset() override ATTR_COLD;
+-	virtual void device_post_load() override;
+ 	virtual void device_add_mconfig(machine_config &config) override ATTR_COLD;
+ 
+ private:

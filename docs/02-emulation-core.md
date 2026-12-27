@@ -107,6 +107,10 @@ as `netplay_patch` in `manifest.json`, tying a `core_hash` back to the exact sou
    `analog_field`, outside MAME's save buffer. Other analog types still read the local OSD.
 3. **State buffers** – `netplay_state_size()` + `netplay_save_state(ptr)` / `netplay_load_state(ptr)` on
    `save_manager::write_buffer/read_buffer` (a new `save_manager::buffer_size()` sizes the buffer).
+   Save, load and hash first run any timer that is already due (T62): device resets leave temporary
+   timers pending at time 0, and a load discards those, so a peer that started from the host's boot
+   snapshot lost them. A device's `device_post_load` must not schedule work either, or the reloaded
+   machine diverges (`0016-toaplan-dsp-postload.patch`, `0017-mc6845-postload.patch`).
 4. **State hash** – `netplay_hash()` = CRC32 of the full registered machine state (the
    `save_manager` buffer), a fully-initialised superset of main RAM. Hashing raw memory regions was
    rejected: they are ROM regions that can hold uninitialised bytes (determinism-auditor, T20).

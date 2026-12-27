@@ -26,6 +26,11 @@ const MODIFIED = [
   "src/emu/ioport.h",
   "src/mame/snk/snk.cpp",
   "3rdparty/ymfm/src/ymfm_opl.cpp",
+  "src/devices/video/mc6845.cpp",
+  "src/devices/video/mc6845.h",
+  "src/mame/toaplan/toaplan_dsp.cpp",
+  "src/mame/toaplan/toaplan_dsp.h",
+  "src/mame/toaplan/twincobr.cpp",
   "src/emu/save.h",
   "src/emu/save.cpp",
   "scripts/src/emu.lua",
@@ -174,6 +179,29 @@ test("the Y8950 saves its ADPCM engine (T63)", () => {
   );
   assert.match(patch, /y8950::save_restore/);
   assert.match(patch, /^\+\tm_adpcm_b\.save_restore\(state\);$/m);
+});
+
+test("loading a state does not re-drive the DSP or the CRTC's screen (T62)", () => {
+  const read = (name) => readFileSync(join(core, "patches", "netplay", name), "utf8");
+  // Both hooks scheduled work the uninterrupted machine never did, so every
+  // reload diverged; the lines and screen timers they touched are saved state.
+  assert.match(read("0016-toaplan-dsp-postload.patch"), /^-\tdsp_int_w\(m_dsp_on\);$/m);
+  assert.match(read("0017-mc6845-postload.patch"), /^\+\trecompute_parameters\(true, false\);$/m);
+});
+
+test("snapshots and hashes run the timers already due first (T62)", () => {
+  // A load discards pending temporary timers, so the boot snapshot must not
+  // be taken (or applied) while the machine reset's own are still queued.
+  const source = readFileSync(join(core, "patches", "netplay", "netplay.cpp"), "utf8");
+  for (const [name, access] of [
+    ["int netplay_save_state(", "write_buffer("],
+    ["int netplay_load_state(", "read_buffer("],
+    ["uint32_t netplay_hash(", "write_buffer("],
+  ]) {
+    const body = source.slice(source.indexOf(name));
+    const settle = body.indexOf("run_due_timers(*machine);");
+    assert.ok(settle > 0 && settle < body.indexOf(access), `${name} must settle first`);
+  }
 });
 
 test("netplay_read_bytes selects the byte lane for wider-than-byte spaces (T50)", () => {
