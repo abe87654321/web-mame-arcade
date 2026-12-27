@@ -251,6 +251,11 @@ export function assertReplayIdentity(entry: GameEntry, log: InputLog): void {
   }
 }
 
+/** Classes of a panel host that must stay off the game picture (T58). */
+function besidePicture(name: string, entry: GameEntry): string {
+  return [name, "beside-picture", ...(entry.screen ? [entry.screen] : [])].join(" ");
+}
+
 export function createApp(deps: AppDeps): AppController {
   let play: PlayController | null = null;
   let match: NetplayMatch | null = null;
@@ -343,7 +348,7 @@ export function createApp(deps: AppDeps): AppController {
     host.className = "viewer-host";
     // Live scoreboard overlay for the viewer (T32); names come from the roster.
     const scoreboardHost = deps.env.doc.createElement("div");
-    scoreboardHost.className = "scoreboard-host";
+    scoreboardHost.className = besidePicture("scoreboard-host", entry);
     let state: ViewerViewState = { status: "connecting", players: [], video: false };
     const renderViewer = (): void => {
       host.textContent = "";
@@ -692,7 +697,7 @@ export function createApp(deps: AppDeps): AppController {
     const scoreboardHost: UiElement | null = lobbyHost
       ? deps.env.doc.createElement("div")
       : null;
-    if (scoreboardHost) scoreboardHost.className = "scoreboard-host";
+    if (scoreboardHost) scoreboardHost.className = besidePicture("scoreboard-host", entry);
 
     setStatus(`loading ${entry.title}...`);
     void loadCore(entry, { netplay: Boolean(route.room), canvas: deps.env.screen })
@@ -712,7 +717,7 @@ export function createApp(deps: AppDeps): AppController {
           const overlayHost =
             deps.env.devOverlay === true ? deps.env.doc.createElement("div") : null;
           if (overlayHost) {
-            overlayHost.className = `netplay-overlay-host ${entry.screen ?? ""}`.trim();
+            overlayHost.className = besidePicture("netplay-overlay-host", entry);
           }
           // DEV-only tick/rAF meter (T54); never created in a production build.
           const perfMeter = overlayHost

@@ -164,7 +164,9 @@ test("after leaving, both can play again alone", async ({ browser }) => {
   const [alice, bob] = await startMatch(browser, "drop-then-alone");
   await leave(bob);
   await bob.getByRole("button", { name: "Play", exact: true }).click();
-  await expect.poll(async () => (await game(bob)).next).toBeGreaterThan(60);
+  // Alone, MAME runs by itself and nobody steps the stand-in; a core that never
+  // starts leaves this at "loading".
+  await expect(bob.locator(".status:not(:empty)")).toHaveText("running Pattern");
 
   await leave(alice);
   await alice.getByRole("button", { name: "Play online" }).click();
@@ -183,10 +185,10 @@ test("Share video says when the relay has no video server", async ({ browser }) 
   for (const context of browser.contexts()) await context.close();
 });
 
-test("the netplay panel stays off the game picture", async ({ browser }) => {
+test("the netplay panel and the scoreboard stay off the game picture", async ({ browser }) => {
   const [alice] = await startMatch(browser, "panel-place");
   await alice.evaluate(() => document.exitFullscreen().catch(() => {}));
-  // [width, height, the panel has room beside a vertical / a horizontal game]
+  // [width, height, the panels have room beside a vertical / a horizontal game]
   for (const [width, height, vertical, horizontal] of [
     [360, 640, false, true],
     [420, 900, true, true],
@@ -204,31 +206,33 @@ test("the netplay panel stays off the game picture", async ({ browser }) => {
       ["horizontal", horizontal],
     ] as const) {
       const result = await alice.evaluate((name) => {
-        document.querySelector(".netplay-overlay-host")!.className = `netplay-overlay-host ${name}`;
-        const el = document.querySelector(".netplay-overlay")!;
-        const p = el.getBoundingClientRect();
+        for (const host of Array.from(document.querySelectorAll(".beside-picture"))) {
+          host.classList.remove("vertical", "horizontal");
+          host.classList.add(name);
+        }
         const ratio = name === "vertical" ? 3 / 4 : 4 / 3;
         const w = Math.min(innerWidth, innerHeight * ratio);
         const h = w / ratio;
         const picture = new DOMRect((innerWidth - w) / 2, (innerHeight - h) / 2, w, h);
-        const apart = (o: DOMRect) =>
+        const box = (query: string) => document.querySelector(query)!.getBoundingClientRect();
+        const apart = (p: DOMRect, o: DOMRect) =>
           p.right <= o.left || p.left >= o.right || p.bottom <= o.top || p.top >= o.bottom;
-        const others = [".scoreboard", ".lobby-menu", ".controls-toggle"].map((other) =>
-          apart(document.querySelector(other)!.getBoundingClientRect()),
-        );
-        return {
-          shown: p.width > 0,
-          offPicture: p.width === 0 || apart(picture),
-          offOthers: p.width === 0 || others.every(Boolean),
-          clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
-        };
+        const panels = [".netplay-overlay", ".scoreboard"];
+        return panels.map((panel) => {
+          const el = document.querySelector(panel)!;
+          const p = box(panel);
+          const others = [...panels, ".lobby-menu", ".controls-toggle"].filter((o) => o !== panel);
+          const obstacles = [picture, ...others.map(box).filter((o) => o.width > 0)];
+          return {
+            shown: p.width > 0,
+            free: p.width === 0 || obstacles.every((o) => apart(p, o)),
+            inside: p.left >= 0 && p.top >= 0 && p.right <= innerWidth && p.bottom <= innerHeight,
+            clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+          };
+        });
       }, screen);
-      expect(result, `${width}x${height} ${screen}`).toEqual({
-        shown,
-        offPicture: true,
-        offOthers: true,
-        clipped: false,
-      });
+      const fine = { shown, free: true, inside: true, clipped: false };
+      expect(result, `${width}x${height} ${screen}`).toEqual([fine, fine]);
       if (process.env.SHOTS) {
         await alice.screenshot({ path: `${process.env.SHOTS}/${screen}-${width}x${height}.png` });
       }

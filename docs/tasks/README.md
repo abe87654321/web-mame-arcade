@@ -206,8 +206,8 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   by a viewer can be played in again.
 - [x] **T58 F11 full screen, and the netplay panel off the picture** – SDL asked for full screen once and
   only for the canvas; now the page does it (`app/fullscreen.ts`), and F11 enters and leaves every time.
-  The panel stays in the dark strip beside or above the picture (`screen` in `games.json`) and hides
-  when that strip is too small. Depends: T28.
+  The panel and the scoreboard stay in the dark strips beside the picture, or above and
+  below it (`screen` in `games.json`), and hide when those are too small. Depends: T28.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is
