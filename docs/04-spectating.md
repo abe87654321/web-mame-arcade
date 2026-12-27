@@ -22,9 +22,20 @@
   the host's canvas and audio over the same peer-to-peer WebRTC connection.
 - It cannot desync and needs no save states, so it is offered for `netplayMode: "none"` games too.
 - Delay: the host has none added. A guest waits a full round trip plus capture, encode, decode and
-  display. `e2e/stream.e2e.ts` measured a median of 74 ms with no network (software rendering, two
+  display. `e2e/stream.e2e.ts` measured a median of 70-73 ms with no network (software rendering, two
   pages on one 4-core machine); add the ping. Lockstep and rollback only wait on the one-way time, so
   prefer them where the game supports them.
+- **PyroWave picture:** each guest can switch its own picture between ordinary WebRTC video (the
+  default) and [PyroWave](https://github.com/Themaister/pyrowave), the wavelet codec Steam Remote Play
+  offers for wired networks. `netplay/pyrowave.ts` implements its frozen v1 bitstream on the CPU, in a
+  worker, so it needs no WebGPU. Every frame is sent whole over a second unreliable data channel
+  (`stream-picture`, opened by the guest), so a lost packet blurs at most one frame. Sound stays on
+  WebRTC audio.
+  - Same test: median 63 ms against 70-73 ms for video, p95 81-83 ms against 98-108 ms. It shortens the
+    video pipeline only, never the ping.
+  - It is capped at about 20 Mbit/s per guest and shrinks frames when the channel backs up. Pictures are
+    reduced by a whole number to at most 100,000 pixels (640x480 becomes 320x240), which softens games
+    that draw more than that. Detailed scenes still get visibly softer than the original at this rate.
 - The host must keep its tab visible. There is no input log, so these games never reach the
   leaderboard.
 

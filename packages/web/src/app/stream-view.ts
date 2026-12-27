@@ -1,4 +1,4 @@
-import type { StreamState } from "../netplay/stream";
+import type { PictureMode, StreamState } from "../netplay/stream";
 import type { ViewNode } from "../ui/view";
 
 /**
@@ -9,6 +9,7 @@ import type { ViewNode } from "../ui/view";
 
 export interface StreamViewOptions {
   onLeave: () => void;
+  onPicture: (mode: PictureMode) => void;
 }
 
 function statusText(state: StreamState): string {
@@ -80,6 +81,17 @@ export function buildStream(state: StreamState, options: StreamViewOptions): Vie
         tag: "div",
         className: "viewer-controls",
         children: [
+          ...(state.picture
+            ? [
+                {
+                  tag: "button",
+                  className: "btn ghost picture",
+                  text: `Picture: ${state.picture === "pyrowave" ? "PyroWave" : "video"}`,
+                  onClick: () =>
+                    options.onPicture(state.picture === "pyrowave" ? "video" : "pyrowave"),
+                },
+              ]
+            : []),
           {
             tag: "button",
             className: "btn ghost leave",

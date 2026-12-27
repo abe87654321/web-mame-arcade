@@ -9,9 +9,6 @@
  * pictures, where a CPU is fast enough and guests need no WebGPU.
  *
  * Pure: no DOM, no clock.
- *
- * DRAFT: nothing imports this yet and it has never been run. `FINENESS` still
- * holds placeholder zeros, and there are no tests.
  */
 
 const LEVELS = 5;
@@ -135,14 +132,6 @@ function liftRows(
   }
 }
 
-function liftRow(row: Float32Array, width: number, first: 0 | 1, factor: number): void {
-  if (first === 0) row[0]! += factor * 2 * row[1]!;
-  for (let x = first === 0 ? 2 : 1; x < width - 1; x += 2) {
-    row[x]! += factor * (row[x - 1]! + row[x + 1]!);
-  }
-  if (first === 1) row[width - 1]! += factor * 2 * row[width - 2]!;
-}
-
 /** One level of the forward transform. Overwrites `input`. */
 function analyse(
   input: Float32Array,
@@ -150,7 +139,6 @@ function analyse(
   height: number,
   low: Float32Array,
   bands: Float32Array[],
-  row: Float32Array,
 ): void {
   liftRows(input, width, height, 1, ALPHA);
   liftRows(input, width, height, 0, BETA);
@@ -158,21 +146,36 @@ function analyse(
   liftRows(input, width, height, 0, DELTA);
   const half = width >> 1;
   for (let y = 0; y < height; y++) {
-    for (let x = 0, at = y * width; x < width; x++) row[x] = input[at + x]!;
-    liftRow(row, width, 1, ALPHA);
-    liftRow(row, width, 0, BETA);
-    liftRow(row, width, 1, GAMMA);
-    liftRow(row, width, 0, DELTA);
     const odd = (y & 1) === 1;
     const left = odd ? bands[2]! : low;
     const right = odd ? bands[3]! : bands[1]!;
     const leftScale = odd ? 1 : 1 / (K * K);
     const rightScale = odd ? K * K : 1;
-    const at = (y >> 1) * half;
-    for (let x = 0; x < half; x++) {
-      left[at + x] = row[2 * x]! * leftScale;
-      right[at + x] = row[2 * x + 1]! * rightScale;
+    // All four lifting steps in one sweep: a sample is final one pair later.
+    let from = y * width;
+    let to = (y >> 1) * half;
+    let even = input[from]!;
+    let next = input[from + 2]!;
+    let high = input[from + 1]! + ALPHA * (even + next);
+    let smooth = even + 2 * BETA * high;
+    let lastDetail = 0;
+    for (let i = 1; i < half; i++, to++) {
+      from += 2;
+      even = next;
+      next = i === half - 1 ? even : input[from + 2]!;
+      const newHigh = input[from + 1]! + ALPHA * (even + next);
+      const newSmooth = even + BETA * (high + newHigh);
+      const detail = high + GAMMA * (smooth + newSmooth);
+      if (i === 1) lastDetail = detail;
+      left[to] = (smooth + DELTA * (lastDetail + detail)) * leftScale;
+      right[to] = detail * rightScale;
+      high = newHigh;
+      smooth = newSmooth;
+      lastDetail = detail;
     }
+    const detail = high + 2 * GAMMA * smooth;
+    left[to] = (smooth + DELTA * (lastDetail + detail)) * leftScale;
+    right[to] = detail * rightScale;
   }
 }
 
@@ -183,7 +186,6 @@ function synthesise(
   height: number,
   low: Float32Array,
   bands: Float32Array[],
-  row: Float32Array,
 ): void {
   const half = width >> 1;
   for (let y = 0; y < height; y++) {
@@ -192,16 +194,33 @@ function synthesise(
     const right = odd ? bands[3]! : bands[1]!;
     const leftScale = odd ? 1 : K * K;
     const rightScale = odd ? 1 / (K * K) : 1;
-    const at = (y >> 1) * half;
-    for (let x = 0; x < half; x++) {
-      row[2 * x] = left[at + x]! * leftScale;
-      row[2 * x + 1] = right[at + x]! * rightScale;
+    let from = (y >> 1) * half;
+    let to = y * width;
+    let detail = right[from]! * rightScale;
+    let smooth = left[from]! * leftScale - 2 * DELTA * detail;
+    let lastHigh = 0;
+    let lastEven = 0;
+    for (let i = 1; i < half; i++) {
+      from += 1;
+      const newDetail = right[from]! * rightScale;
+      const newSmooth = left[from]! * leftScale - DELTA * (detail + newDetail);
+      const high = detail - GAMMA * (smooth + newSmooth);
+      const even = smooth - BETA * ((i === 1 ? high : lastHigh) + high);
+      if (i > 1) {
+        output[to + 1] = lastHigh - ALPHA * (lastEven + even);
+        to += 2;
+      }
+      output[to] = even;
+      lastHigh = high;
+      lastEven = even;
+      detail = newDetail;
+      smooth = newSmooth;
     }
-    liftRow(row, width, 0, -DELTA);
-    liftRow(row, width, 1, -GAMMA);
-    liftRow(row, width, 0, -BETA);
-    liftRow(row, width, 1, -ALPHA);
-    for (let x = 0, to = y * width; x < width; x++) output[to + x] = row[x]!;
+    const high = detail - 2 * GAMMA * smooth;
+    const even = smooth - BETA * (lastHigh + high);
+    output[to + 1] = lastHigh - ALPHA * (lastEven + even);
+    output[to + 2] = even;
+    output[to + 3] = high - 2 * ALPHA * even;
   }
   liftRows(output, width, height, 0, -DELTA);
   liftRows(output, width, height, 1, -GAMMA);
@@ -230,11 +249,11 @@ const UNIT_SCALE = 6 << 4;
  * L2 norm of its basis function). Equal steps would waste bits on fine detail.
  */
 const FINENESS: readonly (readonly number[])[] = [
-  [0, 0, 0, 0],
-  [0, 0, 0, 0],
-  [0, 0, 0, 0],
-  [0, 0, 0, 0],
-  [0, 0, 0, 0],
+  [8, 0, 0, -8],
+  [16, 8, 8, 0],
+  [25, 17, 17, 8],
+  [33, 25, 25, 17],
+  [41, 33, 33, 25],
 ];
 
 /** Below this the picture is as good as 8-bit colour can show. */
@@ -253,7 +272,6 @@ export function createEncoder(width: number, height: number, chroma: Chroma): En
   const layout = createLayout(width, height, chroma);
   const { alignedWidth, alignedHeight } = layout;
   const planes = allocate(layout);
-  const row = new Float32Array(alignedWidth);
   /** Largest magnitude of each 4x2 group, 128 per 32x32 block. */
   const peaks = new Float32Array(layout.blockCount * 128);
   let sequence = 0;
@@ -305,7 +323,6 @@ export function createEncoder(width: number, height: number, chroma: Chroma): En
           alignedHeight >> level,
           low[level + 1]!,
           planes.bands[component]![level]!,
-          row,
         );
       }
     }
@@ -616,7 +633,6 @@ export interface Decoder {
 export function createDecoder(): Decoder {
   let layout: Layout | null = null;
   let planes: Planes | null = null;
-  let row = new Float32Array(0);
   /** Block index to its band, so blocks can come in any order. */
   let owners: Subband[] = [];
   const magnitudes = new Int32Array(8);
@@ -631,7 +647,6 @@ export function createDecoder(): Decoder {
     ) {
       layout = createLayout(frame.width, frame.height, frame.chroma);
       planes = allocate(layout);
-      row = new Float32Array(layout.alignedWidth);
       owners = [];
       for (const band of layout.subbands) {
         for (let i = 0; i < band.blocksX * band.blocksY; i++) owners.push(band);
@@ -715,6 +730,13 @@ export function createDecoder(): Decoder {
     const chromaWidth = half ? width >> 1 : width;
     const chromaHeight = half ? height >> 1 : height;
     const stride = half ? alignedWidth >> 1 : alignedWidth;
+    for (const plane of [cb, cr]) {
+      for (let i = 0; i < plane.length; i++) {
+        const value = plane[i]!;
+        if (value > 0.5) plane[i] = 0.5;
+        else if (value < -0.5) plane[i] = -0.5;
+      }
+    }
     const blue = new Float32Array(width);
     const red = new Float32Array(width);
     for (let y = 0, to = 0; y < height; y++) {
@@ -739,7 +761,8 @@ export function createDecoder(): Decoder {
         }
       }
       for (let x = 0, at = y * alignedWidth; x < width; x++, to += 4) {
-        const value = luma[at + x]! + 0.5;
+        // The format clamps each plane to its range before colour conversion.
+        const value = Math.max(0, Math.min(1, luma[at + x]! + 0.5));
         const b = blue[x]!;
         const r = red[x]!;
         out[to] = 255 * (value + 1.5748 * r);
@@ -770,7 +793,6 @@ export function createDecoder(): Decoder {
             ready.layout.alignedHeight >> level,
             low[level + 1]!,
             ready.planes.bands[component]![level]!,
-            row,
           );
         }
       }

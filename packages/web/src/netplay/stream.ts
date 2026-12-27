@@ -8,6 +8,11 @@
  * states work. The price is that a guest sees a button press only after a full
  * round trip plus video encode, buffering and decode; the host sees no delay.
  *
+ * A guest picks how the picture travels. Ordinary WebRTC video needs little
+ * bandwidth. PyroWave (`pyrowave.ts`) sends every frame whole over a second data
+ * channel: far more bandwidth, but no video pipeline to wait for. The guest
+ * opening that channel is the request; closing it returns to video.
+ *
  * The room is separate from the netplay room, so the relay is used only for
  * signalling. There is no input log, so stream games never reach the
  * leaderboard.
@@ -16,9 +21,15 @@ import { MAX_FRAMES, decodeInput, type RoomState, type RtcSignal } from "@wma/pr
 import type { Core, FrameInputs } from "../core/types";
 import { buildInputPacket } from "./inputs";
 import { createPacer, GAME_FRAME_MS, type Pacer } from "./pacer";
-import { createPeer, type PeerSignalling, type RtcPeer } from "./peer";
+import { createPeer, UNRELIABLE_CHANNEL, type PeerSignalling, type RtcPeer } from "./peer";
+import { createAssembler, type EncodedFrame } from "./pyrowave";
 import { createRelayClient } from "./relay-client";
-import type { NetplayConfig, PeerConnectionLike, WebSocketFactory } from "./types";
+import type {
+  DataChannelLike,
+  NetplayConfig,
+  PeerConnectionLike,
+  WebSocketFactory,
+} from "./types";
 
 /** Relay room for stream play; never the lockstep room of the same name. */
 export function streamRoomId(room: string): string {
@@ -43,6 +54,21 @@ export interface StreamSender {
   setParameters(parameters: RTCRtpSendParameters): Promise<void>;
 }
 
+/** How a guest receives the picture; sound always uses WebRTC audio. */
+export type PictureMode = "video" | "pyrowave";
+
+/** The PyroWave codec and canvas access; `picture.ts` in the browser. */
+export interface StreamPicture {
+  /** Host: encode the canvas as just drawn. Skipped while the last one runs. */
+  encode(maxBytes: number, done: (packets: Uint8Array[]) => void): void;
+  /** Guest: decode and paint a frame. */
+  show(frame: EncodedFrame): void;
+  /** Guest: time from a frame's arrival until it was painted, ms. */
+  delayMs(): number | null;
+  /** Stop the codec and remove the painted picture. */
+  stop(): void;
+}
+
 export type StreamRole = "host" | "guest";
 
 export type StreamStatus =
@@ -58,6 +84,8 @@ export interface StreamState {
   role: StreamRole | null;
   status: StreamStatus;
   players: { slot: number; name: string; self: boolean; host: boolean }[];
+  /** Guest only: how the picture arrives; null when it cannot be switched. */
+  picture: PictureMode | null;
   /** Guest only: live network round trip and video buffer + decode time, ms. */
   delay: { rttMs: number | null; videoMs: number | null } | null;
 }
@@ -74,6 +102,8 @@ export interface StreamDeps {
   getVideoTrack: () => MediaStreamTrack | null;
   /** Host: MAME's audio track; null until the emulator opened its audio. */
   getAudioTrack: () => MediaStreamTrack | null;
+  /** Enables PyroWave; without it the picture is always WebRTC video. */
+  picture?: StreamPicture;
   /** Our role is known; the host now boots its core and calls `setCore`. */
   onRole: (role: StreamRole) => void;
   /** Guest: the host's media arrived. */
@@ -87,6 +117,8 @@ export interface Stream {
   setCore(core: Pick<Core, "step">): void;
   /** One animation tick with this browser's own buttons. */
   tick(localMask: number): void;
+  /** Guest: choose how the picture travels; survives reconnects. */
+  setPicture(mode: PictureMode): void;
   state(): StreamState;
   close(): void;
 }
@@ -98,6 +130,10 @@ const HOUSEKEEPING_MS = 1000;
 /** Enough for sharp 60 fps arcade video; the host uploads this per guest. */
 const MAX_VIDEO_BITRATE = 6_000_000;
 const MAX_HOST_BACKLOG = 2;
+const PICTURE_CHANNEL = "stream-picture";
+/** PyroWave frame size limits at 60 fps: about 20 Mbit/s down to 3. */
+const MAX_PICTURE_BYTES = 42_000;
+const MIN_PICTURE_BYTES = 6_000;
 /** SDP line that ties an answer to its offer; parsers ignore unknown ones. */
 const OFFER_TAG = "a=x-wma-offer:";
 
@@ -157,6 +193,8 @@ interface GuestLink {
   hasVideo: boolean;
   hasAudio: boolean;
   open: boolean;
+  /** Open while this guest wants PyroWave instead of video. */
+  pictures: DataChannelLike | null;
 }
 
 function toBytes(data: unknown): Uint8Array | null {
@@ -185,7 +223,14 @@ export function createStream(deps: StreamDeps): Stream {
   });
   const guests = new Map<number, GuestLink>();
   /** Guest side: the connection to the host. */
-  let upstream: { peer: RtcPeer; pc: StreamPeerConnection; live: boolean } | null = null;
+  let upstream: {
+    peer: RtcPeer;
+    pc: StreamPeerConnection;
+    live: boolean;
+    pictures: DataChannelLike | null;
+  } | null = null;
+  let wanted: PictureMode = "video";
+  let pictureBytes = MAX_PICTURE_BYTES;
   const samples: number[] = [];
   let sampleCount = 0;
   let delay: StreamState["delay"] = null;
@@ -208,6 +253,7 @@ export function createStream(deps: StreamDeps): Stream {
         self: player.slot === self,
         host: player.slot === hostSlot,
       })),
+      picture: role === "guest" && deps.picture ? wanted : null,
       delay,
     };
   }
@@ -229,7 +275,7 @@ export function createStream(deps: StreamDeps): Stream {
 
   /** Host: attach media as soon as it exists; audio opens after the boot. */
   function attachMedia(guest: GuestLink): void {
-    if (!guest.hasVideo) {
+    if (!guest.hasVideo && !guest.pictures) {
       const track = deps.getVideoTrack();
       if (track) {
         guest.hasVideo = true;
@@ -256,6 +302,67 @@ export function createStream(deps: StreamDeps): Stream {
     // When bandwidth or CPU is short, lose sharpness rather than time.
     parameters.degradationPreference = "maintain-framerate";
     void sender.setParameters(parameters).catch(ignore("stream-tune-error"));
+  }
+
+  /** Host: a guest opened its PyroWave channel. */
+  function sendPictures(guest: GuestLink, channel: DataChannelLike): void {
+    if (channel.label !== PICTURE_CHANNEL || !deps.picture) return;
+    guest.pictures = channel;
+    guest.hasVideo = false;
+    void guest.video.replaceTrack(null).catch(ignore("stream-video-error"));
+    channel.onclose = () => {
+      if (guest.pictures !== channel) return;
+      guest.pictures = null;
+      attachMedia(guest);
+    };
+  }
+
+  /** Host: send the frame just drawn to every guest on PyroWave. */
+  function broadcastPicture(): void {
+    if (!deps.picture || ![...guests.values()].some((guest) => guest.pictures)) return;
+    deps.picture.encode(pictureBytes, (packets) => {
+      let congested = false;
+      for (const { pictures } of guests.values()) {
+        if (pictures?.readyState !== "open") continue;
+        // An unsent frame is still queued: another behind it only adds delay.
+        if ((pictures.bufferedAmount ?? 0) > pictureBytes / 2) {
+          congested = true;
+          continue;
+        }
+        try {
+          for (const packet of packets) pictures.send(packet as unknown as ArrayBuffer);
+        } catch (error) {
+          congested = true;
+          ignore("stream-picture-error")(error);
+        }
+      }
+      pictureBytes = congested
+        ? Math.max(MIN_PICTURE_BYTES, pictureBytes * 0.85)
+        : Math.min(MAX_PICTURE_BYTES, pictureBytes * 1.01);
+    });
+  }
+
+  /** Guest: match the PyroWave channel to the chosen mode. */
+  function applyPicture(): void {
+    const link = upstream;
+    if (!link || !deps.picture) return;
+    if (wanted === "video") {
+      link.pictures?.close();
+      link.pictures = null;
+      deps.picture.stop();
+      return;
+    }
+    if (link.pictures || link.peer.channel()?.readyState !== "open") return;
+    const channel = link.pc.createDataChannel(PICTURE_CHANNEL, UNRELIABLE_CHANNEL);
+    const assembler = createAssembler();
+    link.pictures = channel;
+    channel.binaryType = "arraybuffer";
+    channel.onmessage = (event) => {
+      if (upstream !== link || link.pictures !== channel) return;
+      const bytes = toBytes(event.data);
+      const frame = bytes && assembler.push(bytes);
+      if (frame) deps.picture?.show(frame);
+    };
   }
 
   function dropGuest(slot: number): void {
@@ -304,7 +411,10 @@ export function createStream(deps: StreamDeps): Stream {
       hasVideo: false,
       hasAudio: false,
       open: false,
+      pictures: null,
     };
+    // The input channel is ours; the only channel a guest opens is for pictures.
+    pc.ondatachannel = (event) => sendPictures(guest, event.channel);
     guests.set(slot, guest);
     attachMedia(guest);
     void guest.peer.start().catch(ignore("stream-offer-error"));
@@ -314,6 +424,7 @@ export function createStream(deps: StreamDeps): Stream {
     const old = upstream;
     upstream = null;
     delay = null;
+    if (old?.pictures) deps.picture?.stop();
     old?.peer.close();
   }
 
@@ -322,9 +433,10 @@ export function createStream(deps: StreamDeps): Stream {
     dropUpstream();
     const pc = deps.createPeerConnection({ iceServers: deps.config.iceServers });
     const offerId = sessionId(sdp.sdp);
-    const link = {
+    const link: NonNullable<typeof upstream> = {
       pc,
       live: false,
+      pictures: null,
       peer: createPeer({
         pc,
         initiator: false,
@@ -338,6 +450,9 @@ export function createStream(deps: StreamDeps): Stream {
               },
             });
           } else signal(from, message);
+        },
+        onOpen: () => {
+          if (upstream === link) applyPicture();
         },
         onClose: () => {
           if (upstream !== link) return;
@@ -446,8 +561,8 @@ export function createStream(deps: StreamDeps): Stream {
     const link = upstream;
     if (!link?.live || !link.pc.getStats) return;
     const rttMs = await link.peer.rttMs();
-    let videoMs: number | null = null;
-    (await link.pc.getStats()).forEach((report) => {
+    let videoMs = link.pictures ? (deps.picture?.delayMs() ?? null) : null;
+    if (!link.pictures) (await link.pc.getStats()).forEach((report) => {
       const stat = report as Record<string, number | string | undefined>;
       if (stat.type !== "inbound-rtp" || stat.kind !== "video") return;
       const shown = Number(stat.jitterBufferEmittedCount ?? 0);
@@ -475,6 +590,7 @@ export function createStream(deps: StreamDeps): Stream {
     if (!core) return;
     const due = pacer.due();
     const startedAt = now();
+    const before = frame;
     for (let done = 0; done < due; done++) {
       // A slow machine must not double its work per tick to chase the clock.
       if (done > 0 && now() - startedAt > GAME_FRAME_MS / 2) break;
@@ -485,6 +601,7 @@ export function createStream(deps: StreamDeps): Stream {
       frame += 1;
       pacer.consume(1);
     }
+    if (frame !== before) broadcastPicture();
   }
 
   function guestTick(localMask: number): void {
@@ -514,9 +631,17 @@ export function createStream(deps: StreamDeps): Stream {
       else if (role === "guest") guestTick(localMask);
       housekeep();
     },
+    setPicture(mode) {
+      if (role !== "guest" || !deps.picture || mode === wanted) return;
+      wanted = mode;
+      delay = null;
+      applyPicture();
+      emit();
+    },
     state,
     close() {
       closed = true;
+      deps.picture?.stop();
       for (const slot of [...guests.keys()]) dropGuest(slot);
       dropUpstream();
       client.close();

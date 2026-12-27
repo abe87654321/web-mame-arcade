@@ -14,6 +14,7 @@ import {
   createMatch,
   createPerfMeter,
   createReplay,
+  createPicture,
   createStream,
   createViewer,
   createVideoPublisher,
@@ -33,6 +34,7 @@ import {
   type RtcFactory,
   type Stream,
   type StreamPeerConnection,
+  type StreamPicture,
   type Viewer,
   type WebSocketFactory,
 } from "../netplay";
@@ -160,6 +162,8 @@ export interface AppEnv {
    * null removes it (T56). Set by `startApp`, absent in tests.
    */
   playStream?: (track: MediaStreamTrack | null) => void;
+  /** Stream play's PyroWave picture (T56); absent where workers are missing. */
+  createStreamPicture?: () => StreamPicture;
 }
 
 /** Room id for a new online game. UI-only; never part of the emulation path. */
@@ -449,13 +453,19 @@ export function createApp(deps: AppDeps): AppController {
             setStatus(`Failed to load ${entry.title}: ${String(error)}`);
           });
       },
+      ...(deps.env.createStreamPicture
+        ? { picture: deps.env.createStreamPicture() }
+        : {}),
       onTrack: (track) => deps.env.playStream?.(track),
       onState: (state) => {
         host.textContent = "";
         host.append(
           renderTree(
             deps.env.doc,
-            buildStream(state, { onLeave: () => deps.env.navigate("#/") }),
+            buildStream(state, {
+              onLeave: () => deps.env.navigate("#/"),
+              onPicture: (mode) => active.setPicture(mode),
+            }),
           ),
         );
       },
@@ -1012,6 +1022,28 @@ function createStreamPlayer(container: HTMLElement, doc: Document) {
   };
 }
 
+/** Paint PyroWave frames over the stream's `<video>`, which keeps the sound. */
+function createPicturePainter(container: HTMLElement, doc: Document) {
+  let el: HTMLCanvasElement | null = null;
+  return (image: ImageData | null): void => {
+    if (!image) {
+      el?.remove();
+      el = null;
+      return;
+    }
+    if (!el) {
+      el = doc.createElement("canvas");
+      el.className = "stream-picture";
+      container.prepend(el);
+    }
+    if (el.width !== image.width || el.height !== image.height) {
+      el.width = image.width;
+      el.height = image.height;
+    }
+    el.getContext("2d", { alpha: false, desynchronized: true })?.putImageData(image, 0, 0);
+  };
+}
+
 /** Default core loader: fixed args, ROM mounted under `-rompath`. */
 function browserCoreLoader(entry: GameEntry, options: LoadCoreOptions): Promise<Core> {
   const romPath = "/roms";
@@ -1192,6 +1224,16 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
       getAudioStream: () => capture.getAudioStream(),
       attachVideo: createVideoAttacher(appEl, doc),
       playStream: createStreamPlayer(appEl, doc),
+      ...("Worker" in win && "OffscreenCanvas" in win
+        ? {
+            createStreamPicture: () =>
+              createPicture({
+                source: () => screenEl,
+                paint: createPicturePainter(appEl, doc),
+                now: () => performance.now(),
+              }),
+          }
+        : {}),
       ...(netplay ? { netplay } : {}),
       ...(inputScript ? { inputScript } : {}),
       ...(forceRollback ? { forceRollback: true } : {}),

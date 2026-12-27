@@ -191,7 +191,7 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   gitignored WASM builds and ROMs.
 - [x] **T56 Stream play (Steam Remote Play Together model)** – one browser hosts the only copy of the
   game; guests get its picture and sound over WebRTC and send their buttons. Separate route and relay
-  room, so lockstep/rollback are unchanged. Test: `pnpm --filter @wma/e2e test:stream` (no core or ROM
+  room, so lockstep/rollback are unchanged. Guests can switch the picture to PyroWave. Test: `pnpm --filter @wma/e2e test:stream` (no core or ROM
   needed). Docs: 04, contracts/ws-messages. Depends: T23, T41.
   Note: tested with a stand-in core only; a run with a real core on two machines is still to do.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on

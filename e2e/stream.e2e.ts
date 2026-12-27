@@ -80,14 +80,20 @@ async function expectVideo(page: Page): Promise<void> {
 function measureDelay(page: Page, presses: number): Promise<number[]> {
   return page.evaluate(async (count) => {
     const video = document.querySelector("video")!;
+    // With PyroWave the picture is a canvas painted over the video.
+    const canvas = document.querySelector<HTMLCanvasElement>(".stream-picture");
+    const nextFrame = (check: () => void): void => {
+      if (canvas) requestAnimationFrame(check);
+      else video.requestVideoFrameCallback(check);
+    };
     const probe = document.createElement("canvas");
     probe.width = probe.height = 1;
     const context = probe.getContext("2d", { willReadFrequently: true })!;
     const lit = (): boolean => {
-      const w = video.videoWidth;
-      const h = video.videoHeight;
+      const w = canvas?.width ?? video.videoWidth;
+      const h = canvas?.height ?? video.videoHeight;
       // The pattern's lamp: the top-left corner of the picture.
-      context.drawImage(video, w * 0.1, h * 0.05, w * 0.1, h * 0.05, 0, 0, 1, 1);
+      context.drawImage(canvas ?? video, w * 0.1, h * 0.05, w * 0.1, h * 0.05, 0, 0, 1, 1);
       return context.getImageData(0, 0, 1, 1).data[0]! > 128;
     };
     const waitFor = (want: boolean): Promise<number> =>
@@ -97,9 +103,9 @@ function measureDelay(page: Page, presses: number): Promise<number[]> {
           if (lit() === want) {
             clearTimeout(timer);
             resolve(performance.now());
-          } else video.requestVideoFrameCallback(check);
+          } else nextFrame(check);
         };
-        video.requestVideoFrameCallback(check);
+        nextFrame(check);
       });
     const delays: number[] = [];
     for (let i = 0; i < count; i++) {
@@ -114,6 +120,15 @@ function measureDelay(page: Page, presses: number): Promise<number[]> {
     }
     return delays;
   }, presses);
+}
+
+async function report(page: Page, mode: string): Promise<void> {
+  await measureDelay(page, 5); // let the bitrate and buffers settle
+  const delays = (await measureDelay(page, 30)).sort((a, b) => a - b);
+  const at = (q: number): number => Math.round(delays[Math.floor(q * (delays.length - 1))]!);
+  const overlay = await page.locator(".stream-delay").textContent();
+  console.log(`${mode}, button to picture: median ${at(0.5)} ms, p95 ${at(0.95)} ms (${overlay})`);
+  expect(at(0.5)).toBeLessThan(250);
 }
 
 test("a guest plays the host's only copy of the game over video", async ({ browser }) => {
@@ -142,12 +157,22 @@ test("a guest plays the host's only copy of the game over video", async ({ brows
     )
     .toBe(1);
 
-  await measureDelay(guest, 5); // let the bitrate and buffers settle
-  const delays = (await measureDelay(guest, 30)).sort((a, b) => a - b);
-  const at = (q: number): number => Math.round(delays[Math.floor(q * (delays.length - 1))]!);
-  const overlay = await guest.locator(".stream-delay").textContent();
-  console.log(`button to picture: median ${at(0.5)} ms, p95 ${at(0.95)} ms (${overlay})`);
-  expect(at(0.5)).toBeLessThan(250);
+  await report(guest, "video");
+
+  // The same buttons with every frame sent whole by PyroWave, sound unchanged.
+  await guest.locator(".picture").click();
+  await expect(guest.locator("canvas.stream-picture")).toBeVisible();
+  await report(guest, "PyroWave");
+
+  // The choice survives a new host game, and switching back restores video.
+  await host.reload();
+  await expect
+    .poll(() => measureDelay(guest, 1).then(() => true, () => false), { timeout: 60_000 })
+    .toBe(true);
+  await expect(guest.locator("canvas.stream-picture")).toBeVisible();
+  await guest.locator(".picture").click();
+  await expect(guest.locator("canvas.stream-picture")).toHaveCount(0);
+  await measureDelay(guest, 2);
 
   // A guest that reloads gets the picture and its buttons back.
   await guest.reload();

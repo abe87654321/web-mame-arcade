@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FrameInputs } from "../core/types";
 import { buildInputPacket } from "./inputs";
+import { createEncoder } from "./pyrowave";
 import {
   createGuestInput,
   createStream,
@@ -294,5 +295,87 @@ describe("createGuestInput", () => {
     expect(input.take()).toBe(0x10);
     time = 501;
     expect(input.take()).toBe(0);
+  });
+});
+
+describe("PyroWave picture", () => {
+  const video = { kind: "video" } as MediaStreamTrack;
+  function fakePicture() {
+    const limits: number[] = [];
+    return {
+      limits,
+      encode: (maxBytes: number, done: (packets: Uint8Array[]) => void) => {
+        limits.push(maxBytes);
+        done([new Uint8Array(8), new Uint8Array(12)]);
+      },
+      show: vi.fn(),
+      delayMs: () => 5,
+      stop: vi.fn(),
+    };
+  }
+
+  it("replaces a guest's video while its picture channel is open", async () => {
+    const picture = fakePicture();
+    const h = harness({ picture, getVideoTrack: () => video });
+    await h.room(0, [0, 1]);
+    const core = recorder();
+    h.stream.setCore(core);
+    h.stream.tick(0);
+    expect(picture.limits).toHaveLength(0); // nobody asked for it
+
+    const channel = Object.assign(new FakeDataChannel("stream-picture"), { bufferedAmount: 0 });
+    channel.open();
+    h.pcs[0]!.emitDataChannel(channel);
+    expect(h.pcs[0]!.senders.video!.track).toBeNull();
+    h.advance(17);
+    h.stream.tick(0);
+    expect(channel.sent).toHaveLength(2);
+
+    // A full queue means the network is behind: skip this frame, shrink the next.
+    channel.bufferedAmount = 1_000_000;
+    h.advance(17);
+    h.stream.tick(0);
+    expect(channel.sent).toHaveLength(2);
+    channel.bufferedAmount = 0;
+    h.advance(17);
+    h.stream.tick(0);
+    expect(channel.sent).toHaveLength(4);
+    expect(picture.limits.at(-1)!).toBeLessThan(picture.limits[0]!);
+
+    channel.remoteClose();
+    expect(h.pcs[0]!.senders.video!.track).toBe(video);
+  });
+
+  it("lets a guest switch, and asks again after a reconnect", async () => {
+    const picture = fakePicture();
+    const h = harness({ picture });
+    await h.room(1, [0, 1]);
+    const connect = async (index: number) => {
+      await h.receive({
+        t: "rtc.signal",
+        from: 0,
+        to: 1,
+        sdp: { type: "offer", sdp: "v=0\r\no=- 7 2 IN IP4 127.0.0.1\r\n" },
+      });
+      const input = new FakeDataChannel("stream-input");
+      h.pcs[index]!.emitDataChannel(input);
+      input.open();
+      return h.pcs[index]!;
+    };
+    const first = await connect(0);
+    expect(h.stream.state().picture).toBe("video");
+    expect(first.dataChannels).toHaveLength(0);
+
+    h.stream.setPicture("pyrowave");
+    expect(first.dataChannels.map((c) => c.label)).toEqual(["stream-picture"]);
+    const packets = createEncoder(128, 128, "444").encode(new Uint8Array(128 * 128 * 4), 9000);
+    for (const packet of packets) first.dataChannels[0]!.emitMessage(packet.slice().buffer);
+    expect(picture.show).toHaveBeenCalledOnce();
+
+    const second = await connect(1);
+    expect(second.dataChannels.map((c) => c.label)).toEqual(["stream-picture"]);
+    h.stream.setPicture("video");
+    expect(picture.stop).toHaveBeenCalled();
+    expect(second.dataChannels[0]!.readyState).toBe("closed");
   });
 });
