@@ -19,7 +19,9 @@ await startApp({
       if (entry.driver === "raiden") throw new Error("no scoremap");
       return window.score ?? 0;
     },
-    reset: () => {}, destroy: () => {},
+    reset: () => {},
+    // Like the real core: MAME binds JSMAME.exit too early, so calling it throws.
+    destroy: () => { throw new TypeError("this.module.JSMAME.exit is not a function"); },
   })),
 });
 `;
@@ -98,7 +100,6 @@ test("two players and a watcher meet through the lobby alone", async ({ browser 
     await page.locator(".leave").click();
   }
   // Leaving goes back to the game's page, with both scores on its board.
-  await alice.reload();
   await expect(alice.locator(".board-list li", { hasText: `bob-${run}` })).toContainText("34,500");
   await expect(alice.locator(".board-list .me")).toContainText("20,000");
   await shot(alice, "game-page");

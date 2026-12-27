@@ -57,6 +57,8 @@ export interface ArcadePage {
 }
 
 const ROOMS_EVERY_MS = 3000;
+/** A game just left may still be sending its last score. */
+const SCORES_EVERY_MS = 5000;
 
 const SIGN_IN_ERRORS: Record<string, string> = {
   invalid_login: "That name and password do not match.",
@@ -291,12 +293,15 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
   render();
   refreshRooms();
   refreshScores();
-  const stop = deps.every(ROOMS_EVERY_MS, refreshRooms);
+  const stops = [
+    deps.every(ROOMS_EVERY_MS, refreshRooms),
+    deps.every(SCORES_EVERY_MS, refreshScores),
+  ];
 
   return {
     destroy() {
       closed = true;
-      stop();
+      for (const stop of stops) stop();
     },
   };
 }

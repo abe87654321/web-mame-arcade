@@ -214,6 +214,11 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   contracts/db-schema. Depends: T13, T31, T34, T56. Test: `pnpm --filter @wma/e2e test:lobby`.
   Note: scores need a scoremap, so Raiden, Raiden II and most other games show "Score not readable yet"
   until T47; tested with a stand-in core only.
+- [x] **T60 "Watch instead" and "Leave room" froze a real game (bug)** – MAME's `JSMAME.exit` throws (the stock
+  `emscripten_post.js` binds it before the wasm exports exist, and emsdk 6's `cwrap` then returns `undefined`),
+  which stopped the page between closing the match and showing the next view. Stopping a core can no longer
+  block the page, and every route after a game starts on a new page, which also ends its sound. The e2e
+  stand-ins now throw there like the real core. Depends: T57, T59.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

@@ -39,7 +39,7 @@ await startApp({
     };
     window.frames = 0;
     return {
-      load: async () => {}, destroy: () => {},
+      load: async () => {}, destroy: () => { throw new TypeError("this.module.JSMAME.exit is not a function"); },
       step: (frame, inputs) => {
         window.frames += 1;
         window.lastInputs = inputs;

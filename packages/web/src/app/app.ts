@@ -357,6 +357,20 @@ export function createApp(deps: AppDeps): AppController {
     });
   };
 
+  /**
+   * Stopping a core must never keep the player on the page (T60). MAME's own
+   * exit hook throws: `emscripten_post.js` binds it before the core has loaded.
+   */
+  const stopCore = (owner: { destroy(): void } | { close(): void } | null): void => {
+    try {
+      if (!owner) return;
+      if ("destroy" in owner) owner.destroy();
+      else owner.close();
+    } catch (error) {
+      console.warn("[core] did not stop cleanly:", String(error));
+    }
+  };
+
   const teardown = (): void => {
     page?.destroy();
     page = null;
@@ -383,15 +397,15 @@ export function createApp(deps: AppDeps): AppController {
       deps.env.scheduler.cancel(viewerHandle);
       viewerHandle = null;
     }
-    viewer?.close();
+    stopCore(viewer);
     viewer = null;
     if (replayHandle !== null) {
       deps.env.scheduler.cancel(replayHandle);
       replayHandle = null;
     }
-    replay?.destroy();
+    stopCore(replay);
     replay = null;
-    play?.destroy();
+    stopCore(play);
     play = null;
   };
 
@@ -536,7 +550,7 @@ export function createApp(deps: AppDeps): AppController {
         void loadCore(entry, { netplay: true, canvas: deps.env.screen })
           .then((core) => {
             if (myToken !== token) {
-              core.destroy();
+              stopCore(core);
               return;
             }
             booted = true;
@@ -578,6 +592,14 @@ export function createApp(deps: AppDeps): AppController {
     deps.env.root.textContent = "";
     setStatus("");
 
+    // A page boots one core and cannot really stop it, so whatever comes after a
+    // game, the lobby included, starts on a new page (T57, T60).
+    if (coreUsed && deps.env.reload) {
+      setStatus("loading...");
+      deps.env.reload();
+      return;
+    }
+
     if (route.kind === "list") {
       showLobby(null);
       return;
@@ -600,13 +622,6 @@ export function createApp(deps: AppDeps): AppController {
 
     if (route.kind === "lobby") {
       showLobby(entry);
-      return;
-    }
-
-    // Every route below runs a game. After an earlier one, start on a new page.
-    if (coreUsed && deps.env.reload) {
-      setStatus(`loading ${entry.title}...`);
-      deps.env.reload();
       return;
     }
 
@@ -657,7 +672,7 @@ export function createApp(deps: AppDeps): AppController {
             ...(deps.env.screen ? { canvas: deps.env.screen } : {}),
           });
           if (myToken !== token) {
-            core.destroy();
+            stopCore(core);
             return;
           }
           replay = createReplay({
@@ -782,7 +797,7 @@ export function createApp(deps: AppDeps): AppController {
     void loadCore(entry, { netplay: Boolean(route.room), canvas: deps.env.screen })
       .then((core) => {
         if (myToken !== token) {
-          core.destroy();
+          stopCore(core);
           return;
         }
         if (route.kind === "watch" && netplay) {
