@@ -9,11 +9,7 @@
 # driver; giving just the main file is equivalent, but listing them keeps the
 # mapping explicit.
 #
-# twincobr is SOLO-ONLY: its GAME flags omit MACHINE_SUPPORTS_SAVE (toaplan/
-# twincobr.cpp), and e2e/save-integrity.e2e.ts confirms the save/load
-# continuation diverges (verdict=FAIL, forward != reload). It is built and
-# catalogued with netplayMode "none" for offline play/verification only.
-# Every other driver here is netplay "lockstep" (prove with save-integrity).
+# Every driver here can netplay; prove a new one with e2e/save-integrity.e2e.ts.
 declare -A DRIVER_SOURCES=(
   [gridlee]="src/mame/bally/gridlee.cpp,src/mame/bally/gridlee_a.cpp,src/mame/bally/gridlee_v.cpp"
   [twinbee]="src/mame/konami/nemesis.cpp,src/mame/konami/nemesis_v.cpp"

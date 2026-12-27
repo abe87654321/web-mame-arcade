@@ -1,0 +1,13 @@
+diff --git a/src/mame/toaplan/twincobr.cpp b/src/mame/toaplan/twincobr.cpp
+index 1fc70de9..a7dce923 100644
+--- a/src/mame/toaplan/twincobr.cpp
++++ b/src/mame/toaplan/twincobr.cpp
+@@ -1479,7 +1479,7 @@ GAME( 1987, fsharkbt,  fshark,   fsharkbt,  skyshark,  twincobr_state, init_fsha
+ GAME( 1987, fnshark,   fshark,   fnshark,   hishouza,  twincobr_state, empty_init,    ROT270, "bootleg",                                   "Flyin' Shark (bootleg of Hishou Zame)",        0 )
+ GAME( 1987, skysharkb, fshark,   fshark,    hishouza,  twincobr_state, empty_init,    ROT270, "bootleg",                                   "Sky Shark (bootleg)",                          0 )
+ 
+-GAME( 1987, twincobr,  0,        twincobrw, twincobr,  twincobr_state, empty_init,    ROT270, "Toaplan / Taito",                           "Twin Cobra (World)",                           0 )
++GAME( 1987, twincobr,  0,        twincobrw, twincobr,  twincobr_state, empty_init,    ROT270, "Toaplan / Taito",                           "Twin Cobra (World)", MACHINE_SUPPORTS_SAVE )
+ GAME( 1987, twincobru, twincobr, twincobrw, twincobru, twincobr_state, empty_init,    ROT270, "Toaplan / Taito America (Romstar license)", "Twin Cobra (US)",                              0 )
+ GAME( 1989, ktiger,    twincobr, twincobr,  ktiger,    twincobr_state, empty_init,    ROT270, "Toaplan / Taito",                           "Kyukyoku Tiger (Japan, 2 player cooperative)", 0 )
+ GAME( 1987, ktigera,   twincobr, twincobr,  ktigera,   twincobr_state, empty_init,    ROT270, "Toaplan / Taito",                           "Kyukyoku Tiger (Japan, 2 player alternate)",   0 )

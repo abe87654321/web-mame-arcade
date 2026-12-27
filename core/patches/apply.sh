@@ -26,6 +26,9 @@ PATCHES=(
   0012-gwar-save.patch
   0013-netplay-dial.patch
   0014-y8950-save.patch
+  0015-twincobr-save.patch
+  0016-toaplan-dsp-postload.patch
+  0017-mc6845-postload.patch
 )
 
 # src-in-netplay-dir:destination-relative-to-mame

@@ -63,7 +63,7 @@ Task numbers refer to the [task list](docs/tasks/README.md).
 | Rygar | `rygar` | Lockstep |
 | Tank Force | `tankfrce` | Lockstep |
 | Tiger-Heli | `tigerh` | Lockstep |
-| Twin Cobra | `twincobr` | Solo only |
+| Twin Cobra | `twincobr` | Lockstep |
 | TwinBee | `twinbee` | Lockstep |
 
 Online matches are for two players. Gridlee is the only game here whose ROM is free to download, so

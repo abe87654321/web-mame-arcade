@@ -64,10 +64,22 @@ const SAVE_CAPABLE = new Set(
 
 const BOOT = Number(process.env.WMA_SI_BOOT ?? 120);
 const SPAN = Number(process.env.WMA_SI_SPAN ?? 120);
+// `WMA_SI_BOOT=0` checks the snapshot every online match starts from, taken before
+// the first frame (T62).
 // Wire-mask bits to exercise. Bits 10/11 are START/COIN (impulse/toggle fields
 // whose switch-edge side effects depend on the unsaved ioport `last` state);
 // default exercises everything, but a smaller mask is a useful diagnostic.
 const MASK_BITS = Number(process.env.WMA_SI_MASK ?? 0xffff);
+// `WMA_SI_FIXTURE=1` plays e2e/fixtures/inputs/<driver>.e2e.json instead of the
+// pseudo-random masks, so a large enough WMA_SI_BOOT saves in the middle of a
+// real game (T62; twincobr: both players are flying from about frame 2000).
+const USE_FIXTURE = process.env.WMA_SI_FIXTURE === "1";
+
+interface Segment {
+  startFrame: number;
+  endFrame: number;
+  mask: number;
+}
 
 interface Result {
   supported: boolean;
@@ -106,12 +118,20 @@ for (const driver of DRIVERS) {
     ? resolve(here, `../packages/web/public/static/cores/${driver}/${entry.coreVersion}`)
     : "";
   const rom = resolve(here, `../roms/${driver}.zip`);
+  const fixturePath = resolve(here, `fixtures/inputs/${driver}.e2e.json`);
 
   test(`${driver}: save/load continuation diagnostic`, async ({ browser }) => {
     test.skip(
       entry === undefined || !existsSync(coreDir) || !existsSync(rom),
       `missing core/ROM for ${driver}; build with core/build-wasm.sh ${driver}`,
     );
+
+    test.skip(USE_FIXTURE && !existsSync(fixturePath), `no ${driver} input fixture`);
+    const fixture = USE_FIXTURE
+      ? (JSON.parse(readFileSync(fixturePath, "utf8")) as {
+          players: Record<string, { segments: Segment[] }>;
+        })
+      : null;
 
     const page = await browser.newPage();
     page.on("console", (message) => {
@@ -130,7 +150,7 @@ for (const driver of DRIVERS) {
     );
 
     const result = await page.evaluate(
-      ({ boot, span, maskBits }) => {
+      ({ boot, span, maskBits, fixture }) => {
         interface SiCore {
           step(frame: number, inputs: [number, number, number, number]): void;
           save(): Uint8Array;
@@ -153,12 +173,14 @@ for (const driver of DRIVERS) {
         // Deterministic pseudo-inputs (a function of the frame only).
         const mask = (f: number): number =>
           (Math.imul(f, 2654435761) >>> 0) & 0xffff & maskBits;
-        const inputs = (f: number): [number, number, number, number] => [
-          mask(f),
-          mask(f + 1),
-          0,
-          0,
-        ];
+        const scripted = (slot: string, f: number): number =>
+          fixture?.players[slot]?.segments.find(
+            (s) => f >= s.startFrame && f < s.endFrame,
+          )?.mask ?? 0;
+        const inputs = (f: number): [number, number, number, number] =>
+          fixture
+            ? [scripted("0", f), scripted("1", f), 0, 0]
+            : [mask(f), mask(f + 1), 0, 0];
         // First differing byte offset, or -1 when the two buffers are equal.
         const firstDiff = (a: Uint8Array, b: Uint8Array): number => {
           const n = Math.min(a.length, b.length);
@@ -261,7 +283,7 @@ for (const driver of DRIVERS) {
           states,
         } satisfies Result;
       },
-      { boot: BOOT, span: SPAN, maskBits: MASK_BITS },
+      { boot: BOOT, span: SPAN, maskBits: MASK_BITS, fixture },
     );
 
     await page.close();
