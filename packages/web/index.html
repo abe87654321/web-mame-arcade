@@ -893,31 +893,75 @@
         color: var(--accent);
         background: rgba(210, 75, 31, 0.06);
       }
-      /* Dev netplay metrics overlay (T28), bottom-left. The text follows the
-         window (11px at 1280x720) and everything inside is sized in em, so the
-         panel keeps its share of the screen; long rows wrap when it is narrow. */
+      /* Dev netplay metrics overlay (T28). It lives in the dark area beside the
+         game picture and never covers it (T58): the host is exactly the free
+         strip left of the picture, or above it when the window is narrower than
+         the game. Without enough room there the panel is hidden. --ratio is the
+         picture's width/height; unknown games get the larger of both shapes. */
       .netplay-overlay-host {
+        --ratio: 4 / 3;
+        --above: calc(100vw / (3 / 4));
         position: fixed;
-        left: 10px;
+        left: 6px;
+        top: 6px;
         bottom: 84px; /* above the Controls button */
-        z-index: 9; /* under the lobby dialog, which it can reach in a small window */
+        width: max(0px, calc((100vw - 100vh * (var(--ratio))) / 2 - 12px));
+        z-index: 9; /* under the lobby dialog */
         pointer-events: none;
-        font: 11px/1.4 var(--font-mono);
-        font-size: clamp(9px, min(0.86vw, 1.53vh), 28px);
-        width: min(58em, max(50vw, 220px));
-        max-width: calc(100vw - 20px);
+        container-type: size;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+      }
+      .netplay-overlay-host.vertical {
+        --ratio: 3 / 4;
+      }
+      .netplay-overlay-host.horizontal {
+        --above: calc(100vw / (4 / 3));
       }
       .netplay-overlay {
         box-sizing: border-box;
         width: fit-content;
         max-width: 100%;
-        max-height: calc(100vh - 96px);
+        max-height: 100%;
         overflow: hidden;
+        font: 11px/1.4 var(--font-mono);
+        /* Grows with the free strip; the rows inside are sized in em. */
+        font-size: clamp(9px, min(3.1cqw, 2.4cqh), 28px);
         background: rgba(42, 24, 16, 0.82);
         color: var(--on-canvas);
         border: 1px solid rgba(255, 244, 207, 0.25);
         border-radius: var(--radius-sm);
         padding: 0.55em 0.8em;
+      }
+      /* The picture fills the width: use the strip above it, left of the lobby
+         button. */
+      @media (max-aspect-ratio: 3/4) {
+        .netplay-overlay-host {
+          bottom: auto;
+          width: calc(100vw - 126px);
+          height: max(0px, calc((100vh - var(--above)) / 2 - 12px));
+          justify-content: flex-start;
+        }
+        .netplay-overlay {
+          font-size: clamp(9px, min(3.1cqw, 6cqh), 28px);
+        }
+      }
+      @media (max-aspect-ratio: 4/3) {
+        .netplay-overlay-host.horizontal {
+          bottom: auto;
+          width: calc(100vw - 126px);
+          height: max(0px, calc((100vh - var(--above)) / 2 - 12px));
+          justify-content: flex-start;
+        }
+        .horizontal .netplay-overlay {
+          font-size: clamp(9px, min(3.1cqw, 6cqh), 28px);
+        }
+      }
+      @container (max-width: 95px) or (max-height: 125px) {
+        .netplay-overlay {
+          display: none;
+        }
       }
       .netplay-head {
         display: flex;
@@ -968,14 +1012,6 @@
       .netplay-empty {
         color: rgba(238, 238, 238, 0.6);
         font-style: italic;
-      }
-      /* No room beside the scoreboard: use the top, left of the lobby button. */
-      @media (max-width: 560px) {
-        .netplay-overlay-host {
-          top: 12px;
-          bottom: auto;
-          width: calc(100vw - 140px);
-        }
       }
       @media (max-width: 420px) {
         .centered .lobby {

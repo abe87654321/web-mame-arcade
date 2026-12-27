@@ -48,6 +48,7 @@ import {
 } from "../ui/view";
 import { buildList } from "./list-view";
 import { buildLobby } from "./lobby-view";
+import { createFullscreen, withoutOwnFullscreen } from "./fullscreen";
 import { buildNetplayOverlay } from "./netplay-overlay";
 import { buildReplay, type ReplayViewState } from "./replay-view";
 import { buildScoreboard } from "./scoreboard-view";
@@ -710,7 +711,9 @@ export function createApp(deps: AppDeps): AppController {
           // Dev-only metrics overlay (T28), over the canvas next to the lobby.
           const overlayHost =
             deps.env.devOverlay === true ? deps.env.doc.createElement("div") : null;
-          if (overlayHost) overlayHost.className = "netplay-overlay-host";
+          if (overlayHost) {
+            overlayHost.className = `netplay-overlay-host ${entry.screen ?? ""}`.trim();
+          }
           // DEV-only tick/rAF meter (T54); never created in a production build.
           const perfMeter = overlayHost
             ? createPerfMeter({ now: () => performance.now() })
@@ -1195,8 +1198,13 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
   // page reaching into the core).
   const devEnv = (import.meta as unknown as { env?: { DEV?: boolean } }).env;
   const baseLoadCore = options.loadCore ?? browserCoreLoader;
-  const loadCore =
-    devEnv?.DEV === true ? exposeCoreForSpike(win, baseLoadCore) : baseLoadCore;
+  const fullscreen = createFullscreen({ target: win, doc });
+  const bootCore: CoreLoader = async (entry, coreOptions) => {
+    const core = await baseLoadCore(entry, coreOptions);
+    fullscreen.enterOnGesture();
+    return core;
+  };
+  const loadCore = devEnv?.DEV === true ? exposeCoreForSpike(win, bootCore) : bootCore;
 
   const games = await loadGames(options.catalogueUrl ?? "/games.json");
 
@@ -1228,7 +1236,7 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
   // SDL3's emscripten video backend resolves its canvas by the CSS selector
   // `#canvas` (`document.querySelector`); MAME's WebGL context creation fails
   // without it, so the shared render canvas carries that id.
-  const screenEl = doc.createElement("canvas");
+  const screenEl = withoutOwnFullscreen(doc.createElement("canvas"));
   screenEl.id = "canvas";
 
   const liveKit = liveKitFactoryFromEnv();
@@ -1282,6 +1290,7 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
   return {
     destroy: () => {
       detachGamepads();
+      fullscreen.destroy();
       controller.destroy();
     },
   };

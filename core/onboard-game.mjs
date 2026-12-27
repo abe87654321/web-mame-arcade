@@ -12,7 +12,8 @@
  *   2. add the driver's SOURCES to core/drivers.sh, then core/build-native.sh <driver>
  *   3. node core/onboard-game.mjs --check <driver>     (romset OK + netplay mode)
  *   4. add a packages/web/public/games.json entry (romHash from step 1/3;
- *      supportsSave/netplayMode from step 3 — every game must netplay unless
+ *      screen from the driver's GAME() line: ROT0/ROT180 horizontal, ROT90/ROT270
+ *      vertical; supportsSave/netplayMode from step 3 — every game must netplay unless
  *      MAME says savestate="unsupported")
  *   5. core/build-wasm.sh <driver> && core/publish-web.sh <driver>
  *   6. prove netplay with e2e/save-integrity.e2e.ts (forward == reload); only a

@@ -69,6 +69,10 @@ function parseEntry(value: unknown): GameEntry {
     fail("bad maxPlayers");
   }
   const maxPlayers = e.maxPlayers;
+  const screen = e.screen;
+  if (screen !== undefined && screen !== "horizontal" && screen !== "vertical") {
+    fail("bad screen");
+  }
   const romLicensed = asBoolean(e.romLicensed, "romLicensed");
   const coreBaseUrl = asNonEmptyString(e.coreBaseUrl, "coreBaseUrl");
   const romZipUrl = asNonEmptyString(e.romZipUrl, "romZipUrl");
@@ -84,6 +88,7 @@ function parseEntry(value: unknown): GameEntry {
     netplayMode,
     ...(rollbackWindow !== undefined ? { rollbackWindow } : {}),
     maxPlayers,
+    ...(screen !== undefined ? { screen } : {}),
     romLicensed,
     coreBaseUrl,
     romZipUrl,

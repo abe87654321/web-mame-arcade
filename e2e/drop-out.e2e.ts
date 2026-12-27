@@ -13,7 +13,7 @@ import { startApp } from "/src/app/app.ts";
 const entry = {
   driver: "pattern", title: "Pattern", coreVersion: "a".repeat(64),
   mameCommit: "b".repeat(40), romHash: "c".repeat(64), supportsSave: true,
-  netplayMode: "${mode}", maxPlayers: 2, romLicensed: true,
+  netplayMode: "${mode}", maxPlayers: 2, screen: "vertical", romLicensed: true,
   coreBaseUrl: "/none", romZipUrl: "/none",
 };
 const game = { state: 1, next: 0, states: {}, raf: 0 };
@@ -183,39 +183,78 @@ test("Share video says when the relay has no video server", async ({ browser }) 
   for (const context of browser.contexts()) await context.close();
 });
 
-test("the netplay panel follows the window size", async ({ browser }) => {
-  const [alice] = await startMatch(browser, "panel-size");
-  const panel = alice.locator(".netplay-overlay");
-  const widths: number[] = [];
-  for (const [width, height] of [
-    [360, 640],
-    [800, 450],
-    [1280, 720],
-    [1920, 1080],
-    [2560, 1440],
+test("the netplay panel stays off the game picture", async ({ browser }) => {
+  const [alice] = await startMatch(browser, "panel-place");
+  await alice.evaluate(() => document.exitFullscreen().catch(() => {}));
+  // [width, height, the panel has room beside a vertical / a horizontal game]
+  for (const [width, height, vertical, horizontal] of [
+    [360, 640, false, true],
+    [420, 900, true, true],
+    [600, 700, false, false],
+    [800, 450, true, false],
+    [1024, 768, true, false],
+    [1280, 720, true, true],
+    [1920, 1080, true, true],
+    [2560, 1440, true, true],
+    [2560, 1080, true, true],
   ] as const) {
     await alice.setViewportSize({ width, height });
-    await expect(panel).toContainText("P2");
-    const fit = await alice.evaluate(() => {
-      const box = (name: string) => document.querySelector(name)!.getBoundingClientRect();
-      const el = document.querySelector(".netplay-overlay")!;
-      const [p, score, menu] = [box(".netplay-overlay"), box(".scoreboard"), box(".lobby-menu")];
-      const apart = (o: DOMRect) =>
-        p.right <= o.left || p.left >= o.right || p.bottom <= o.top || p.top >= o.bottom;
-      return {
-        width: p.width,
-        inside: p.left >= 0 && p.top >= 0 && p.right <= innerWidth && p.bottom <= innerHeight,
-        clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
-        apart: apart(score) && apart(menu),
-      };
-    });
-    const size = `${width}x${height}`;
-    expect(fit, size).toMatchObject({ inside: true, clipped: false, apart: true });
-    widths.push(fit.width);
-    if (process.env.SHOTS) await alice.screenshot({ path: `${process.env.SHOTS}/p${width}.png` });
+    for (const [screen, shown] of [
+      ["vertical", vertical],
+      ["horizontal", horizontal],
+    ] as const) {
+      const result = await alice.evaluate((name) => {
+        document.querySelector(".netplay-overlay-host")!.className = `netplay-overlay-host ${name}`;
+        const el = document.querySelector(".netplay-overlay")!;
+        const p = el.getBoundingClientRect();
+        const ratio = name === "vertical" ? 3 / 4 : 4 / 3;
+        const w = Math.min(innerWidth, innerHeight * ratio);
+        const h = w / ratio;
+        const picture = new DOMRect((innerWidth - w) / 2, (innerHeight - h) / 2, w, h);
+        const apart = (o: DOMRect) =>
+          p.right <= o.left || p.left >= o.right || p.bottom <= o.top || p.top >= o.bottom;
+        const others = [".scoreboard", ".lobby-menu", ".controls-toggle"].map((other) =>
+          apart(document.querySelector(other)!.getBoundingClientRect()),
+        );
+        return {
+          shown: p.width > 0,
+          offPicture: p.width === 0 || apart(picture),
+          offOthers: p.width === 0 || others.every(Boolean),
+          clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+        };
+      }, screen);
+      expect(result, `${width}x${height} ${screen}`).toEqual({
+        shown,
+        offPicture: true,
+        offOthers: true,
+        clipped: false,
+      });
+      if (process.env.SHOTS) {
+        await alice.screenshot({ path: `${process.env.SHOTS}/${screen}-${width}x${height}.png` });
+      }
+    }
   }
-  console.log(widths.map(Math.round).join(" "));
-  expect(widths).toEqual([...widths].sort((a, b) => a - b));
-  expect(widths[4]! / widths[2]!).toBeGreaterThan(1.8);
+  for (const context of browser.contexts()) await context.close();
+});
+
+test("F11 enters and leaves full screen every time", async ({ browser }) => {
+  const [alice] = await startMatch(browser, "full-screen");
+  const full = () => alice.evaluate(() => document.fullscreenElement?.tagName ?? null);
+  const leaveFullScreen = () => alice.evaluate(() => document.exitFullscreen());
+  // The click on "Start game" was the first one after the game had booted.
+  await expect.poll(full).toBe("HTML");
+  await leaveFullScreen(); // what the browser does on Escape
+  await expect.poll(full).toBeNull();
+  await alice.keyboard.press("KeyZ");
+  await alice.waitForTimeout(300);
+  expect(await full()).toBeNull();
+  for (let i = 0; i < 3; i++) {
+    await alice.keyboard.press("F11");
+    await expect.poll(full).toBe("HTML");
+    await expect(alice.locator(".lobby-menu")).toBeVisible();
+    if (i === 1) await leaveFullScreen();
+    else await alice.keyboard.press("F11");
+    await expect.poll(full).toBeNull();
+  }
   for (const context of browser.contexts()) await context.close();
 });
