@@ -23,8 +23,11 @@ export interface VideoPublisherDeps {
 }
 
 export interface VideoPublisher {
-  /** Connect and start publishing; idempotent while already publishing. */
-  start(url: string, token: string): Promise<void>;
+  /**
+   * Connect and start publishing; idempotent while already publishing. Resolves
+   * to false when it did not work.
+   */
+  start(url: string, token: string): Promise<boolean>;
   /** Stop publishing and disconnect. */
   stop(): void;
   isPublishing(): boolean;
@@ -44,17 +47,19 @@ export function createVideoPublisher(deps: VideoPublisherDeps): VideoPublisher {
   }
 
   return {
-    async start(url: string, token: string): Promise<void> {
-      if (room) return;
+    async start(url: string, token: string): Promise<boolean> {
+      if (room) return true;
       const next = deps.factory.createRoom();
       try {
         await next.connect(url, token);
         await next.publish(buildStream());
         room = next;
         deps.log?.("video-publish", { url });
+        return true;
       } catch (error: unknown) {
         next.disconnect().catch(() => {});
         deps.log?.("video-publish-error", { error: String(error) });
+        return false;
       }
     },
     stop(): void {

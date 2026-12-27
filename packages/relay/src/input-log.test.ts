@@ -127,6 +127,30 @@ describe("InputLogRecorder.since / lastFrame", () => {
     ]);
   });
 
+  it("never invents inputs a player has not sent yet (T57)", () => {
+    const rec = new InputLogRecorder("r1", meta, start());
+    rec.append(packet(0, 0, [0, 0, 1, 1, 1, 1]));
+    rec.append(packet(1, 0, [0, 0, 2]));
+    expect(rec.since(2).map((p) => [p.player, p.inputs])).toEqual([
+      [0, [1, 1, 1, 1]],
+      [1, [2]],
+    ]);
+  });
+
+  it("fills a departed player with no buttons and ignores its late packets (T57)", () => {
+    const rec = new InputLogRecorder("r1", meta, start());
+    rec.append(packet(0, 0, [0, 0, 1, 1, 1, 1]));
+    rec.append(packet(1, 0, [0, 0, 2]));
+    expect(rec.leave(1)).toBe(3);
+    expect(rec.append(packet(1, 2, [2, 2, 2]))).toBe(false);
+    expect(rec.since(2)[1]?.inputs).toEqual([2, 0, 0, 0]);
+    expect(rec.departed()).toEqual([{ slot: 1, frame: 3 }]);
+  });
+
+  it("puts a departure before any input after the delay window (T57)", () => {
+    expect(new InputLogRecorder("r1", meta, start()).leave(1)).toBe(2);
+  });
+
   it("chunks long ranges into MAX_FRAMES packets", () => {
     const rec = new InputLogRecorder(
       "r1",

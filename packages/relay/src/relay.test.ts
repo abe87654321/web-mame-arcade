@@ -534,6 +534,28 @@ describe("createRelay (input log, T30)", () => {
     ]);
   });
 
+  it("lets a player start over in an ended room a viewer kept open (T57)", () => {
+    const r = relay();
+    r.handle("c1", join("c1", "alice"));
+    r.handle("v1", { ...join("v1", "vera"), role: "viewer" });
+    r.handle("c1", gameSet);
+    r.handle("c1", { t: "game.start", startFrame: 0, inputDelay: 0 });
+    r.handle("c1", { t: "game.end", frame: 5 });
+    r.leave("c1");
+
+    const joined = r.handle("c2", join("c2", "alice"));
+    expect(joined.find((o) => o.connectionId === "c2")?.message).toMatchObject({
+      t: "room.state",
+      status: "waiting",
+    });
+    r.handle("c2", gameSet);
+    const started = r.handle("c2", { t: "game.start", startFrame: 0, inputDelay: 0 });
+    expect(started.some((o) => o.message.t === "error")).toBe(false);
+    expect(
+      started.some((o) => o.connectionId === "v1" && o.message.t === "viewer.state"),
+    ).toBe(true);
+  });
+
   it("opens no log when the host never sent game.set", () => {
     const logs: ClosedLog[] = [];
     const r = createRelay({ verifier: fakeVerifier, onLogClosed: (log) => logs.push(log) });

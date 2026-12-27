@@ -614,30 +614,33 @@
         color: var(--accent);
         background: rgba(210, 75, 31, 0.06);
       }
-      /* Live scoreboard overlay (T32): a compact fixed panel, bottom-right. */
+      /* Live scoreboard overlay (T32): in the dark area right of the picture, or
+         below it (see .beside-picture). */
       .scoreboard-host {
-        position: fixed;
-        right: 16px;
-        bottom: 16px;
-        z-index: 10;
+        right: 6px;
+        top: 64px; /* below the lobby button */
+        bottom: 6px;
+        align-items: flex-end;
       }
       .scoreboard {
         box-sizing: border-box;
-        width: 240px;
-        max-width: calc(100vw - 32px);
+        width: 17em;
+        max-width: 100%;
+        max-height: 100%;
         background: var(--surface);
         color: var(--fg);
         font: 14px/1.45 var(--font-body);
+        font-size: clamp(9px, min(4cqw, 7cqh), 26px);
         border: 1px solid var(--border);
         border-radius: var(--radius-md);
-        box-shadow: var(--elev-raised);
+        box-shadow: var(--elev-control);
         overflow: hidden;
       }
       .scoreboard-head {
         display: flex;
         align-items: center;
-        gap: 8px;
-        padding: 11px 14px 10px;
+        gap: 0.6em;
+        padding: 0.75em 1em 0.7em;
         background-color: var(--surface-warm);
         background-image: var(--dither-dots);
         background-size: var(--dither-size);
@@ -647,7 +650,7 @@
         margin: 0;
         flex: 1;
         font-family: var(--font-display);
-        font-size: 15px;
+        font-size: 1.07em;
         font-weight: 700;
         letter-spacing: 0.08em;
         text-transform: uppercase;
@@ -662,8 +665,8 @@
       .scoreboard-slot {
         display: flex;
         align-items: baseline;
-        gap: 8px;
-        padding: 8px 14px;
+        gap: 0.6em;
+        padding: 0.55em 1em;
         border-top: 1px solid var(--border);
       }
       .scoreboard-slot:first-child {
@@ -671,13 +674,13 @@
       }
       .scoreboard-slot__id {
         font-family: var(--font-mono);
-        font-size: 10px;
+        font-size: 0.72em;
         font-weight: 700;
         color: var(--fg-2);
       }
       .scoreboard-slot__name {
         flex: 1;
-        font-size: 13px;
+        font-size: 0.93em;
         font-weight: 600;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -685,16 +688,16 @@
       }
       .scoreboard-slot__score {
         font-family: var(--font-mono);
-        font-size: 15px;
+        font-size: 1.07em;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
         color: var(--accent);
       }
       .scoreboard-empty {
-        font-size: 12px;
+        font-size: 0.86em;
         font-style: italic;
         color: var(--muted);
-        padding: 10px 14px;
+        padding: 0.7em 1em;
       }
       /* Closed-log replay overlay (T35): a compact fixed panel over the canvas.
          Like the other overlays it must float above the full-viewport #canvas,
@@ -893,28 +896,95 @@
         color: var(--accent);
         background: rgba(210, 75, 31, 0.06);
       }
-      /* Dev netplay metrics overlay (T28): a small fixed panel, bottom-left. */
-      .netplay-overlay-host {
+      /* Panels that must not cover the game picture (T58). Such a host is exactly
+         the free strip beside the picture, or the one above or below it when the
+         window is narrower than the game; what is in it scales with the strip and
+         is hidden when that is too small. --ratio is the picture's width/height;
+         unknown games get the larger of both shapes. */
+      .beside-picture {
+        --ratio: 4 / 3;
+        --picture-height: calc(100vw / (3 / 4));
         position: fixed;
-        left: 10px;
-        bottom: 84px; /* above the Controls button */
-        z-index: 10;
+        width: max(0px, calc((100vw - 100vh * (var(--ratio))) / 2 - 12px));
+        z-index: 9; /* under the lobby dialog */
         pointer-events: none;
+        container-type: size;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+      }
+      .beside-picture.vertical {
+        --ratio: 3 / 4;
+      }
+      .beside-picture.horizontal {
+        --picture-height: calc(100vw / (4 / 3));
+      }
+      /* Dev netplay metrics overlay (T28): left of the picture, or above it. */
+      .netplay-overlay-host {
+        left: 6px;
+        top: 6px;
+        bottom: 84px; /* above the Controls button */
       }
       .netplay-overlay {
         box-sizing: border-box;
+        width: fit-content;
+        max-width: 100%;
+        max-height: 100%;
+        overflow: hidden;
+        font: 11px/1.4 var(--font-mono);
+        /* Grows with the free strip; the rows inside are sized in em. */
+        font-size: clamp(9px, min(3.1cqw, 2.4cqh), 28px);
         background: rgba(42, 24, 16, 0.82);
         color: var(--on-canvas);
-        font: 11px/1.4 var(--font-mono);
         border: 1px solid rgba(255, 244, 207, 0.25);
         border-radius: var(--radius-sm);
-        padding: 6px 9px;
-        min-width: 180px;
+        padding: 0.55em 0.8em;
+      }
+      /* The picture fills the width: the strips are above it (left of the lobby
+         button) and below it (right of the Controls button). */
+      @media (max-aspect-ratio: 3/4) {
+        .beside-picture {
+          width: calc(100vw - 126px);
+          height: max(0px, calc((100vh - var(--picture-height)) / 2 - 12px));
+        }
+        .netplay-overlay-host {
+          bottom: auto;
+          justify-content: flex-start;
+        }
+        .netplay-overlay {
+          font-size: clamp(9px, min(3.1cqw, 6cqh), 28px);
+        }
+        .scoreboard-host {
+          top: auto;
+        }
+      }
+      @media (max-aspect-ratio: 4/3) {
+        .beside-picture.horizontal {
+          width: calc(100vw - 126px);
+          height: max(0px, calc((100vh - var(--picture-height)) / 2 - 12px));
+        }
+        .netplay-overlay-host.horizontal {
+          bottom: auto;
+          justify-content: flex-start;
+        }
+        .horizontal .netplay-overlay {
+          font-size: clamp(9px, min(3.1cqw, 6cqh), 28px);
+        }
+        .scoreboard-host.horizontal {
+          top: auto;
+        }
+      }
+      @container (max-width: 95px) or (max-height: 125px) {
+        .netplay-overlay,
+        .scoreboard {
+          display: none;
+        }
       }
       .netplay-head {
         display: flex;
+        flex-wrap: wrap;
         justify-content: space-between;
-        gap: 10px;
+        gap: 0 0.9em;
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.08em;
@@ -923,13 +993,13 @@
         color: var(--warn);
       }
       .netplay-frame {
-        margin-top: 2px;
+        margin-top: 0.2em;
         color: rgba(238, 238, 238, 0.75);
       }
       .netplay-perf {
         display: flex;
         flex-direction: column;
-        margin-top: 2px;
+        margin-top: 0.2em;
         color: rgba(238, 238, 238, 0.75);
       }
       .netplay-peer__dup {
@@ -937,20 +1007,20 @@
       }
       .netplay-peers {
         list-style: none;
-        margin: 4px 0 0;
+        margin: 0.4em 0 0;
         padding: 0;
         display: flex;
         flex-direction: column;
-        gap: 2px;
+        gap: 0.2em;
       }
       .netplay-peer {
         display: flex;
-        gap: 8px;
-        white-space: nowrap;
+        flex-wrap: wrap;
+        gap: 0 0.7em;
       }
       .netplay-peer__id {
         font-weight: 700;
-        min-width: 22px;
+        min-width: 2em;
       }
       .netplay-peer__src {
         color: rgba(238, 238, 238, 0.6);

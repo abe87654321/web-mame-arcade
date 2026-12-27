@@ -58,6 +58,16 @@ describe("buildLobby", () => {
     expect(find(tree, "lobby-status")?.text).toBe("Waiting for players");
   });
 
+  it("offers only watching or leaving when the match runs without us (T57)", () => {
+    const tree = buildLobby(state({ roomStatus: "started", players: [] }), options());
+    expect(find(tree, "lobby-status")?.text).toBe("Match in progress");
+    expect(find(tree, "lobby-seats")).toBeUndefined();
+    expect(find(tree, "lobby-actions")).toBeUndefined();
+    expect(find(tree, "lobby-hint")?.text).toContain("You can watch it");
+    expect(find(tree, "watch")).toBeDefined();
+    expect(find(tree, "leave")).toBeDefined();
+  });
+
   it("shows a paused badge only while the room is paused (T29)", () => {
     expect(find(buildLobby(state(), options()), "lobby-paused")).toBeUndefined();
     const paused = buildLobby(state({ paused: true }), options());
@@ -198,6 +208,16 @@ describe("buildLobby", () => {
     expect(on?.text).toBe("Stop video");
     on?.onClick?.();
     expect(opts.onToggleVideo).toHaveBeenLastCalledWith(false);
+  });
+
+  it("explains why sharing video did not work (T57)", () => {
+    const opts = { ...options(), onToggleVideo: vi.fn() };
+    const none = buildLobby(state({ roomStatus: "playing", videoError: "unavailable" }), opts);
+    expect(find(none, "video-toggle")).toBeUndefined();
+    expect(JSON.stringify(none)).toContain("needs a LiveKit server");
+    const failed = buildLobby(state({ roomStatus: "playing", videoError: "failed" }), opts);
+    expect(find(failed, "video-toggle")?.text).toBe("Share video");
+    expect(JSON.stringify(failed)).toContain("Could not connect to the video server");
   });
 
   it("hides the video toggle from guests, pre-game and without a handler", () => {

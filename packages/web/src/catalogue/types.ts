@@ -36,6 +36,12 @@ export interface GameEntry {
    */
   rollbackWindow?: number;
   maxPlayers: number;
+  /**
+   * How the cabinet's monitor stands: "horizontal" is a 4:3 picture (ROT0 or
+   * ROT180 in the MAME driver), "vertical" 3:4 (ROT90, ROT270). Tells the page
+   * where the game picture is, so panels can stay off it. Omitted = unknown.
+   */
+  screen?: "horizontal" | "vertical";
   romLicensed: boolean;
   /** Directory URL holding manifest.json and mame<driver>.{js,wasm}. */
   coreBaseUrl: string;

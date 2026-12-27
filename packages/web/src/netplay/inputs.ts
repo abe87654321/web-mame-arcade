@@ -40,6 +40,13 @@ export interface FrameTable {
   get(frame: number): FrameInputs;
   /** Highest frame seen from `player`, or -1. */
   ackOf(player: number): number;
+  /**
+   * `player` left the match (T57): from `frame` on it holds no buttons and is
+   * never waited for. Frames that were already read are not affected.
+   */
+  leave(player: number, frame: number): void;
+  /** The first frame `player` no longer plays, or undefined while it plays. */
+  leftAt(player: number): number | undefined;
   /** Forget frames below `before` (already stepped) and refuse to refill them. */
   prune(before: number): void;
   /** Forget every staged frame and refuse refills below `floor` (resync). */
@@ -50,16 +57,18 @@ export function createFrameTable(slots: readonly number[]): FrameTable {
   const required = new Set(slots);
   const known = new Map<number, Int32Array>();
   const ack = new Map<number, number>();
+  const left = new Map<number, number>();
   let floor = 0;
+
+  /** `player`'s mask for `frame`, or UNKNOWN. */
+  function read(player: number, frame: number): number {
+    if (frame >= (left.get(player) ?? Infinity)) return 0;
+    return known.get(frame)?.[player] ?? UNKNOWN;
+  }
 
   return {
     ready(frame: number): boolean {
-      const entry = known.get(frame);
-      if (!entry) return false;
-      for (const slot of slots) {
-        if (entry[slot] === UNKNOWN) return false;
-      }
-      return true;
+      return slots.every((slot) => read(slot, frame) !== UNKNOWN);
     },
 
     set(player: number, frame: number, mask: number): boolean {
@@ -74,15 +83,13 @@ export function createFrameTable(slots: readonly number[]): FrameTable {
     },
 
     has(player: number, frame: number): boolean {
-      if (!required.has(player)) return false;
-      const value = known.get(frame)?.[player];
-      return value !== undefined && value !== UNKNOWN;
+      return required.has(player) && read(player, frame) !== UNKNOWN;
     },
 
     at(player: number, frame: number): number | undefined {
       if (!required.has(player)) return undefined;
-      const value = known.get(frame)?.[player];
-      return value === undefined || value === UNKNOWN ? undefined : value;
+      const value = read(player, frame);
+      return value === UNKNOWN ? undefined : value;
     },
 
     lastBefore(player: number, frame: number): number | undefined {
@@ -100,15 +107,17 @@ export function createFrameTable(slots: readonly number[]): FrameTable {
     },
 
     get(frame: number): FrameInputs {
-      const entry = known.get(frame);
-      const at = (slot: number): number => {
-        const value = entry?.[slot];
-        return value === undefined || value === UNKNOWN ? 0 : value;
-      };
+      const at = (slot: number): number => Math.max(0, read(slot, frame));
       return [at(0), at(1), at(2), at(3)];
     },
 
     ackOf: (player) => ack.get(player) ?? -1,
+
+    leave(player: number, frame: number): void {
+      left.set(player, frame);
+    },
+
+    leftAt: (player) => left.get(player),
 
     prune(before: number): void {
       for (const frame of known.keys()) {

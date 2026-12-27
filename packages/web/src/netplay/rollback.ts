@@ -301,8 +301,10 @@ export function createRollback(deps: RollbackDeps): RollbackLoop {
   /** Extend `player`'s contiguous confirmed prefix after a new frame lands. */
   function advanceConfirmed(player: number): void {
     let frame = confirmedThrough.get(player) ?? startFrame - 1;
-    while (table.has(player, frame + 1)) frame += 1;
-    confirmedThrough.set(player, frame);
+    const left = table.leftAt(player) ?? Infinity;
+    while (frame + 1 < left && table.has(player, frame + 1)) frame += 1;
+    // Everything after a departure is known: no buttons (T57).
+    confirmedThrough.set(player, frame + 1 >= left ? Infinity : frame);
   }
 
   /** True when every input up to and including `frame` is confirmed. */
@@ -578,7 +580,8 @@ export function createRollback(deps: RollbackDeps): RollbackLoop {
       meter(startedAt, current - frameBefore);
       const stalled = current < scheduleHead && !readyToStep(current);
       if (stalled && stepped < budget) pacer?.stall();
-      updateStatus(!stalled);
+      // As in lockstep: only a tick that ran no frame can be a stall (T57).
+      updateStatus(!stalled || stepped > 0);
     },
 
     onBytes(bytes: Uint8Array): void {
@@ -617,8 +620,8 @@ export function createRollback(deps: RollbackDeps): RollbackLoop {
         own.forEach((mask, i) => table.set(mySlot, current + i, mask));
         scheduleHead = current + own.length;
         frames.push(...own.slice(-MAX_FRAMES));
-        advanceConfirmed(mySlot);
       }
+      for (const player of players) advanceConfirmed(player);
       lead.clear();
       pacer?.reset();
       ring.splice(0, ring.length, { frame, state: state ?? core.save() });
@@ -628,6 +631,23 @@ export function createRollback(deps: RollbackDeps): RollbackLoop {
         status = "running";
         deps.onStatus?.("running");
       }
+    },
+
+    leave(player: number, frame: number): void {
+      table.leave(player, frame);
+      lead.delete(player);
+      advanceConfirmed(player);
+      // The frames shown since then used a guess at the buttons it held.
+      for (let at = frame; at < frontier(); at++) dirty.add(at);
+    },
+
+    finalState() {
+      const mismatch = earliestMismatch() ?? Infinity;
+      for (let i = ring.length - 1; i >= 0; i--) {
+        const { frame, state } = ring[i]!;
+        if (frame < mismatch && confirmedThroughFrame(frame)) return { frame, state };
+      }
+      return null;
     },
 
     pause(): void {

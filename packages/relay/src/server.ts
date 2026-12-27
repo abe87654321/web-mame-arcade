@@ -49,7 +49,11 @@ export interface RelayServer {
 }
 
 const DEFAULT_PATH = "/ws";
-const DEFAULT_HEARTBEAT_MS = 30_000;
+/**
+ * A socket that misses one ping is closed, so a player whose network died is out
+ * of the match after 5-10 s and the others play on (T57).
+ */
+const DEFAULT_HEARTBEAT_MS = 5_000;
 /** Hard cap on a single snapshot blob (T25); object storage is T30. */
 const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024;
 /** Recent snapshots kept per room so a superseded blob URL still resolves (T25). */

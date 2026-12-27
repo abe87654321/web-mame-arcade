@@ -13,6 +13,7 @@ import type { RoomState, ServerMessage, ViewerSnapshot, ViewerState } from "@wma
 import type { Core } from "../core/types";
 import { createPlayback, type Playback } from "./playback";
 import { createRelayClient, type RelayClient } from "./relay-client";
+import { fetchRelaySnapshot } from "./snapshot-url";
 import { createScoreboard, type ScoreRow } from "./scoreboard";
 import type { WebSocketFactory } from "./types";
 import type { VideoSubscriber } from "./video";
@@ -43,6 +44,11 @@ export interface ViewerDeps {
   /** Fetch a snapshot blob; default `fetch(url)` as an ArrayBuffer. */
   fetchSnapshot?: (blobUrl: string) => Promise<Uint8Array>;
   onStatus?: (status: ViewerStatus) => void;
+  /**
+   * Another match started in this room after the watched one ended (T57). It
+   * needs a freshly booted core, so the caller has to open the page again.
+   */
+  onNewMatch?: () => void;
   onPlayers?: (players: ViewerPlayer[]) => void;
   /** Live per-slot scores on every change (T32); display only. */
   onScores?: (rows: ScoreRow[]) => void;
@@ -76,14 +82,12 @@ export function createViewer(deps: ViewerDeps): Viewer {
   const frameMs = deps.frameMs ?? DEFAULT_FRAME_MS;
   const fetchSnapshot =
     deps.fetchSnapshot ??
-    (async (blobUrl: string): Promise<Uint8Array> => {
-      const response = await fetch(blobUrl);
-      return new Uint8Array(await response.arrayBuffer());
-    });
+    ((blobUrl: string) => fetchRelaySnapshot(deps.config.relayUrl, blobUrl));
 
   let status: ViewerStatus = "connecting";
   let players: ViewerPlayer[] = [];
   let playback: Playback | null = null;
+  let watching = false;
   let closed = false;
   /** Live per-slot scores fanned out by the relay (T32); display only. */
   const scoreboard = createScoreboard();
@@ -91,6 +95,8 @@ export function createViewer(deps: ViewerDeps): Viewer {
   // viewer.state handshake and the catch-up frames back-to-back, but a snapshot
   // load is async, so without this buffer the whole catch-up would be dropped.
   const pending: Uint8Array[] = [];
+  /** Players that left the match, and their first missing frame (T57). */
+  const left = new Map<number, number>();
 
   function setStatus(next: ViewerStatus): void {
     if (status === next) return;
@@ -105,12 +111,19 @@ export function createViewer(deps: ViewerDeps): Viewer {
       bufferMs,
       frameMs,
     });
+    for (const [player, frame] of left) playback.leave(player, frame);
     for (const bytes of pending) playback.onBytes(bytes);
     pending.length = 0;
     setStatus("buffering");
   }
 
   function applyViewerState(message: ViewerState): void {
+    // One handshake per match: a second one is for the next match (T57).
+    if (watching) {
+      deps.onNewMatch?.();
+      return;
+    }
+    watching = true;
     players = message.players.map((player) => ({ ...player }));
     deps.onPlayers?.(players);
     if (playback) return; // already watching; a re-send is just a refresh
@@ -163,6 +176,10 @@ export function createViewer(deps: ViewerDeps): Viewer {
         case "viewer.snapshot":
           applyViewerSnapshot(message);
           return;
+        case "player.left":
+          left.set(message.player, message.frame);
+          playback?.leave(message.player, message.frame);
+          return;
         case "room.state":
           applyRoomState(message);
           return;
@@ -206,7 +223,7 @@ export function createViewer(deps: ViewerDeps): Viewer {
       for (let i = 0; i < frames.length; i++) {
         deps.core.step(first + i, frames[i]!);
       }
-      if (frames.length > 0 && status !== "playing") setStatus("playing");
+      if (frames.length > 0 && status === "buffering") setStatus("playing");
     },
     frame: () => playback?.frame() ?? 0,
     status: () => status,

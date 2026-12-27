@@ -30,6 +30,8 @@ export interface PlaybackDeps {
 export interface Playback {
   /** Stage one encoded input packet (from the relay's viewer stream). */
   onBytes(bytes: Uint8Array): void;
+  /** `player` left the match: it holds no buttons from `frame` on (T57). */
+  leave(player: number, frame: number): void;
   /** Frames due at wall-clock `now`, in order; usually 0 or 1 per tick. */
   tick(now: number): FrameInputs[];
   /** The next frame to step. */
@@ -70,12 +72,16 @@ export function createPlayback(deps: PlaybackDeps): Playback {
       if (last > liveFrame) liveFrame = last;
     },
 
+    leave: (player, frame) => table.leave(player, frame),
+
     tick(now: number): FrameInputs[] {
       if (!started) {
-        // Wait until a full buffer is staged, then start bufferFrames behind live.
+        // Wait until a full buffer is staged, then catch up to bufferFrames behind live.
         if (liveFrame - resumeFrom < bufferFrames) return [];
-        playFrame = Math.max(resumeFrom, liveFrame - bufferFrames);
-        nextFrameTime = now + frameMs;
+        // The machine is at `resumeFrom`. Skipping ahead would step later inputs
+        // on an older state, so owe the time instead and fast-forward (T57).
+        playFrame = resumeFrom;
+        nextFrameTime = now + frameMs - (liveFrame - bufferFrames - resumeFrom) * frameMs;
         started = true;
       }
       const edge = liveFrame - bufferFrames; // frames past this stay buffered

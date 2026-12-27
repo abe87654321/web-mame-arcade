@@ -38,6 +38,10 @@ export class InputLogRecorder {
   private readonly meta: InputLogGame;
   private readonly start: LogStart;
   private readonly masks = new Map<number, Map<number, number>>();
+  /** Highest frame recorded per slot. */
+  private readonly last = new Map<number, number>();
+  /** Slots that left, with the first frame they no longer play (T57). */
+  private readonly left = new Map<number, number>();
   private closed = false;
 
   constructor(room: string, meta: InputLogGame, start: LogStart) {
@@ -58,6 +62,7 @@ export class InputLogRecorder {
     packet.inputs.forEach((mask, offset) => {
       const frame = packet.firstFrame + offset;
       if (frame < this.start.frame) return;
+      if (frame >= (this.left.get(packet.player) ?? Infinity)) return;
       let row = this.masks.get(frame);
       if (!row) {
         row = new Map();
@@ -65,9 +70,28 @@ export class InputLogRecorder {
       }
       if (row.has(packet.player)) return;
       row.set(packet.player, mask & 0xffff);
+      if (frame > (this.last.get(packet.player) ?? -1)) this.last.set(packet.player, frame);
       recorded = true;
     });
     return recorded;
+  }
+
+  /**
+   * `slot` left the match (T57). Returns the first frame it no longer plays:
+   * one past its last recorded input, and never inside the neutral delay window.
+   */
+  leave(slot: number): number {
+    const frame = Math.max(
+      this.start.frame + this.start.inputDelay,
+      (this.last.get(slot) ?? -1) + 1,
+    );
+    this.left.set(slot, frame);
+    return frame;
+  }
+
+  /** Slots that left and the first frame each no longer plays (T57). */
+  departed(): { slot: number; frame: number }[] {
+    return [...this.left].map(([slot, frame]) => ({ slot, frame }));
   }
 
   /**
@@ -88,6 +112,9 @@ export class InputLogRecorder {
    * packets, one per player slot, chunked to `MAX_FRAMES` (T31 late-join
    * catch-up). Gaps read as neutral 0 and the input-delay window is forced
    * neutral, matching the closed log so a viewer steps the exact same frames.
+   * A slot's packets end at its own last recorded frame: inputs that are only
+   * late must never be sent as "no buttons", because receivers keep the first
+   * value and would then play a different game (T57).
    */
   since(fromFrame: number): InputPacket[] {
     const first = Math.max(fromFrame, this.start.frame);
@@ -96,8 +123,11 @@ export class InputLogRecorder {
     const delayEnd = this.start.frame + this.start.inputDelay;
     const packets: InputPacket[] = [];
     for (const player of this.start.players) {
-      for (let start = first; start <= last; start += MAX_FRAMES) {
-        const end = Math.min(start + MAX_FRAMES - 1, last);
+      const until = this.left.has(player.slot)
+        ? last
+        : Math.min(last, Math.max(this.last.get(player.slot) ?? -1, delayEnd - 1));
+      for (let start = first; start <= until; start += MAX_FRAMES) {
+        const end = Math.min(start + MAX_FRAMES - 1, until);
         const inputs: number[] = [];
         for (let frame = start; frame <= end; frame++) {
           const mask =

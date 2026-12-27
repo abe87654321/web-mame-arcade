@@ -28,6 +28,7 @@ import type { PerfMeter, PerfSnapshot } from "./perf";
 import { createRollback, type RollbackDegradeReason } from "./rollback";
 import { createSession, type NetplaySession } from "./session";
 import { createScoreboard, isSampleDue, type ScoreRow } from "./scoreboard";
+import { fetchRelaySnapshot, httpBase } from "./snapshot-url";
 import type { NetplayConfig, RtcFactory, WebSocketFactory } from "./types";
 import type { VideoPublisher } from "./video";
 export type MatchStatus =
@@ -35,7 +36,9 @@ export type MatchStatus =
   | "waiting-for-peers"
   | "running"
   | "waiting"
-  | "paused";
+  | "paused"
+  /** We opened a room whose match is already running (T57). */
+  | "match-started";
 
 /** A player row in the lobby snapshot. */
 export interface LobbyPlayer {
@@ -53,14 +56,22 @@ export interface LobbyPlayer {
 
 /** Everything the lobby view renders; emitted via `onLobby` on every change. */
 export interface LobbyState {
-  /** Room lifecycle, or `"disconnected"` after our relay socket closed. */
-  roomStatus: RoomState["status"] | "disconnected";
+  /**
+   * Room lifecycle, `"started"` when the match runs without us (T57), or
+   * `"disconnected"` after our relay socket closed.
+   */
+  roomStatus: RoomState["status"] | "started" | "disconnected";
   players: LobbyPlayer[];
   isHost: boolean;
   /** `start()` would succeed now: host, booted, peers connected, others ready. */
   canStart: boolean;
   /** The host is sharing A/V via LiveKit (T41). */
   video: boolean;
+  /**
+   * Why sharing did not work (T57): this server has no video service, or we
+   * could not connect to it.
+   */
+  videoError?: "unavailable" | "failed";
   /** The match is collaboratively paused (T29): any player paused the room. */
   paused: boolean;
 }
@@ -222,20 +233,6 @@ const MAX_EARLY_PACKETS = 1024;
  */
 const BOOT_SYNC_TIMEOUT_MS = 10_000;
 
-/** Derive the relay HTTP origin from its WebSocket URL (`ws(s)://`→`http(s)://`). */
-function httpBase(relayUrl: string): string {
-  try {
-    const url = new URL(relayUrl);
-    url.protocol = url.protocol === "wss:" ? "https:" : "http:";
-    url.pathname = url.pathname.replace(/\/ws$/, "");
-    url.search = "";
-    url.hash = "";
-    return url.toString().replace(/\/$/, "");
-  } catch {
-    return relayUrl.replace(/^ws/, "http").replace(/\/ws$/, "");
-  }
-}
-
 /**
  * Wrap a core so its hot methods feed the T54 meter. Behaviour is unchanged:
  * every method delegates with the same arguments and returns the same value.
@@ -290,10 +287,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     });
   const fetchSnapshot =
     deps.fetchSnapshot ??
-    (async (blobUrl: string): Promise<Uint8Array> => {
-      const response = await fetch(blobUrl);
-      return new Uint8Array(await response.arrayBuffer());
-    });
+    ((blobUrl: string) => fetchRelaySnapshot(deps.config.relayUrl, blobUrl));
 
   let lockstep: NetplayLoop | null = null;
   let coreReady = false;
@@ -321,8 +315,11 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
   let pendingBoot: StateSnapshot | null = null;
   let startSent = false;
   let gameSetSent = false;
+  /** The room has a game, so the relay keeps an input log (T30). */
+  let roomGame = false;
   /** Whether the host is sharing A/V (T41); mirrors the relay's `video.set`. */
   let videoEnabled = false;
+  let videoError: LobbyState["videoError"];
   /** Last wall-clock live-join snapshot; null until the cadence is armed (T31). */
   let lastViewerSnapshotAt: number | null = null;
   let viewerSnapshotInFlight = false;
@@ -356,12 +353,20 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
   /** Last wall-clock score sample; null until the cadence is armed (T32). */
   let lastScoreAt: number | null = null;
   const roster: RosterEntry[] = [];
+  /** Players that left the running match, and their first missing frame (T57). */
+  const left = new Map<number, number>();
+  let recoverySnapshotInFlight = false;
 
   function setStatus(next: MatchStatus): void {
     if (status === next) return;
     status = next;
     deps.onStatus?.(next);
     emitLobby();
+  }
+
+  /** The relay logs this match; also true for a guest who became the host (T57). */
+  function logged(): boolean {
+    return gameSetSent || roomGame;
   }
 
   function hostSlot(): number | null {
@@ -479,10 +484,15 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
   function lobby(): LobbyState {
     const host = hostSlot();
     return {
-      roomStatus: disconnected ? "disconnected" : roomStatus,
+      roomStatus: disconnected
+        ? "disconnected"
+        : status === "match-started"
+          ? "started"
+          : roomStatus,
       isHost: isHost(),
       canStart: canStart(),
       video: videoEnabled,
+      ...(videoError ? { videoError } : {}),
       paused,
       players: roster.map((p) => ({
         slot: p.slot,
@@ -512,7 +522,10 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     // A fresh match starts with no live scores (T32).
     scoreboard.clear();
     lastScoreAt = null;
-    const players = roster.length > 0 ? roster.map((p) => p.slot) : [self];
+    // Someone may have left while we waited for the boot state: they still
+    // played the first frames on the peers that started before us (T57).
+    const players = [...new Set([self, ...roster.map((p) => p.slot), ...left.keys()])];
+    players.sort((a, b) => a - b);
     const loopDeps: LockstepDeps = {
       core,
       mySlot: self,
@@ -548,11 +561,8 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       onStall: (frame) => {
         // A late input past the 8-frame redundancy window would stall forever;
         // ask the relay to resend the recorded inputs from here (T31 recovery).
-        const at = deps.now();
-        if (at - lastResyncAt < RESYNC_INTERVAL_MS) return;
-        lastResyncAt = at;
-        session.send({ t: "input.request", fromFrame: frame });
-        log?.("resync-request", { frame });
+        if (deps.now() - lastResyncAt < RESYNC_INTERVAL_MS) return;
+        requestInputs(frame);
       },
       onStallEscalate: (frame) => {
         // Mutual-stall recovery (T29): a resend never arrived, so both peers are
@@ -561,7 +571,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
         // escalate an intentional pause.
         if (paused) return;
         log?.("stall-escalate", { frame });
-        sendRecoverySnapshot(frame - 1, "stall-escalate");
+        sendRecoverySnapshot("stall-escalate");
       },
     };
     if (deps.rollback) {
@@ -582,6 +592,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     lockstep ??= createLockstep(loopDeps);
     for (const bytes of earlyInputs.values()) lockstep.onBytes(bytes);
     earlyInputs.clear();
+    for (const [player, from] of left) lockstep.leave(player, from);
     lastPeerLagAt = null;
     metrics = createMetrics({ mySlot: self, players, now: deps.now });
     lastMetricsAt = null;
@@ -617,31 +628,59 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
   }
 
   /**
-   * Host-only recovery: save the current state, publish it as `state.snapshot`
-   * and drop our own stale staged inputs (T25 desync / T29 mutual-stall
-   * escalation). The snapshot is labelled with the host's own last stepped
-   * frame, not the relay's (older, latency-delayed) frame.
+   * Host-only recovery (T25 desync / T29 mutual-stall escalation): publish a
+   * state as `state.snapshot` and restart from it together with everyone else.
+   * It is labelled with the frame it belongs to on this machine, not with the
+   * relay's (older, latency-delayed) frame.
    */
-  function sendRecoverySnapshot(frame: number, reason: string): void {
-    if (!isHost() || !lockstep || frame < 0) return;
-    let state: Uint8Array;
-    try {
-      state = core.save();
-    } catch (error) {
-      log?.("resync-error", { frame, error: String(error) });
-      return;
-    }
+  function sendRecoverySnapshot(reason: string): void {
+    if (!isHost() || !lockstep || recoverySnapshotInFlight) return;
     const active = lockstep;
+    const point = snapshotPoint();
+    if (!point) return;
+    const { frame, state } = point;
+    recoverySnapshotInFlight = true;
     void createSnapshot(state)
       .then((blobUrl) => {
+        if (closed) return;
         session.send({ t: "state.snapshot", frame, blobUrl });
-        // Clear our own input window too: we still hold the desynced peer's
-        // pre-snapshot masks for frames > `frame`, and first-wins would reject
-        // its corrected masks, re-diverging immediately.
-        active.resync(frame);
+        // Our machine ran on during the upload, so it must go back as well:
+        // restarting only the frame counter paired a later state with `frame`,
+        // and the next rollback spread that to every peer again (T57).
+        core.load(state, frame);
+        active.resync(frame, state);
+        requestInputs(frame + 1);
         log?.("resync-sent", { frame, reason });
       })
-      .catch((error) => log?.("resync-error", { frame, error: String(error) }));
+      .catch((error) => log?.("resync-error", { frame, error: String(error) }))
+      .finally(() => {
+        recoverySnapshotInFlight = false;
+      });
+  }
+
+  /** The newest final state of the running match, or null (T57). */
+  function snapshotPoint(): { frame: number; state: Uint8Array } | null {
+    if (!lockstep) return null;
+    let point: { frame: number; state: Uint8Array } | null;
+    if (lockstep.finalState) {
+      point = lockstep.finalState();
+    } else {
+      const frame = lockstep.frame() - 1;
+      try {
+        point = frame < 0 ? null : { frame, state: core.save() };
+      } catch (error) {
+        log?.("snapshot-error", { frame, error: String(error) });
+        return null;
+      }
+    }
+    return point && point.frame >= 0 ? point : null;
+  }
+
+  /** Ask the relay to resend everyone's recorded inputs from `frame` (T31). */
+  function requestInputs(frame: number): void {
+    lastResyncAt = deps.now();
+    session.send({ t: "input.request", fromFrame: frame });
+    log?.("resync-request", { frame });
   }
 
   /** Refresh the peers' one-way delay for the rollback sync (T55). */
@@ -738,6 +777,9 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     if (isHost()) {
       const { startFrame: frame, inputDelay: delay } = pendingStart;
       pendingStart = null;
+      // We may have become the host because the old one left before its boot
+      // state arrived (T57).
+      awaitingBoot = null;
       startLockstep(frame, delay);
       return;
     }
@@ -769,26 +811,21 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       closed ||
       disconnected ||
       self === null ||
-      !gameSetSent ||
+      !logged() ||
       !isHost()
     ) {
       return;
     }
-    const frame = lockstep.frame() - 1;
-    if (frame < 0) return;
+    if (lockstep.frame() <= 0) return;
     if (lastViewerSnapshotAt === null) {
       lastViewerSnapshotAt = now; // arm the cadence; publish after one interval
       return;
     }
     if (now - lastViewerSnapshotAt < snapshotIntervalMs) return;
     lastViewerSnapshotAt = now;
-    let state: Uint8Array;
-    try {
-      state = core.save();
-    } catch (error) {
-      log?.("viewer-snapshot-error", { frame, error: String(error) });
-      return;
-    }
+    const point = snapshotPoint();
+    if (!point) return;
+    const { frame, state } = point;
     viewerSnapshotInFlight = true;
     void createSnapshot(state)
       .then((blobUrl) => {
@@ -816,7 +853,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       closed ||
       disconnected ||
       self === null ||
-      !gameSetSent ||
+      !logged() ||
       roomStatus !== "playing" ||
       paused ||
       !isSampleDue(now, lastScoreAt, scoreIntervalMs)
@@ -848,6 +885,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     onRoomState: (message) => {
       self = message.self;
       roomStatus = message.status;
+      roomGame = message.game !== null;
       roster.splice(
         0,
         roster.length,
@@ -875,6 +913,23 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       relayPaused = message.paused;
       applyPause();
     },
+    onPlayerLeft: (message) => {
+      // Everyone gets the same frame from the relay, so everyone still plays
+      // the same game without this player (T57).
+      left.set(message.player, message.frame);
+      lockstep?.leave(message.player, message.frame);
+      log?.("player-left", { player: message.player, frame: message.frame });
+    },
+    onRelayError: (message) => {
+      if (message.code === "match_started") {
+        setStatus("match-started");
+      } else if (message.code === "unsupported") {
+        // The only optional relay feature we ask for is video sharing.
+        videoError = "unavailable";
+        emitLobby();
+      }
+      log?.("relay-error", { code: message.code, message: message.message });
+    },
     onScoreLive: (message) => {
       // A peer's (or the relay's echo of our own) live score (T32): display only.
       if (message.player === undefined) return;
@@ -882,6 +937,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       deps.onScores?.(scoreboard.rows());
     },
     onGameStart: (message) => {
+      left.clear();
       // A start can outrace the first `room.state` or the core boot; hold it
       // until we know our slot and can step.
       if (self === null || !coreReady) {
@@ -928,10 +984,8 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       // time, not the (older, latency-delayed) frame the relay flagged: the
       // host keeps ticking between sending a hash and hearing `desync`.
       if (!isHost() || !lockstep) return;
-      const frame = lockstep.frame() - 1;
-      if (frame < 0) return;
-      log?.("desync", { frame: message.frame, snapshotFrame: frame });
-      sendRecoverySnapshot(frame, "desync");
+      log?.("desync", { frame: message.frame });
+      sendRecoverySnapshot("desync");
     },
     onStateSnapshot: (message) => {
       // T53: the host's start snapshot is labelled with `startFrame` and was
@@ -958,6 +1012,8 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
           }
           core.load(bytes, message.frame);
           lockstep?.resync(message.frame, bytes);
+          // Going back dropped the others' inputs since this frame (T57).
+          if (lockstep) requestInputs(message.frame + 1);
           lastAppliedSnapshotFrame = message.frame;
           log?.("resync-applied", { frame: message.frame });
         })
@@ -973,7 +1029,12 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     onLivekitAccess: (message) => {
       // Credentials are per member; only the host publishes canvas + audio.
       if (isHost() && deps.video) {
-        void deps.video.start(message.url, message.token);
+        void deps.video.start(message.url, message.token).then((sharing) => {
+          if (sharing !== false || closed) return;
+          videoError = "failed";
+          session.send({ t: "video.set", enabled: false });
+          emitLobby();
+        });
       }
     },
     // A start may have arrived while the core/channel was still coming up.
@@ -1094,6 +1155,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     },
     setVideo: (enabled) => {
       if (closed || disconnected || self === null || !isHost()) return false;
+      videoError = undefined;
       return session.send({ t: "video.set", enabled });
     },
     lobby,
@@ -1102,9 +1164,11 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     scores: () => scoreboard.rows(),
     session: () => session,
     close: () => {
-      // The host closes the relay input log on teardown of a playing match; the
-      // last stepped frame is one before the next to step (T30).
-      if (lockstep && gameSetSent && isHost()) {
+      // The last player closes the relay input log on teardown; the last stepped
+      // frame is one before the next to step (T30). While others still play, the
+      // match goes on without us, whoever was the host (T57).
+      const alone = roster.every((p) => p.slot === self);
+      if (lockstep && logged() && isHost() && alone) {
         const lastFrame = lockstep.frame() - 1;
         if (lastFrame >= 0) session.send({ t: "game.end", frame: lastFrame });
       }

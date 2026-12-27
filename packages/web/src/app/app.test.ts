@@ -253,6 +253,26 @@ describe("createApp", () => {
     app.destroy();
   });
 
+  it("reloads the page for a second game, as a page can boot one core (T57)", async () => {
+    const h = harness();
+    const reload = vi.fn();
+    h.env.reload = reload;
+    createApp({ env: h.env, games: [entry], loadCore: h.loadCore });
+    h.hash.value = "#/game/gridlee";
+    h.fire();
+    await flush();
+    expect(reload).not.toHaveBeenCalled();
+    h.hash.value = "#/";
+    h.fire();
+    expect(reload).not.toHaveBeenCalled();
+    h.hash.value = "#/game/gridlee";
+    h.fire();
+    await flush();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(h.loadCore).toHaveBeenCalledOnce();
+    expect(h.cores[0]!.destroy).toHaveBeenCalled();
+  });
+
   it("clears the status line when leaving a game", async () => {
     const h = harness();
     const app = createApp({ env: h.env, games: [entry], loadCore: h.loadCore });

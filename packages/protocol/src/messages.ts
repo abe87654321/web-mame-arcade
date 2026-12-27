@@ -86,6 +86,18 @@ export const playerPause = z.strictObject({
   player: slot.optional(),
 });
 
+/**
+ * A player left a running match (T57), relay → all. From `frame` on that slot
+ * holds no buttons on every peer, viewer and in the input log, so the others
+ * play on without waiting for it. `frame` is one past the last input the relay
+ * recorded for the slot.
+ */
+export const playerLeft = z.strictObject({
+  t: z.literal("player.left"),
+  player: slot,
+  frame,
+});
+
 export const gameSet = z.strictObject({
   t: z.literal("game.set"),
   driver: z.string().min(1),
@@ -233,6 +245,7 @@ const jsonSchemas = [
   rtcSignal,
   playerReady,
   playerPause,
+  playerLeft,
   gameSet,
   gameStart,
   stateSnapshot,
@@ -282,6 +295,8 @@ export const serverMessage = z.discriminatedUnion("t", [
   // room, then re-broadcasts room.state (T27).
   playerReady,
   playerPause,
+  // A player left mid-match; the others go on without its input (T57).
+  playerLeft,
   // The relay fans the host's game.set out to every member and reflects it in
   // room.state (T30, docs/contracts/ws-messages.md).
   gameSet,
@@ -309,6 +324,7 @@ export type RoomState = z.infer<typeof roomState>;
 export type RtcSignal = z.infer<typeof rtcSignal>;
 export type PlayerReady = z.infer<typeof playerReady>;
 export type PlayerPause = z.infer<typeof playerPause>;
+export type PlayerLeft = z.infer<typeof playerLeft>;
 export type GameSet = z.infer<typeof gameSet>;
 export type GameStart = z.infer<typeof gameStart>;
 export type StateSnapshot = z.infer<typeof stateSnapshot>;

@@ -41,6 +41,8 @@ function statusText(state: LobbyState): string {
         : "Waiting for players";
     case "playing":
       return "Playing";
+    case "started":
+      return "Match in progress";
     case "ended":
       return "Match ended";
     case "disconnected":
@@ -105,6 +107,18 @@ function hintText(state: LobbyState): string | undefined {
   return undefined;
 }
 
+/** Why "Share video" did not work (T57). */
+function videoHint(state: LobbyState): string | undefined {
+  switch (state.videoError) {
+    case "unavailable":
+      return "Video sharing needs a LiveKit server, and this relay has none. Friends can still follow the game with \"Watch instead\".";
+    case "failed":
+      return "Could not connect to the video server. The game itself is not affected.";
+    default:
+      return undefined;
+  }
+}
+
 export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNode {
   const self = state.players.find((player) => player.self);
   const actions: ViewNode[] = [];
@@ -134,7 +148,12 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
 
   // The host can share its screen (canvas + MAME audio) via LiveKit (T41), but
   // only once the match is playing — the relay rejects `video.set` otherwise.
-  if (state.isHost && state.roomStatus === "playing" && options.onToggleVideo) {
+  if (
+    state.isHost &&
+    state.roomStatus === "playing" &&
+    state.videoError !== "unavailable" &&
+    options.onToggleVideo
+  ) {
     actions.push({
       tag: "button",
       className: "video-toggle",
@@ -158,7 +177,13 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
     onClick: options.onLeave,
   });
 
-  const hint = waiting ? hintText(state) : undefined;
+  // We have no seat in a match that runs without us, nor know who plays (T57).
+  const outside = state.roomStatus === "started";
+  const hint = outside
+    ? "This match started without you. You can watch it, or leave and start a new room."
+    : waiting
+      ? hintText(state)
+      : videoHint(state);
 
   const panel: ViewNode = {
     tag: "aside",
@@ -181,7 +206,9 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
             : []),
         ],
       },
-      { tag: "ul", className: "lobby-seats", children: seatList(state, options.seats) },
+      ...(outside
+        ? []
+        : [{ tag: "ul", className: "lobby-seats", children: seatList(state, options.seats) }]),
       ...(actions.length > 0
         ? [{ tag: "div", className: "lobby-actions", children: actions }]
         : []),

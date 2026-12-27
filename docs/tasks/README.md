@@ -194,6 +194,20 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   room, so lockstep/rollback are unchanged. Guests can switch the picture to PyroWave. Test: `pnpm --filter @wma/e2e test:stream` (no core or ROM
   needed). Docs: 04, contracts/ws-messages. Depends: T23, T41.
   Note: tested with a stand-in core only; a run with a real core on two machines is still to do.
+- [x] **T57 Drop out of a match, and recover from a stall (bug)** – a player who left froze the other
+  one, the host leaving ended the match for everyone, and a hidden player's closed tab left the room
+  paused. Now `player.left` lets the rest play on. Stall recovery also made rollback games diverge for
+  good: the relay invented "no buttons" for late inputs, and the host did not reload its own snapshot.
+  Docs: 03, contracts/ws-messages. Depends: T25, T29, T31, T40, T55.
+  Note: tested with a stand-in core; a run with a real core on two machines is still to do.
+  Follow-up from play testing: a page boots only one core, so a second game (Watch, Play again) reloads
+  the page; "Share video" says why it did not work; viewers fast-forward from the snapshot instead of
+  skipping frames; snapshots are fetched from the client's own relay address; an `ended` room kept open
+  by a viewer can be played in again.
+- [x] **T58 F11 full screen, and the netplay panel off the picture** – SDL asked for full screen once and
+  only for the canvas; now the page does it (`app/fullscreen.ts`), and F11 enters and leaves every time.
+  The panel and the scoreboard stay in the dark strips beside the picture, or above and
+  below it (`screen` in `games.json`), and hide when those are too small. Depends: T28.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

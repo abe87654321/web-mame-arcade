@@ -48,6 +48,7 @@ import {
 } from "../ui/view";
 import { buildList } from "./list-view";
 import { buildLobby } from "./lobby-view";
+import { createFullscreen, withoutOwnFullscreen } from "./fullscreen";
 import { buildNetplayOverlay } from "./netplay-overlay";
 import { buildReplay, type ReplayViewState } from "./replay-view";
 import { buildScoreboard } from "./scoreboard-view";
@@ -112,6 +113,12 @@ export interface AppEnv {
   target: RouterTarget;
   getHash: () => string;
   navigate: (href: string) => void;
+  /**
+   * Reload the page at the current route (T57). A page can boot only one MAME
+   * core: the generated script declares global classes, so running it a second
+   * time fails and the game never starts. Absent in tests.
+   */
+  reload?: () => void;
   scheduler: FrameScheduler;
   keyboard: KeyboardTarget;
   gamepads: GamepadsProvider;
@@ -218,6 +225,9 @@ export function matchStatusText(status: MatchStatus): string {
     // A collaborative pause (T29): any player's tab is hidden/away.
     case "paused":
       return "paused";
+    // The room's match is running and nobody can be seated in it any more (T57).
+    case "match-started":
+      return "this match has already started, but you can watch it";
   }
 }
 
@@ -241,6 +251,11 @@ export function assertReplayIdentity(entry: GameEntry, log: InputLog): void {
   }
 }
 
+/** Classes of a panel host that must stay off the game picture (T58). */
+function besidePicture(name: string, entry: GameEntry): string {
+  return [name, "beside-picture", ...(entry.screen ? [entry.screen] : [])].join(" ");
+}
+
 export function createApp(deps: AppDeps): AppController {
   let play: PlayController | null = null;
   let match: NetplayMatch | null = null;
@@ -253,6 +268,13 @@ export function createApp(deps: AppDeps): AppController {
   let detachVisibility: (() => void) | null = null;
   let inputHudTimer: ReturnType<typeof setInterval> | null = null;
   let token = 0;
+  /** This page has already started a core (see `AppEnv.reload`). */
+  let coreUsed = false;
+
+  const loadCore: AppDeps["loadCore"] = (entry, options) => {
+    coreUsed = true;
+    return deps.loadCore(entry, options);
+  };
 
   const setStatus = (text: string): void => {
     deps.env.status.textContent = text;
@@ -326,7 +348,7 @@ export function createApp(deps: AppDeps): AppController {
     host.className = "viewer-host";
     // Live scoreboard overlay for the viewer (T32); names come from the roster.
     const scoreboardHost = deps.env.doc.createElement("div");
-    scoreboardHost.className = "scoreboard-host";
+    scoreboardHost.className = besidePicture("scoreboard-host", entry);
     let state: ViewerViewState = { status: "connecting", players: [], video: false };
     const renderViewer = (): void => {
       host.textContent = "";
@@ -370,6 +392,7 @@ export function createApp(deps: AppDeps): AppController {
         state = { ...state, video: stream !== null };
         renderViewer();
       },
+      onNewMatch: () => deps.env.reload?.(),
       log: (event, fields) => console.warn("[viewer]", event, fields),
     });
     renderViewer();
@@ -437,8 +460,7 @@ export function createApp(deps: AppDeps): AppController {
         }
         if (deps.env.screen) deps.env.root.append(wrapElement(deps.env.screen));
         setStatus(`loading ${entry.title}...`);
-        void deps
-          .loadCore(entry, { netplay: true, canvas: deps.env.screen })
+        void loadCore(entry, { netplay: true, canvas: deps.env.screen })
           .then((core) => {
             if (myToken !== token) {
               core.destroy();
@@ -518,6 +540,13 @@ export function createApp(deps: AppDeps): AppController {
       return;
     }
 
+    // Every route below runs a game. After an earlier one, start on a new page.
+    if (coreUsed && deps.env.reload) {
+      setStatus(`loading ${entry.title}...`);
+      deps.env.reload();
+      return;
+    }
+
     // Replay route (T35): fetch the closed log, verify it against the catalogue
     // entry, then replay it on a frozen core. Needs no relay, so it is handled
     // before the room/netplay guard.
@@ -560,7 +589,7 @@ export function createApp(deps: AppDeps): AppController {
         .then(async (bytes) => {
           const log = decodeInputLog(await gunzip(bytes));
           assertReplayIdentity(entry, log);
-          const core = await deps.loadCore(entry, {
+          const core = await loadCore(entry, {
             netplay: true,
             ...(deps.env.screen ? { canvas: deps.env.screen } : {}),
           });
@@ -668,11 +697,10 @@ export function createApp(deps: AppDeps): AppController {
     const scoreboardHost: UiElement | null = lobbyHost
       ? deps.env.doc.createElement("div")
       : null;
-    if (scoreboardHost) scoreboardHost.className = "scoreboard-host";
+    if (scoreboardHost) scoreboardHost.className = besidePicture("scoreboard-host", entry);
 
     setStatus(`loading ${entry.title}...`);
-    void deps
-      .loadCore(entry, { netplay: Boolean(route.room), canvas: deps.env.screen })
+    void loadCore(entry, { netplay: Boolean(route.room), canvas: deps.env.screen })
       .then((core) => {
         if (myToken !== token) {
           core.destroy();
@@ -688,7 +716,9 @@ export function createApp(deps: AppDeps): AppController {
           // Dev-only metrics overlay (T28), over the canvas next to the lobby.
           const overlayHost =
             deps.env.devOverlay === true ? deps.env.doc.createElement("div") : null;
-          if (overlayHost) overlayHost.className = "netplay-overlay-host";
+          if (overlayHost) {
+            overlayHost.className = besidePicture("netplay-overlay-host", entry);
+          }
           // DEV-only tick/rAF meter (T54); never created in a production build.
           const perfMeter = overlayHost
             ? createPerfMeter({ now: () => performance.now() })
@@ -705,7 +735,7 @@ export function createApp(deps: AppDeps): AppController {
           let docked = false;
           let menuOpen = false;
           const renderLobby = (state: LobbyState): void => {
-            if (state.roomStatus !== "disconnected") {
+            if (state.roomStatus !== "disconnected" && state.roomStatus !== "started") {
               docked = state.roomStatus !== "waiting";
             }
             if (!docked) menuOpen = false;
@@ -1173,8 +1203,13 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
   // page reaching into the core).
   const devEnv = (import.meta as unknown as { env?: { DEV?: boolean } }).env;
   const baseLoadCore = options.loadCore ?? browserCoreLoader;
-  const loadCore =
-    devEnv?.DEV === true ? exposeCoreForSpike(win, baseLoadCore) : baseLoadCore;
+  const fullscreen = createFullscreen({ target: win, doc });
+  const bootCore: CoreLoader = async (entry, coreOptions) => {
+    const core = await baseLoadCore(entry, coreOptions);
+    fullscreen.enterOnGesture();
+    return core;
+  };
+  const loadCore = devEnv?.DEV === true ? exposeCoreForSpike(win, bootCore) : bootCore;
 
   const games = await loadGames(options.catalogueUrl ?? "/games.json");
 
@@ -1206,7 +1241,7 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
   // SDL3's emscripten video backend resolves its canvas by the CSS selector
   // `#canvas` (`document.querySelector`); MAME's WebGL context creation fails
   // without it, so the shared render canvas carries that id.
-  const screenEl = doc.createElement("canvas");
+  const screenEl = withoutOwnFullscreen(doc.createElement("canvas"));
   screenEl.id = "canvas";
 
   const liveKit = liveKitFactoryFromEnv();
@@ -1224,6 +1259,7 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
       navigate: (href) => {
         win.location.hash = href;
       },
+      reload: () => win.location.reload(),
       scheduler: browserScheduler(),
       keyboard: win,
       gamepads: win.navigator,
@@ -1259,6 +1295,7 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
   return {
     destroy: () => {
       detachGamepads();
+      fullscreen.destroy();
       controller.destroy();
     },
   };

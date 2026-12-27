@@ -90,6 +90,28 @@ export function createRelay({
       .map((connectionId) => ({ connectionId, message: rooms.snapshot(connectionId) }));
   }
 
+  /**
+   * Tell the room who left a running match (T57). It goes out before the new
+   * room.state, so a peer knows a slot is gone before it drops out of the list.
+   */
+  function departuresOut(roomId: string): Outbound[] {
+    return rooms.takeDepartures(roomId).flatMap((left): Outbound[] => {
+      log?.("player-left", { room: roomId, slot: left.slot, frame: left.frame });
+      const messages: ServerMessage[] = [
+        { t: "player.left", player: left.slot, frame: left.frame },
+      ];
+      if (left.paused !== undefined) {
+        messages.push({ t: "player.pause", paused: left.paused, player: left.slot });
+      }
+      if (left.videoStopped) messages.push({ t: "video.set", enabled: false });
+      return messages.flatMap((message) =>
+        rooms
+          .broadcastTargets(roomId)
+          .map((connectionId) => ({ connectionId, message })),
+      );
+    });
+  }
+
   /** Every viewer's live-join handshake in a room (T31). */
   function viewerStateOut(roomId: string): Outbound[] {
     return rooms.viewerStates(roomId);
@@ -128,7 +150,7 @@ export function createRelay({
             });
             const roomId = rooms.roomIdOf(member.connectionId);
             if (!roomId) return [];
-            const out: Outbound[] = snapshotOut(roomId);
+            const out: Outbound[] = [...departuresOut(roomId), ...snapshotOut(roomId)];
             // A viewer joining a playing match gets the match identity and the
             // host's latest snapshot, then the inputs to fast-forward to live
             // (T31): the catch-up is attached to the viewer.state reply.
@@ -143,6 +165,12 @@ export function createRelay({
                   message: state,
                   frames: rooms.catchUpPackets(roomId, fromFrame),
                 });
+                for (const left of rooms.departed(roomId)) {
+                  out.push({
+                    connectionId: member.connectionId,
+                    message: { t: "player.left", player: left.slot, frame: left.frame },
+                  });
+                }
               }
             }
             // A member joining while the host is sharing A/V gets its LiveKit
@@ -338,7 +366,7 @@ export function createRelay({
 
     leave(connectionId: string): Outbound[] {
       const roomId = rooms.leave(connectionId);
-      return roomId ? snapshotOut(roomId) : [];
+      return roomId ? [...departuresOut(roomId), ...snapshotOut(roomId)] : [];
     },
   };
 }

@@ -8,6 +8,7 @@
     "supportsSave": true,
     "netplayMode": "lockstep",
     "maxPlayers": 2,
+    "screen": "horizontal",
     "romLicensed": true,
     "coreBaseUrl": "/static/cores/gridlee",
     "romZipUrl": "/roms/gridlee.zip"
@@ -21,6 +22,7 @@
     "supportsSave": true,
     "netplayMode": "lockstep",
     "maxPlayers": 2,
+    "screen": "vertical",
     "romLicensed": false,
     "coreBaseUrl": "/static/cores/twinbee",
     "romZipUrl": "/roms/twinbee.zip"
@@ -34,6 +36,7 @@
     "supportsSave": true,
     "netplayMode": "rollback",
     "maxPlayers": 2,
+    "screen": "vertical",
     "romLicensed": false,
     "coreBaseUrl": "/static/cores/raiden",
     "romZipUrl": "/roms/raiden.zip",
@@ -48,6 +51,7 @@
     "supportsSave": true,
     "netplayMode": "lockstep",
     "maxPlayers": 2,
+    "screen": "vertical",
     "romLicensed": false,
     "coreBaseUrl": "/static/cores/raiden2",
     "romZipUrl": "/roms/raiden2.zip"
@@ -61,6 +65,7 @@
     "supportsSave": false,
     "netplayMode": "none",
     "maxPlayers": 2,
+    "screen": "vertical",
     "romLicensed": false,
     "coreBaseUrl": "/static/cores/twincobr",
     "romZipUrl": "/roms/twincobr.zip"
@@ -74,6 +79,7 @@
     "supportsSave": true,
     "netplayMode": "lockstep",
     "maxPlayers": 2,
+    "screen": "vertical",
     "romLicensed": false,
     "coreBaseUrl": "/static/cores/commando",
     "romZipUrl": "/roms/commando.zip"
@@ -87,6 +93,7 @@
     "supportsSave": true,
     "netplayMode": "lockstep",
     "maxPlayers": 2,
+    "screen": "vertical",
     "romLicensed": false,
     "coreBaseUrl": "/static/cores/jackal",
     "romZipUrl": "/roms/jackal.zip"
@@ -100,6 +107,7 @@
     "supportsSave": true,
     "netplayMode": "lockstep",
     "maxPlayers": 2,
+    "screen": "horizontal",
     "romLicensed": false,
     "coreBaseUrl": "/static/cores/rygar",
     "romZipUrl": "/roms/rygar.zip"
@@ -113,6 +121,7 @@
     "supportsSave": true,
     "netplayMode": "lockstep",
     "maxPlayers": 2,
+    "screen": "horizontal",
     "romLicensed": false,
     "coreBaseUrl": "/static/cores/tankfrce",
     "romZipUrl": "/roms/tankfrce.zip"
@@ -126,6 +135,7 @@
     "supportsSave": false,
     "netplayMode": "none",
     "maxPlayers": 2,
+    "screen": "vertical",
     "romLicensed": false,
     "coreBaseUrl": "/static/cores/gwar",
     "romZipUrl": "/roms/gwar.zip"
@@ -139,6 +149,7 @@
     "supportsSave": true,
     "netplayMode": "lockstep",
     "maxPlayers": 2,
+    "screen": "vertical",
     "romLicensed": false,
     "coreBaseUrl": "/static/cores/geminij",
     "romZipUrl": "/roms/geminij.zip",
@@ -158,6 +169,7 @@
     "supportsSave": true,
     "netplayMode": "lockstep",
     "maxPlayers": 2,
+    "screen": "vertical",
     "romLicensed": false,
     "coreBaseUrl": "/static/cores/tigerh",
     "romZipUrl": "/roms/tigerh.zip",

@@ -1,0 +1,264 @@
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { mintToken } from "./support/token";
+
+/**
+ * Dropping out of an online match (T57): the real relay, real WebRTC and the
+ * real app in two pages. Only the MAME core is replaced, by a counter whose
+ * state depends on every input, so this spec needs no core build and no ROM:
+ *
+ *   pnpm --filter @wma/e2e test:drop-out
+ */
+const testApp = (mode: string): string => `
+import { startApp } from "/src/app/app.ts";
+const entry = {
+  driver: "pattern", title: "Pattern", coreVersion: "a".repeat(64),
+  mameCommit: "b".repeat(40), romHash: "c".repeat(64), supportsSave: true,
+  netplayMode: "${mode}", maxPlayers: 2, screen: "vertical", romLicensed: true,
+  coreBaseUrl: "/none", romZipUrl: "/none",
+};
+const game = { state: 1, next: 0, states: {}, raf: 0 };
+const count = () => { game.raf += 1; requestAnimationFrame(count); };
+count();
+window.game = game;
+await startApp({
+  loadGames: async () => [entry],
+  // Like a real core: the page can boot it once, a second one never starts.
+  loadCore: async () => (window.booted ? new Promise(() => {}) : (window.booted = true, {
+    load: (bytes, frame) => {
+      if (!bytes) return Promise.resolve();
+      game.state = new Uint32Array(bytes.slice().buffer)[0];
+      game.next = (frame + 1) >>> 0;
+    },
+    step: (frame, inputs) => {
+      if (frame !== game.next) return;
+      for (const mask of inputs) game.state = (Math.imul(game.state ^ mask, 16777619) + 1) >>> 0;
+      game.next = frame + 1;
+      game.states[frame] = game.state;
+    },
+    save: () => new Uint8Array(new Uint32Array([game.state]).buffer),
+    hash: () => game.state,
+    readScore: () => 0, reset: () => {}, destroy: () => {},
+  })),
+});
+`;
+
+interface Game {
+  /** Animation frames the browser gave the page. */
+  raf: number;
+  next: number;
+  states: Record<number, number>;
+}
+async function game(page: Page): Promise<Game> {
+  for (;;) {
+    // The page reloads before a second game: wait until the new one is up.
+    const found = await page
+      .evaluate(() => (window as unknown as { game?: Game }).game)
+      .catch((error: unknown) => {
+        if (!String(error).includes("Execution context was destroyed")) throw error;
+      });
+    if (found) return found;
+    await page.waitForTimeout(50);
+  }
+}
+
+async function open(browser: Browser, name: string, room: string, mode: string) {
+  // A window of its own: a tab behind another one gets almost no animation frames.
+  const page = await (await browser.newContext()).newPage();
+  page.on("pageerror", (error) => console.log(`[${name}] ${String(error)}`));
+  await page.route("**/src/main.ts*", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: testApp(mode) }),
+  );
+  // Repeated runs may overlap, so each has rooms of its own.
+  const id = `${room}-${test.info().repeatEachIndex}`;
+  await page.goto(`/?token=${mintToken("dev", name)}#/game/pattern/room/${id}`);
+  return page;
+}
+
+for (const mode of ["lockstep", "rollback"]) {
+  for (const goes of ["bob", "alice"]) {
+    for (const how of ["leaves", "closes the tab"]) {
+      test(`${mode}: the other player plays on when ${goes} ${how}`, async ({ browser }) => {
+        const room = `drop-${mode}-${goes}-${how.length}`;
+        const alice = await open(browser, "alice", room, mode);
+        await expect(alice.locator(".lobby-slot")).toHaveCount(1);
+        const bob = await open(browser, "bob", room, mode);
+        await bob.locator(".ready-toggle").click();
+        await alice.locator(".start-game").click();
+        await expect.poll(async () => (await game(bob)).next).toBeGreaterThan(120);
+        // Both really play: hold a button on each side for a moment.
+        for (const page of [alice, bob]) await page.keyboard.down("KeyZ");
+        await alice.waitForTimeout(500);
+        const [a, b] = [await game(alice), await game(bob)];
+        for (let f = 0; f < Math.min(a.next, b.next) - 20; f++) {
+          expect(b.states[f], `frame ${f}`).toBe(a.states[f]);
+        }
+
+        const [leaver, stayer] = goes === "bob" ? [bob, alice] : [alice, bob];
+        if (how === "leaves") {
+          await leaver.locator(".lobby-menu").click();
+          await leaver.locator(".leave").click();
+          await expect(leaver.locator(".lobby")).toHaveCount(0);
+        } else {
+          await leaver.close();
+        }
+        const before = await game(stayer);
+        await stayer.waitForTimeout(4000);
+        const after = await game(stayer);
+        console.log(`${after.next - before.next} frames, ${after.raf - before.raf} rAF in 4 s`);
+        expect(after.next - before.next).toBeGreaterThan(200);
+        await expect(stayer.locator(".status:not(:empty)")).toHaveText("playing online");
+        await expect(stayer.locator(".lobby-slot")).toHaveCount(1);
+
+        // Coming back does not disturb the match that is still running.
+        const again = await open(browser, goes, room, mode);
+        await expect(again.locator(".lobby-status")).toHaveText("Match in progress");
+        const later = (await game(stayer)).next;
+        await stayer.waitForTimeout(1000);
+        expect((await game(stayer)).next - later).toBeGreaterThan(50);
+        if (process.env.SHOTS) {
+          await again.screenshot({ path: `${process.env.SHOTS}/again.png` });
+          await stayer.screenshot({ path: `${process.env.SHOTS}/stayer.png` });
+        }
+        for (const context of browser.contexts()) await context.close();
+      });
+    }
+  }
+}
+
+async function startMatch(browser: Browser, room: string): Promise<[Page, Page]> {
+  const alice = await open(browser, "alice", room, "rollback");
+  await expect(alice.locator(".lobby-slot")).toHaveCount(1);
+  const bob = await open(browser, "bob", room, "rollback");
+  await bob.locator(".ready-toggle").click();
+  await alice.locator(".start-game").click();
+  await expect.poll(async () => (await game(bob)).next).toBeGreaterThan(120);
+  return [alice, bob];
+}
+
+async function leave(page: Page): Promise<void> {
+  await page.locator(".lobby-menu").click();
+  await page.locator(".leave").click();
+  await expect(page.locator(".lobby")).toHaveCount(0);
+}
+
+test("after leaving, Bob can watch Alice's game", async ({ browser }) => {
+  const room = "drop-then-watch";
+  const [alice, bob] = await startMatch(browser, room);
+  await alice.keyboard.down("KeyZ");
+  await leave(bob);
+  // The browser's Back button, or the room link again.
+  await bob.goBack();
+  await expect(bob.locator(".lobby-status")).toHaveText("Match in progress");
+  await bob.locator(".watch").click();
+  await expect(bob.locator(".viewer-status")).toHaveClass(/playing/);
+  await expect.poll(async () => Object.keys((await game(bob)).states).length).toBeGreaterThan(300);
+  const [a, b] = [await game(alice), await game(bob)];
+  for (const [frame, state] of Object.entries(b.states)) {
+    if (Number(frame) < a.next - 20) expect(state, `frame ${frame}`).toBe(a.states[Number(frame)]);
+  }
+  if (process.env.SHOTS) await bob.screenshot({ path: `${process.env.SHOTS}/watch.png` });
+  for (const context of browser.contexts()) await context.close();
+});
+
+test("after leaving, both can play again alone", async ({ browser }) => {
+  const [alice, bob] = await startMatch(browser, "drop-then-alone");
+  await leave(bob);
+  await bob.getByRole("button", { name: "Play", exact: true }).click();
+  // Alone, MAME runs by itself and nobody steps the stand-in; a core that never
+  // starts leaves this at "loading".
+  await expect(bob.locator(".status:not(:empty)")).toHaveText("running Pattern");
+
+  await leave(alice);
+  await alice.getByRole("button", { name: "Play online" }).click();
+  await alice.locator(".start-game").click();
+  await expect.poll(async () => (await game(alice)).next).toBeGreaterThan(60);
+  for (const context of browser.contexts()) await context.close();
+});
+
+test("Share video says when the relay has no video server", async ({ browser }) => {
+  const [alice] = await startMatch(browser, "drop-share-video");
+  await alice.locator(".lobby-menu").click();
+  await alice.locator(".video-toggle").click();
+  await expect(alice.locator(".lobby")).toContainText("needs a LiveKit server");
+  await expect(alice.locator(".video-toggle")).toHaveCount(0);
+  if (process.env.SHOTS) await alice.screenshot({ path: `${process.env.SHOTS}/share.png` });
+  for (const context of browser.contexts()) await context.close();
+});
+
+test("the netplay panel and the scoreboard stay off the game picture", async ({ browser }) => {
+  const [alice] = await startMatch(browser, "panel-place");
+  await alice.evaluate(() => document.exitFullscreen().catch(() => {}));
+  // [width, height, the panels have room beside a vertical / a horizontal game]
+  for (const [width, height, vertical, horizontal] of [
+    [360, 640, false, true],
+    [420, 900, true, true],
+    [600, 700, false, false],
+    [800, 450, true, false],
+    [1024, 768, true, false],
+    [1280, 720, true, true],
+    [1920, 1080, true, true],
+    [2560, 1440, true, true],
+    [2560, 1080, true, true],
+  ] as const) {
+    await alice.setViewportSize({ width, height });
+    for (const [screen, shown] of [
+      ["vertical", vertical],
+      ["horizontal", horizontal],
+    ] as const) {
+      const result = await alice.evaluate((name) => {
+        for (const host of Array.from(document.querySelectorAll(".beside-picture"))) {
+          host.classList.remove("vertical", "horizontal");
+          host.classList.add(name);
+        }
+        const ratio = name === "vertical" ? 3 / 4 : 4 / 3;
+        const w = Math.min(innerWidth, innerHeight * ratio);
+        const h = w / ratio;
+        const picture = new DOMRect((innerWidth - w) / 2, (innerHeight - h) / 2, w, h);
+        const box = (query: string) => document.querySelector(query)!.getBoundingClientRect();
+        const apart = (p: DOMRect, o: DOMRect) =>
+          p.right <= o.left || p.left >= o.right || p.bottom <= o.top || p.top >= o.bottom;
+        const panels = [".netplay-overlay", ".scoreboard"];
+        return panels.map((panel) => {
+          const el = document.querySelector(panel)!;
+          const p = box(panel);
+          const others = [...panels, ".lobby-menu", ".controls-toggle"].filter((o) => o !== panel);
+          const obstacles = [picture, ...others.map(box).filter((o) => o.width > 0)];
+          return {
+            shown: p.width > 0,
+            free: p.width === 0 || obstacles.every((o) => apart(p, o)),
+            inside: p.left >= 0 && p.top >= 0 && p.right <= innerWidth && p.bottom <= innerHeight,
+            clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+          };
+        });
+      }, screen);
+      const fine = { shown, free: true, inside: true, clipped: false };
+      expect(result, `${width}x${height} ${screen}`).toEqual([fine, fine]);
+      if (process.env.SHOTS) {
+        await alice.screenshot({ path: `${process.env.SHOTS}/${screen}-${width}x${height}.png` });
+      }
+    }
+  }
+  for (const context of browser.contexts()) await context.close();
+});
+
+test("F11 enters and leaves full screen every time", async ({ browser }) => {
+  const [alice] = await startMatch(browser, "full-screen");
+  const full = () => alice.evaluate(() => document.fullscreenElement?.tagName ?? null);
+  const leaveFullScreen = () => alice.evaluate(() => document.exitFullscreen());
+  // The click on "Start game" was the first one after the game had booted.
+  await expect.poll(full).toBe("HTML");
+  await leaveFullScreen(); // what the browser does on Escape
+  await expect.poll(full).toBeNull();
+  await alice.keyboard.press("KeyZ");
+  await alice.waitForTimeout(300);
+  expect(await full()).toBeNull();
+  for (let i = 0; i < 3; i++) {
+    await alice.keyboard.press("F11");
+    await expect.poll(full).toBe("HTML");
+    await expect(alice.locator(".lobby-menu")).toBeVisible();
+    if (i === 1) await leaveFullScreen();
+    else await alice.keyboard.press("F11");
+    await expect.poll(full).toBeNull();
+  }
+  for (const context of browser.contexts()) await context.close();
+});

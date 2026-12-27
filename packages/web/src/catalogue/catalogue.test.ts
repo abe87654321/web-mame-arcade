@@ -91,6 +91,11 @@ describe("parseCatalogue", () => {
     );
   });
 
+  it("accepts how the screen stands, and nothing else (T58)", () => {
+    expect(parseCatalogue([valid({ screen: "vertical" })])[0]?.screen).toBe("vertical");
+    expect(() => parseCatalogue([valid({ screen: "round" })])).toThrow(/screen/);
+  });
+
   it("rejects non-boolean flags", () => {
     expect(() => parseCatalogue([valid({ supportsSave: "yes" })])).toThrow(
       /supportsSave/,
