@@ -107,6 +107,8 @@ export default defineConfig({
   server: {
     // Dev arcade is meant to be opened from other machines on the LAN.
     host: true,
+    // The lobby talks to the API on the page's own address (T59).
+    proxy: { "/api": process.env.WMA_API_URL ?? "http://127.0.0.1:8080" },
     headers: {
       "Cross-Origin-Opener-Policy": "same-origin",
       "Cross-Origin-Embedder-Policy": "require-corp",

@@ -39,6 +39,8 @@ function parseEntry(value: unknown): GameEntry {
 
   const driver = asNonEmptyString(e.driver, "driver");
   const title = asNonEmptyString(e.title, "title");
+  const genre = e.genre === undefined ? undefined : asNonEmptyString(e.genre, "genre");
+  const art = e.art === undefined ? undefined : asNonEmptyString(e.art, "art");
   const coreVersion = asNonEmptyString(e.coreVersion, "coreVersion");
   if (!HEX64.test(coreVersion)) fail("bad coreVersion");
   const mameCommit = asNonEmptyString(e.mameCommit, "mameCommit");
@@ -81,6 +83,8 @@ function parseEntry(value: unknown): GameEntry {
   return {
     driver,
     title,
+    ...(genre !== undefined ? { genre } : {}),
+    ...(art !== undefined ? { art } : {}),
     coreVersion,
     mameCommit,
     romHash,

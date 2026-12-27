@@ -229,6 +229,115 @@ export async function getMatch(
   };
 }
 
+export type PlayMode = "solo" | "online" | "stream";
+
+export interface PlayReport {
+  /** Chosen by the browser, so repeated reports of one session are one row. */
+  id: string;
+  userId: bigint;
+  gameId: number;
+  mode: PlayMode;
+  /** Unverified; null when the game's score cannot be read. */
+  score: number | null;
+}
+
+/** Create or update one play session (T59). Its best score only ever rises. */
+export async function recordPlay(pool: PgPool, play: PlayReport): Promise<void> {
+  await pool.query(
+    `INSERT INTO plays (id, user_id, game_id, mode, score)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (id) DO UPDATE SET
+       score = GREATEST(plays.score, EXCLUDED.score),
+       updated_at = now()
+     WHERE plays.user_id = EXCLUDED.user_id AND plays.game_id = EXCLUDED.game_id`,
+    [play.id, play.userId, play.gameId, play.mode, play.score],
+  );
+}
+
+export interface PlayedGame {
+  driver: string;
+  plays: number;
+  bestScore: bigint | null;
+  /** Place on the game's board, 1 = best; null without a score. */
+  rank: number | null;
+  lastPlayedAt: string;
+}
+
+/** Every game a user has played, the latest first (T59). */
+export async function listPlayedGames(
+  pool: PgPool,
+  userId: bigint,
+): Promise<PlayedGame[]> {
+  const { rows } = await pool.query(
+    `SELECT g.driver, mine.plays, mine.best, mine.last_played,
+            CASE WHEN mine.best IS NULL THEN NULL ELSE (
+              SELECT count(DISTINCT p.user_id) + 1 FROM plays p
+               WHERE p.game_id = mine.game_id AND p.score > mine.best
+            ) END AS rank
+       FROM (
+         SELECT game_id, count(*) AS plays, max(score) AS best,
+                max(updated_at) AS last_played
+           FROM plays WHERE user_id = $1 GROUP BY game_id
+       ) mine
+       JOIN games g ON g.id = mine.game_id
+      ORDER BY mine.last_played DESC`,
+    [userId],
+  );
+  return (rows as RawPlayedGame[]).map((row) => ({
+    driver: row.driver,
+    plays: Number(row.plays),
+    bestScore: row.best === null ? null : BigInt(row.best),
+    rank: row.rank === null ? null : Number(row.rank),
+    lastPlayedAt: row.last_played,
+  }));
+}
+
+export interface PlayBoardEntry {
+  userId: bigint;
+  name: string;
+  score: bigint;
+  achievedAt: string;
+}
+
+/** Best unverified score per user for one game, best first (T59). */
+export async function listPlayBoard(
+  pool: PgPool,
+  gameId: number,
+  limit = 10,
+): Promise<PlayBoardEntry[]> {
+  const { rows } = await pool.query(
+    `SELECT best.user_id, u.name, best.score, best.updated_at
+       FROM (
+         SELECT DISTINCT ON (user_id) user_id, score, updated_at
+           FROM plays WHERE game_id = $1 AND score IS NOT NULL
+          ORDER BY user_id, score DESC, updated_at ASC
+       ) best
+       JOIN users u ON u.id = best.user_id
+      ORDER BY best.score DESC, best.updated_at ASC
+      LIMIT $2`,
+    [gameId, limit],
+  );
+  return (rows as RawPlayBoard[]).map((row) => ({
+    userId: BigInt(row.user_id),
+    name: row.name,
+    score: BigInt(row.score),
+    achievedAt: row.updated_at,
+  }));
+}
+
+interface RawPlayedGame {
+  driver: string;
+  plays: string;
+  best: string | null;
+  rank: string | null;
+  last_played: string;
+}
+interface RawPlayBoard {
+  user_id: string;
+  name: string;
+  score: string;
+  updated_at: string;
+}
 interface RawUser {
   id: string;
   name: string;

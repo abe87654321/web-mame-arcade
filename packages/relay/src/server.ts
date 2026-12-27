@@ -166,6 +166,37 @@ export function createRelayServer(options: RelayServerOptions): Promise<RelaySer
       "cross-origin-resource-policy": "cross-origin",
     };
 
+    // The lobby page's list of open rooms (T59). It names players, so it needs
+    // the same token as joining a room.
+    if (pathname === "/rooms" && request.method === "OPTIONS") {
+      response.writeHead(204, {
+        ...cors,
+        "access-control-allow-methods": "GET, OPTIONS",
+        "access-control-allow-headers": "authorization",
+        "access-control-max-age": "600",
+      });
+      response.end();
+      return;
+    }
+    if (pathname === "/rooms" && request.method === "GET") {
+      const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
+      const headers = {
+        ...cors,
+        "cache-control": "no-store",
+        "content-type": "application/json",
+      };
+      try {
+        options.verifier.verify(token ?? "");
+      } catch {
+        response.writeHead(401, headers);
+        response.end(JSON.stringify({ error: "invalid_token" }));
+        return;
+      }
+      response.writeHead(200, headers);
+      response.end(JSON.stringify({ rooms: relay.rooms() }));
+      return;
+    }
+
     if (request.method === "OPTIONS" && (post || get)) {
       response.writeHead(204, {
         ...cors,

@@ -22,6 +22,10 @@ export interface GameEntry {
   /** MAME driver name, e.g. "gridlee". Unique across the catalogue. */
   driver: string;
   title: string;
+  /** Short description for the lobby, e.g. "Vertical shooter" (T59). */
+  genre?: string;
+  /** Name of the lobby picture (`app/pixel-art.ts`); unknown = a joystick. */
+  art?: string;
   /** core_hash: sha256 of the served WASM core. */
   coreVersion: string;
   /** mame/ commit the core was built from (40-hex). */

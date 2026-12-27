@@ -5,6 +5,7 @@
   "packageManager": "pnpm@11.5.2",
   "engines": { "node": ">=24" },
   "scripts": {
+    "arcade": "node scripts/arcade.mjs",
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test && node --test \"core/test/*.test.mjs\"",

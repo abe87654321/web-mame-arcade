@@ -52,6 +52,8 @@ export interface PlayDeps {
    * hot-plug / the Controls panel); defaults to the built-in keyboard P1 config.
    */
   inputConfig?: InputConfig | (() => InputConfig);
+  /** Called every frame with the sampled buttons per player slot. */
+  onInputs?: (inputs: FrameInputs) => void;
   /** Netplay lockstep loop; when present it drives `core.step` (T24). */
   lockstep?: { tick(localMask: number): void };
   /**
@@ -106,6 +108,7 @@ export function createPlayController(deps: PlayDeps): PlayController {
   const tick = (): void => {
     if (!running) return;
     current = sampleFrameInputs(getConfig(), keys, deps.gamepads.getGamepads(), sampleState);
+    deps.onInputs?.(current);
     // Netplay: this browser's own controls come from the local slot-0 config;
     // the lockstep attributes them to our room slot. Solo leaves `current` for
     // the local multi-slot view.

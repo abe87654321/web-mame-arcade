@@ -36,6 +36,18 @@ Findings are **advisory**: they are written as `match_flags` rows (`db-schema.sq
 `anti-cheat` event; they do not change `matches.status` or the verified score. The analysis never touches
 the emulation path and cannot break verification (a bad/missing log is logged as `anti-cheat-error`).
 
+## Lobby scoreboards (T59, not verified)
+The lobby shows every signed-in player the games they played and their best scores. Until T48 there are no
+verified scores to show, so these come from the browsers and are kept apart in the `plays` table; they never
+enter `scores`. The board on the page says "Not verified".
+- `PUT /api/plays/:id` `{ driver, mode, score }` (token) - one play session. The browser picks the UUID and
+  repeats the call as the score rises; the row keeps the highest. `score` is null without a scoremap (T47).
+- `GET /api/me/games` (token) - per game: times played, best score, rank, last played.
+- `GET /api/games/:driver/scores` - best score per player, top 10.
+
+Recording starts when the player presses Start, so the demo's score does not count
+(`packages/web/src/app/score-recorder.ts`). A stream guest runs no core, so only the play is recorded.
+
 ## API + boards (T34)
 `packages/api` (Fastify) issues the relay join JWTs and serves the catalogue and boards:
 - `POST /api/auth/register` / `POST /api/auth/login` — scrypt-hashed passwords; the JWT `sub` is the `users.id`.

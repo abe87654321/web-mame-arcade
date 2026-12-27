@@ -46,8 +46,15 @@ import {
   type UiDocument,
   type UiElement,
 } from "../ui/view";
-import { buildList } from "./list-view";
+import {
+  createArcadeClient,
+  newPlayId,
+  newRoomId,
+  type PlayMode,
+} from "./arcade-client";
+import { createArcadePage, type ArcadeEnv, type ArcadePage } from "./arcade-page";
 import { buildLobby } from "./lobby-view";
+import { httpBase } from "../netplay/snapshot-url";
 import { createFullscreen, withoutOwnFullscreen } from "./fullscreen";
 import { buildNetplayOverlay } from "./netplay-overlay";
 import { buildReplay, type ReplayViewState } from "./replay-view";
@@ -59,13 +66,14 @@ import {
   type PlayController,
 } from "./play-controller";
 import {
-  gameHref,
+  lobbyHref,
   startRouter,
-  streamHref,
   watchHref,
   type Route,
   type RouterTarget,
 } from "./router";
+import { createScoreRecorder, type ScoreRecorder } from "./score-recorder";
+import { createSessionStore, type SessionStorageLike } from "./session";
 import { buildStream } from "./stream-view";
 import { buildViewer, type ViewerViewState } from "./viewer-view";
 import { readInputScript } from "./test-input";
@@ -127,12 +135,19 @@ export interface AppEnv {
    * set by `startApp`. Absent in solo-only tests, which use the default config.
    */
   inputSetup?: InputSetup;
-  /** Set by `startApp`; absent in solo-only tests. */
-  netplay?: NetplayEnv;
+  /**
+   * Set by `startApp`; absent in solo-only tests. A function because it needs
+   * the signed-in player's token (T59): undefined means nobody is signed in.
+   */
+  netplay?: NetplayEnv | (() => NetplayEnv | undefined);
+  /** Accounts, open rooms and scores for the lobby page (T59). */
+  arcade: ArcadeEnv;
+  /** Runs `listener` when the page is being closed or reloaded. */
+  onPageHide?: (listener: () => void) => () => void;
   /** Render the dev netplay metrics overlay (T28); set by `startApp` in Dev. */
   devOverlay?: boolean;
-  /** Generates a fresh room id for "Play online"; defaults to `randomUUID`. */
-  newRoomId?: () => string;
+  /** Generates a fresh room id for the lobby; it starts with the driver. */
+  newRoomId?: (driver: string) => string;
   /**
    * Deterministic per-slot input for the netplay e2e harness (T26); set from
    * `window.__WMA_TEST_INPUT__` by `startApp`. Absent in normal play.
@@ -171,15 +186,6 @@ export interface AppEnv {
   playStream?: (track: MediaStreamTrack | null) => void;
   /** Stream play's PyroWave picture (T56); absent where workers are missing. */
   createStreamPicture?: () => StreamPicture;
-}
-
-/** Room id for a new online game. UI-only; never part of the emulation path. */
-function defaultRoomId(): string {
-  const webCrypto = globalThis.crypto;
-  if (webCrypto && typeof webCrypto.randomUUID === "function") {
-    return webCrypto.randomUUID();
-  }
-  return `room-${Date.now().toString(36)}`;
 }
 
 export interface LoadCoreOptions {
@@ -258,6 +264,9 @@ function besidePicture(name: string, entry: GameEntry): string {
 
 export function createApp(deps: AppDeps): AppController {
   let play: PlayController | null = null;
+  let page: ArcadePage | null = null;
+  let recorder: ScoreRecorder | null = null;
+  let stopRecorder: (() => void) | null = null;
   let match: NetplayMatch | null = null;
   let stream: Stream | null = null;
   let streamVideo: MediaStreamTrack | null = null;
@@ -299,7 +308,62 @@ export function createApp(deps: AppDeps): AppController {
     );
   };
 
+  const netplayEnv = (): NetplayEnv | undefined =>
+    typeof deps.env.netplay === "function" ? deps.env.netplay() : deps.env.netplay;
+
+  /**
+   * Keep this session's best score for the lobby (T59). Without an account
+   * there is nobody to keep it for.
+   */
+  const startRecorder = (
+    entry: GameEntry,
+    mode: PlayMode,
+    source: { readScore: () => number; active: () => boolean },
+  ): void => {
+    const { session, client } = deps.env.arcade;
+    const user = session.get();
+    if (!user) return;
+    const id = newPlayId();
+    const active = createScoreRecorder({
+      ...source,
+      save: (score) => {
+        client
+          .savePlay(user.token, { id, driver: entry.driver, mode, score })
+          .catch((error: unknown) => console.warn("[scores]", String(error)));
+      },
+    });
+    recorder = active;
+    const timer = setInterval(() => active.sample(), 1000);
+    const offHide = deps.env.onPageHide?.(() => active.finish());
+    stopRecorder = () => {
+      clearInterval(timer);
+      offHide?.();
+      active.finish();
+    };
+  };
+
+  /** Show the lobby: the home page, or one game's page. */
+  const showLobby = (game: GameEntry | null, notice?: string, onSession?: () => void): void => {
+    page = createArcadePage({
+      ...deps.env.arcade,
+      doc: deps.env.doc,
+      root: deps.env.root,
+      games: deps.games,
+      game,
+      navigate: deps.env.navigate,
+      ...(notice ? { notice } : {}),
+      ...(onSession ? { onSession } : {}),
+      ...(deps.env.newRoomId ? { newRoomId: deps.env.newRoomId } : {}),
+    });
+  };
+
   const teardown = (): void => {
+    page?.destroy();
+    page = null;
+    // First, while the core can still be read.
+    stopRecorder?.();
+    stopRecorder = null;
+    recorder = null;
     if (inputHudTimer !== null) {
       clearInterval(inputHudTimer);
       inputHudTimer = null;
@@ -331,7 +395,7 @@ export function createApp(deps: AppDeps): AppController {
     play = null;
   };
 
-  const now = (): number => (deps.env.netplay?.now ?? (() => Date.now()))();
+  const now = (): number => (netplayEnv()?.now ?? (() => Date.now()))();
 
   /**
    * Mount the live viewer (T31): join the room as a viewer, boot the frozen core
@@ -355,7 +419,7 @@ export function createApp(deps: AppDeps): AppController {
       host.append(
         renderTree(
           deps.env.doc,
-          buildViewer(state, { onLeave: () => deps.env.navigate("#/") }),
+          buildViewer(state, { onLeave: () => deps.env.navigate(lobbyHref(entry.driver)) }),
         ),
       );
     };
@@ -417,7 +481,15 @@ export function createApp(deps: AppDeps): AppController {
     const inputSetup = deps.env.inputSetup;
     let booted = false;
     /** The input loop; `core` is a no-op for a guest, which runs no game. */
-    const startInput = (core: Pick<Core, "load" | "destroy">): void => {
+    const startInput = (core: Pick<Core, "load" | "destroy">, hosted?: Core): void => {
+      startRecorder(entry, "stream", {
+        // Only the host runs the game, so a guest's score is not known here.
+        readScore: () => {
+          if (!hosted) throw new Error("no core");
+          return hosted.readScore(0);
+        },
+        active: () => stream?.state().status === "playing",
+      });
       play = createPlayController({
         core,
         entry,
@@ -426,6 +498,7 @@ export function createApp(deps: AppDeps): AppController {
         keyboard: deps.env.keyboard,
         gamepads: deps.env.gamepads,
         onStatus: setStatus,
+        onInputs: (inputs) => recorder?.buttons(inputs[0] ?? 0),
         ...(inputSetup ? { inputConfig: () => inputSetup.config() } : {}),
         ...(stream ? { lockstep: stream } : {}),
       });
@@ -467,7 +540,7 @@ export function createApp(deps: AppDeps): AppController {
               return;
             }
             booted = true;
-            startInput(core);
+            startInput(core, core);
             active.setCore(core);
           })
           .catch((error: unknown) => {
@@ -485,7 +558,7 @@ export function createApp(deps: AppDeps): AppController {
           renderTree(
             deps.env.doc,
             buildStream(state, {
-              onLeave: () => deps.env.navigate("#/"),
+              onLeave: () => deps.env.navigate(lobbyHref(entry.driver)),
               onPicture: (mode) => active.setPicture(mode),
             }),
           ),
@@ -506,22 +579,7 @@ export function createApp(deps: AppDeps): AppController {
     setStatus("");
 
     if (route.kind === "list") {
-      deps.env.root.append(
-        renderTree(
-          deps.env.doc,
-          buildList(deps.games, {
-            onSelect: (driver) => deps.env.navigate(gameHref(driver)),
-            onPlayOnline: (driver) =>
-              deps.env.navigate(
-                gameHref(driver, (deps.env.newRoomId ?? defaultRoomId)()),
-              ),
-            onStreamOnline: (driver) =>
-              deps.env.navigate(
-                streamHref(driver, (deps.env.newRoomId ?? defaultRoomId)()),
-              ),
-          }),
-        ),
-      );
+      showLobby(null);
       return;
     }
 
@@ -537,6 +595,11 @@ export function createApp(deps: AppDeps): AppController {
       deps.env.root.append(
         renderTree(deps.env.doc, notFound(`Unknown game: ${route.driver}`)),
       );
+      return;
+    }
+
+    if (route.kind === "lobby") {
+      showLobby(entry);
       return;
     }
 
@@ -571,7 +634,7 @@ export function createApp(deps: AppDeps): AppController {
               onPause: () => replay?.pause(),
               onResume: () => replay?.play(),
               onRestart: () => replay?.restart(),
-              onLeave: () => deps.env.navigate("#/"),
+              onLeave: () => deps.env.navigate(lobbyHref(entry.driver)),
             }),
           ),
         );
@@ -636,12 +699,10 @@ export function createApp(deps: AppDeps): AppController {
       return;
     }
 
-    const netplay = deps.env.netplay;
+    const netplay = netplayEnv();
     if (route.room && !netplay) {
-      setStatus("online play is not configured (missing relay URL/token)");
-      deps.env.root.append(
-        renderTree(deps.env.doc, notFound("Online play is not configured")),
-      );
+      // A room link, opened by somebody who is not signed in yet.
+      showLobby(entry, "Sign in to enter this room.", () => render(route));
       return;
     }
 
@@ -683,6 +744,24 @@ export function createApp(deps: AppDeps): AppController {
       panel.append(toggle);
       panel.append(body);
       deps.env.root.append(panel);
+    }
+
+    // Playing alone has no room panel, so it gets its own way back (T59).
+    if (route.kind === "play" && !route.room) {
+      deps.env.root.append(
+        renderTree(deps.env.doc, {
+          tag: "div",
+          className: "lobby-room docked",
+          children: [
+            {
+              tag: "button",
+              className: "lobby-menu playing",
+              text: "Leave game",
+              onClick: () => deps.env.navigate(lobbyHref(entry.driver)),
+            },
+          ],
+        }),
+      );
     }
 
     // The lobby overlay is a fixed-position element the match re-renders from
@@ -768,7 +847,7 @@ export function createApp(deps: AppDeps): AppController {
                   onToggleVideo: (enabled) => {
                     match?.setVideo(enabled);
                   },
-                  onLeave: () => deps.env.navigate("#/"),
+                  onLeave: () => deps.env.navigate(lobbyHref(entry.driver)),
                 }),
               ),
             );
@@ -893,6 +972,14 @@ export function createApp(deps: AppDeps): AppController {
           if (overlayHost) deps.env.root.append(overlayHost);
           if (scoreboardHost) deps.env.root.append(scoreboardHost);
         }
+        const running = match;
+        startRecorder(entry, running ? "online" : "solo", {
+          readScore: () =>
+            core.readScore(
+              running?.lobby().players.find((player) => player.self)?.slot ?? 0,
+            ),
+          active: () => !running || running.status() === "running",
+        });
         play = createPlayController({
           core,
           entry,
@@ -901,6 +988,7 @@ export function createApp(deps: AppDeps): AppController {
           keyboard: deps.env.keyboard,
           gamepads: deps.env.gamepads,
           onStatus: setStatus,
+          onInputs: (inputs) => recorder?.buttons(inputs[0] ?? 0),
           ...(inputSetup ? { inputConfig: () => inputSetup.config() } : {}),
           ...(match ? { lockstep: match } : {}),
           ...(screenUi ? { screen: screenUi } : {}),
@@ -1176,10 +1264,10 @@ export function installAudioUnlock(win: Window): void {
   win.addEventListener("keydown", unlock);
 }
 
-/** localStorage if it is usable (private mode / disabled storage throws). */
-function safeStorage(win: Window): StorageLike | undefined {
+/** A browser storage if it is usable (private mode / disabled storage throws). */
+function usableStorage(open: () => Storage): SessionStorageLike | undefined {
   try {
-    const storage = win.localStorage;
+    const storage = open();
     const probe = "__wma_probe__";
     storage.setItem(probe, "1");
     storage.removeItem(probe);
@@ -1220,7 +1308,18 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
   statusEl.className = "status";
   appEl.append(rootEl, statusEl);
 
-  const netplay = options.netplay ?? netplayFromEnv();
+  // One player per window: its account lives in sessionStorage, and a new window
+  // starts with the last account used, from localStorage (T59).
+  const tabStorage = usableStorage(() => win.sessionStorage);
+  const sharedStorage = usableStorage(() => win.localStorage);
+  const fixedToken = tokenFromEnv();
+  const session = createSessionStore({
+    ...(tabStorage ? { tab: tabStorage } : {}),
+    ...(sharedStorage ? { shared: sharedStorage } : {}),
+    ...(fixedToken ? { fixedToken } : {}),
+  });
+  const relayUrl = relayUrlFromEnv();
+  const netplay = options.netplay ?? (() => netplayFromEnv(session.get()?.token));
   // e2e input hook (T26): dev-only (see the hooks note above).
   const inputScript = devEnv?.DEV ? readInputScript(win) : undefined;
   const forceRollback =
@@ -1229,7 +1328,7 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
 
   // Per-session input wiring (T12): persisted device/button overrides + gamepad
   // hot-plug. Attached here so assignment survives route changes.
-  const storage = safeStorage(win);
+  const storage: StorageLike | undefined = sharedStorage;
   const inputSetup = createInputSetup({
     ...(storage ? { storage } : {}),
     gamepads: win.navigator,
@@ -1286,7 +1385,24 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
               }),
           }
         : {}),
-      ...(netplay ? { netplay } : {}),
+      netplay,
+      arcade: {
+        session,
+        client: createArcadeClient({
+          relayHttpUrl: relayUrl ? httpBase(relayUrl) : undefined,
+        }),
+        every: (ms, task) => {
+          const timer = setInterval(() => {
+            if (!doc.hidden) task();
+          }, ms);
+          return () => clearInterval(timer);
+        },
+      },
+      newRoomId,
+      onPageHide: (listener) => {
+        win.addEventListener("pagehide", listener);
+        return () => win.removeEventListener("pagehide", listener);
+      },
       ...(inputScript ? { inputScript } : {}),
       ...(forceRollback ? { forceRollback: true } : {}),
       ...(devEnv?.DEV === true ? { devOverlay: true } : {}),
@@ -1301,31 +1417,51 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
   };
 }
 
-/**
- * Netplay wiring from Vite build env. `VITE_RELAY_URL` + `VITE_RELAY_TOKEN`
- * win when set; otherwise (dev) the relay defaults to `ws://<page host>:8787/ws`
- * so another machine on the LAN works, and the token may come from a `?token=`
- * query param so each browser can use a distinct dev JWT.
- * (T34 replaces the static dev token with a per-session JWT.)
- */
-export function netplayFromEnv(): NetplayEnv | undefined {
-  const env = (import.meta as unknown as { env?: Record<string, string | boolean> })
-    .env ?? {};
-  const loc = (globalThis as { location?: { hostname?: string; search?: string } })
-    .location;
+interface PageEnv {
+  env: Record<string, string | boolean>;
+  loc: { protocol?: string; hostname?: string; host?: string; search?: string } | undefined;
+}
 
-  const explicit = relayConfigFromEnv({
+function pageEnv(): PageEnv {
+  return {
+    env: (import.meta as unknown as { env?: PageEnv["env"] }).env ?? {},
+    loc: (globalThis as { location?: PageEnv["loc"] }).location,
+  };
+}
+
+/**
+ * Where the relay is: `VITE_RELAY_URL`, or port 8787 on the machine that serves
+ * the page, so other computers on the LAN work too. A page on https reaches it
+ * through the same web server at `/ws` (docs/06).
+ */
+export function relayUrlFromEnv(): string | undefined {
+  const { env, loc } = pageEnv();
+  if (typeof env.VITE_RELAY_URL === "string" && env.VITE_RELAY_URL) return env.VITE_RELAY_URL;
+  if (!loc?.hostname) return undefined;
+  return loc.protocol === "https:" ? `wss://${loc.host}/ws` : `ws://${loc.hostname}:8787/ws`;
+}
+
+/**
+ * A token that comes with the page instead of an account: `VITE_RELAY_TOKEN`, or
+ * in dev a `?token=` query param (the e2e tests). Normally there is none and the
+ * player signs in on the lobby page (T59).
+ */
+function tokenFromEnv(): string | undefined {
+  const { env, loc } = pageEnv();
+  const fixed = relayConfigFromEnv({
     ...(typeof env.VITE_RELAY_URL === "string" ? { VITE_RELAY_URL: env.VITE_RELAY_URL } : {}),
     ...(typeof env.VITE_RELAY_TOKEN === "string" ? { VITE_RELAY_TOKEN: env.VITE_RELAY_TOKEN } : {}),
-  });
-  const relayUrl =
-    explicit?.relayUrl ?? (loc?.hostname ? `ws://${loc.hostname}:8787/ws` : undefined);
-  const queryToken = loc?.search
-    ? new URLSearchParams(loc.search).get("token") ?? undefined
-    : undefined;
-  const token = explicit?.token ?? (env.DEV ? queryToken : undefined);
-  if (!relayUrl || !token) return undefined;
+  })?.token;
+  const query = env.DEV && loc?.search ? new URLSearchParams(loc.search).get("token") : null;
+  return fixed ?? (query || undefined);
+}
 
+/** Netplay wiring for `token`'s player; undefined when nobody is signed in. */
+export function netplayFromEnv(
+  token: string | undefined = tokenFromEnv(),
+): NetplayEnv | undefined {
+  const relayUrl = relayUrlFromEnv();
+  if (!relayUrl || !token) return undefined;
   return {
     relayUrl,
     token,

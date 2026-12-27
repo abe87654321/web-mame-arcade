@@ -5,6 +5,9 @@ import type { GameEntry } from "../catalogue";
 import type { GamepadsProvider } from "../input/gamepad";
 import type { KeyboardTarget } from "../input/keyboard";
 import type { UiDocument, UiElement } from "../ui/view";
+import type { ArcadeClient } from "./arcade-client";
+import { createSessionStore } from "./session";
+import { signedToken } from "./test-session";
 import {
   createApp,
   coreDirUrl,
@@ -96,6 +99,17 @@ function fakeCore(): Core {
   } as unknown as Core;
 }
 
+function fakeClient() {
+  return {
+    signIn: vi.fn(async () => ""),
+    register: vi.fn(async () => ""),
+    myGames: vi.fn(async () => []),
+    board: vi.fn(async () => []),
+    savePlay: vi.fn(async () => {}),
+    rooms: vi.fn(async () => []),
+  } satisfies ArcadeClient;
+}
+
 interface Harness {
   env: AppEnv;
   root: FakeElement;
@@ -156,6 +170,11 @@ function harness(netplay?: NetplayEnv): Harness {
     scheduler: { request: () => 1, cancel: () => {} },
     keyboard,
     gamepads,
+    arcade: {
+      session: createSessionStore(),
+      client: fakeClient(),
+      every: () => () => {},
+    },
     ...(netplay ? { netplay } : {}),
   };
   return {
@@ -215,11 +234,11 @@ function replayLog(overrides: Record<string, unknown> = {}): string {
 }
 
 describe("createApp", () => {
-  it("renders the catalogue on start", () => {
+  it("renders the lobby on start", () => {
     const h = harness();
     const app = createApp({ env: h.env, games: [entry], loadCore: h.loadCore });
     expect(h.root.children).toHaveLength(1);
-    expect(h.root.children[0]?.className).toBe("catalogue");
+    expect(h.root.children[0]?.className).toBe("arcade");
     app.destroy();
   });
 
@@ -232,8 +251,13 @@ describe("createApp", () => {
     await flush();
 
     expect(h.loadCore).toHaveBeenCalledWith(entry, { netplay: false });
-    expect(h.root.children).toHaveLength(1);
-    expect(h.root.children[0]?.className).toBe("screen");
+    expect(findByClass(h.root, "screen")).toBeDefined();
+    // Playing alone has its own way back to the lobby (T59).
+    findByClass(h.root, "lobby-menu")!.click();
+    expect(h.hash.value).toBe("#/lobby/gridlee");
+    h.hash.value = "#/game/gridlee";
+    h.fire();
+    await flush();
     expect(h.status.textContent).toContain("Gridlee");
     app.destroy();
   });
@@ -388,7 +412,7 @@ describe("createApp", () => {
     app.destroy();
   });
 
-  it("warns when an online route has no relay configuration", async () => {
+  it("shows the lobby when an online route has no signed-in player", async () => {
     const h = harness();
     const app = createApp({ env: h.env, games: [entry], loadCore: h.loadCore });
 
@@ -396,7 +420,7 @@ describe("createApp", () => {
     h.fire();
     await flush();
 
-    expect(h.status.textContent).toContain("not configured");
+    expect(findByClass(h.root, "notice")?.textContent).toContain("Sign in");
     app.destroy();
   });
 
@@ -496,7 +520,7 @@ describe("createApp", () => {
     app.destroy();
   });
 
-  it("returns to the catalogue when the lobby Leave button is clicked", async () => {
+  it("returns to the game's lobby when the lobby Leave button is clicked", async () => {
     const socket = new FakeWebSocket();
     const pc = new FakePeerConnection();
     const h = harness({
@@ -530,8 +554,8 @@ describe("createApp", () => {
 
     findByClass(h.root, "leave")?.click();
 
-    expect(h.hash.value).toBe("#/");
-    expect(h.root.children[0]?.className).toBe("catalogue");
+    expect(h.hash.value).toBe("#/lobby/gridlee");
+    expect(h.root.children[0]?.className).toBe("arcade");
     app.destroy();
   });
 
@@ -636,6 +660,77 @@ describe("rollbackConfig (T40)", () => {
     expect(rollbackConfig(entry, { forceRollback: true })).toEqual({
       rollback: true,
     });
+  });
+});
+
+describe("scores for the lobby (T59)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("saves the best score of a solo game, from Start until the player leaves", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    const client = fakeClient();
+    const session = createSessionStore();
+    session.signIn(signedToken("alice"));
+    h.env.arcade = { session, client, every: () => () => {} };
+    const frames: (() => void)[] = [];
+    h.env.scheduler = { request: (next) => frames.push(next), cancel: () => {} };
+    let down: ((event: unknown) => void) | undefined;
+    h.env.keyboard = {
+      addEventListener: (type: string, listener: (event: unknown) => void) => {
+        if (type === "keydown") down = listener;
+      },
+      removeEventListener: () => {},
+    } as unknown as KeyboardTarget;
+    const app = createApp({ env: h.env, games: [entry], loadCore: h.loadCore });
+    h.hash.value = "#/game/gridlee";
+    h.fire();
+    await flush();
+    vi.mocked(h.cores[0]!.readScore).mockReturnValue(700);
+    vi.advanceTimersByTime(3000);
+    expect(client.savePlay).not.toHaveBeenCalled();
+
+    down!({ code: "Digit1", preventDefault() {} });
+    frames.at(-1)!();
+    vi.advanceTimersByTime(3000);
+    h.hash.value = "#/";
+    h.fire();
+    const plays = client.savePlay.mock.calls as unknown as [string, Record<string, unknown>][];
+    expect(plays.map(([, play]) => play.score)).toEqual([null, 700]);
+    expect(plays[1]![1]).toMatchObject({ driver: "gridlee", mode: "solo", id: plays[0]![1].id });
+    app.destroy();
+  });
+
+  it("asks a signed-out visitor of a room link to sign in, then opens the room", async () => {
+    const socket = new FakeWebSocket();
+    const h = harness();
+    const session = createSessionStore();
+    const client = { ...fakeClient(), signIn: vi.fn(async () => signedToken("bob")) };
+    h.env.arcade = { session, client, every: () => () => {} };
+    h.env.netplay = () => {
+      const token = session.get()?.token;
+      return token === undefined
+        ? undefined
+        : {
+            relayUrl: "ws://relay.test/ws",
+            token,
+            iceServers: [],
+            socketFactory: fakeSocketFactory(socket),
+            factory: fakeRtcFactory([new FakePeerConnection()]),
+          };
+    };
+    const app = createApp({ env: h.env, games: [entry], loadCore: h.loadCore });
+    h.hash.value = "#/game/gridlee/room/abc";
+    h.fire();
+    expect(findByClass(h.root, "notice")?.textContent).toContain("Sign in");
+    expect(h.loadCore).not.toHaveBeenCalled();
+
+    const signIn = findByClass(h.root, "sign-in")!;
+    // The fake element fires every listener on click; the form submits.
+    signIn.children.find((child) => child.listeners.length > 0)!.click();
+    await flush();
+    expect(h.loadCore).toHaveBeenCalledWith(entry, { netplay: true });
+    app.destroy();
   });
 });
 

@@ -60,7 +60,7 @@ describe("POST /api/auth/register", () => {
     const claims = createHs256Verifier(SECRET, {
       now: () => 1_700_000_000,
     }).verify(body.token);
-    expect(claims).toEqual({ sub: "5", name: "alice", exp: 1_700_000_000 + 43_200 });
+    expect(claims).toEqual({ sub: "5", name: "alice", exp: 1_700_000_000 + 30 * 86_400 });
   });
 
   it("rejects a short password", async () => {
@@ -330,5 +330,93 @@ describe("GET /api/replays/:key", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("lobby plays (T59)", () => {
+  const id = "3f2b8a52-6a0e-4c0e-9f0a-0d9f8f3f1a11";
+  const auth = async (sub = "5", now = 1_700_000_000) => {
+    const { issueSessionToken } = await import("./jwt");
+    const { token } = issueSessionToken({ sub, name: "alice", secret: SECRET, ttlSec: 60, now });
+    return { authorization: `Bearer ${token}` };
+  };
+  const game = { id: 3, driver: "raiden", title: "Raiden" };
+  const payload = { driver: "raiden", mode: "solo", score: 1200 };
+
+  it("stores a play for the token's user", async () => {
+    query.mockResolvedValueOnce({ rows: [game] }).mockResolvedValueOnce({ rows: [] });
+    const res = await app.inject({
+      method: "PUT", url: `/api/plays/${id}`, headers: await auth(), payload,
+    });
+    expect(res.statusCode).toBe(204);
+    expect(query.mock.calls[1]![0]).toContain("INSERT INTO plays");
+    expect(query.mock.calls[1]![1]).toEqual([id, 5n, 3, "solo", 1200]);
+  });
+
+  it("refuses a missing, forged, expired or non-account token", async () => {
+    const good = (await auth()).authorization;
+    for (const authorization of [
+      undefined,
+      `${good}x`,
+      (await auth("5", 1_600_000_000)).authorization,
+      (await auth("alice")).authorization,
+    ]) {
+      const res = await app.inject({
+        method: "PUT", url: `/api/plays/${id}`, payload,
+        headers: authorization ? { authorization } : {},
+      });
+      expect(res.statusCode).toBe(401);
+    }
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("refuses a bad id, mode or score", async () => {
+    for (const [url, body] of [
+      ["/api/plays/1", payload],
+      [`/api/plays/${id}`, { ...payload, mode: "watch" }],
+      [`/api/plays/${id}`, { ...payload, score: -1 }],
+      [`/api/plays/${id}`, { ...payload, score: "9" }],
+    ] as const) {
+      const res = await app.inject({ method: "PUT", url, headers: await auth(), payload: body });
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
+  it("answers 401 when the token's account no longer exists", async () => {
+    query
+      .mockResolvedValueOnce({ rows: [game] })
+      .mockRejectedValueOnce(Object.assign(new Error("fk"), { code: "23503" }));
+    const res = await app.inject({
+      method: "PUT", url: `/api/plays/${id}`, headers: await auth(), payload,
+    });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("lists my games, with null for a score that cannot be read", async () => {
+    query.mockResolvedValueOnce({
+      rows: [
+        { driver: "twinbee", plays: "2", best: "5000", rank: "1", last_played: "t2" },
+        { driver: "raiden", plays: "1", best: null, rank: null, last_played: "t1" },
+      ],
+    });
+    const res = await app.inject({ url: "/api/me/games", headers: await auth() });
+    expect(res.json()).toEqual({
+      games: [
+        { driver: "twinbee", plays: 2, bestScore: 5000, rank: 1, lastPlayedAt: "t2" },
+        { driver: "raiden", plays: 1, bestScore: null, rank: null, lastPlayedAt: "t1" },
+      ],
+    });
+  });
+
+  it("serves a game's board and marks it as not verified", async () => {
+    query.mockResolvedValueOnce({ rows: [game] }).mockResolvedValueOnce({
+      rows: [{ user_id: "5", name: "alice", score: "5000", updated_at: "t" }],
+    });
+    const res = await app.inject({ url: "/api/games/raiden/scores" });
+    expect(res.json()).toEqual({
+      driver: "raiden",
+      verified: false,
+      entries: [{ rank: 1, name: "alice", score: 5000, achievedAt: "t" }],
+    });
   });
 });
