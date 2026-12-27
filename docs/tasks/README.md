@@ -174,6 +174,17 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   the gate: `verdict=PASS`, and `pnpm onboard --check gwar` reports save state supported; (5) pass
   `WMA_E2E_DRIVERS=gwar pnpm --filter @wma/e2e test:e2e -g "netplay lockstep"`; (6) only then set
   `supportsSave:true` / `netplayMode:"lockstep"` and update `catalogue.test.ts` and `README.md`.
+  Finding: `gwar` aims with a 12-way rotary joystick (`IPT_POSITIONAL`), which the plan above missed. MAME
+  read it from the local keyboard even during netplay, and its default keys (Z/X, N/M) include our default
+  fire keys, so firing turned the dial on one peer only. `0013-netplay-dial.patch` drives it from wire
+  bits B5/B6 and carries its position in snapshots; `0012-gwar-save.patch` adds the flag (`gwar` only).
+  Missing save state: `y8950::save_restore` (ymfm) skips the chip's ADPCM-B engine, which plays the game's
+  samples, so a reload during a sample diverged; fixed by `0014-y8950-save.patch`. The rest of `snk.cpp`,
+  `snk_v.cpp`, the tilemaps, Z80s and YM3526 register what `gwar` uses.
+  Evidence (WASM core with a synthetic ROM set of small Z80 test programs, **not** the real game):
+  save-integrity FAILed without `0014` and PASSes with it (boot/span 120/120, 1200/600, 37/1), the two-tab
+  lockstep run passes, and the new gate `e2e/dial.e2e.ts` passes, but fails if the dial reads the keyboard.
+  Left: steps 1, 4 and 5 with the real ROM set (including `-g "gwar: the dial"`), then step 6.
   Out of scope: rollback (T40 measured 20.07 ms per tick against the 16 ms gate).
   Docs: 01, 02, 03. Runbook: T51 below. Depends: T46, T49, T51, T53.
 

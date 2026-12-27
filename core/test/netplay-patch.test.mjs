@@ -23,6 +23,9 @@ const NEW_FILES = ["src/emu/netplay.h", "src/emu/netplay.cpp", "scripts/resource
 const MODIFIED = [
   "src/emu/machine.cpp",
   "src/emu/ioport.cpp",
+  "src/emu/ioport.h",
+  "src/mame/snk/snk.cpp",
+  "3rdparty/ymfm/src/ymfm_opl.cpp",
   "src/emu/save.h",
   "src/emu/save.cpp",
   "scripts/src/emu.lua",
@@ -147,6 +150,30 @@ test("netplay derives the start/coin player from the IPT type (T54)", () => {
   );
   assert.match(bind, /int const player = wire_player\(field\)/);
   assert.match(bind, /s_fields\[player\]\[bit\]/);
+});
+
+test("rotary dials are driven by the wire and carried in snapshots (T63)", () => {
+  const read = (name) => readFileSync(join(core, "patches", "netplay", name), "utf8");
+  const source = read("netplay.cpp");
+  const patch = read("0013-netplay-dial.patch");
+  // MAME's default dial keys (Z/X) are also the app's default fire keys, so a
+  // bound dial must never read the local OSD while netplay is active.
+  assert.match(patch, /if \(!netplay_dial\)\n\+\s*rawvalue = machine\.input\(\)\.seq_axis_value/);
+  assert.match(patch, /netplay_dial \? netplay_dial_pressed\(m_field, false\)/);
+  assert.match(patch, /netplay_dial \? netplay_dial_pressed\(m_field, true\)/);
+  const save = source.slice(source.indexOf("int netplay_save_state"), source.indexOf("int netplay_load_state"));
+  const load = source.slice(source.indexOf("int netplay_load_state"), source.indexOf("void netplay_set_frame"));
+  assert.match(save, /get_tracking_state\(\)/);
+  assert.match(load, /set_tracking_state\(state\)/);
+});
+
+test("the Y8950 saves its ADPCM engine (T63)", () => {
+  const patch = readFileSync(
+    join(core, "patches", "netplay", "0014-y8950-save.patch"),
+    "utf8",
+  );
+  assert.match(patch, /y8950::save_restore/);
+  assert.match(patch, /^\+\tm_adpcm_b\.save_restore\(state\);$/m);
 });
 
 test("netplay_read_bytes selects the byte lane for wider-than-byte spaces (T50)", () => {

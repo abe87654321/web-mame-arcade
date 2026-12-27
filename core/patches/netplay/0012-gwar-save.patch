@@ -1,0 +1,17 @@
+diff --git a/src/mame/snk/snk.cpp b/src/mame/snk/snk.cpp
+index 122a5b3b..050197f6 100644
+--- a/src/mame/snk/snk.cpp
++++ b/src/mame/snk/snk.cpp
+@@ -7052,11 +7052,11 @@ GAME( 1987, worldwar,  0,        bermudat,  worldwar,  bermudat_state, empty_ini
+ GAME( 1987, bermudata, worldwar, bermudat,  bermudaa,  bermudat_state, empty_init, ROT270, "SNK",     "Bermuda Triangle (World Wars) (US)", 0 )
+ GAME( 1987, psychos,   0,        psychos,   psychos,   bermudat_state, empty_init, ROT0,   "SNK",     "Psycho Soldier (US)", 0 )
+ GAME( 1987, psychosj,  psychos,  psychos,   psychos,   bermudat_state, empty_init, ROT0,   "SNK",     "Psycho Soldier (Japan)", 0 )
+-GAME( 1987, gwar,      0,        gwar,      gwar,      gwar_state,     empty_init, ROT270, "SNK",     "Guerrilla War (US)", 0 )
++GAME( 1987, gwar,      0,        gwar,      gwar,      gwar_state,     empty_init, ROT270, "SNK",     "Guerrilla War (US)", MACHINE_SUPPORTS_SAVE )
+ GAME( 1987, gwarj,     gwar,     gwar,      gwar,      gwar_state,     empty_init, ROT270, "SNK",     "Guevara (Japan)", 0 )
+ GAME( 1987, gwara,     gwar,     gwara,     gwar,      gwar_state,     empty_init, ROT270, "SNK",     "Guerrilla War (Version 1, set 1)", 0 )
+ GAME( 1987, gwarab,    gwar,     gwara,     gwar,      gwar_state,     empty_init, ROT270, "SNK",     "Guerrilla War (Version 1, set 2)", 0 )
+ GAME( 1987, gwarb,     gwar,     gwar,      gwarb,     gwarb_state,    empty_init, ROT270, "bootleg", "Guerrilla War (Joystick hack bootleg)", 0 )
+ GAME( 1988, chopper,   0,        choppera,  choppera,  bermudat_state, empty_init, ROT270, "SNK",     "Chopper I (US Ver 2)", 0 )
+ GAME( 1988, choppera,  chopper,  chopper1,  chopper,   bermudat_state, empty_init, ROT270, "SNK",     "Chopper I (US Ver 1?)", 0 )
+ GAME( 1988, chopperb,  chopper,  chopper1,  chopper,   bermudat_state, empty_init, ROT270, "SNK",     "Chopper I (US)", 0 ) // First version, without the rev "A" roms

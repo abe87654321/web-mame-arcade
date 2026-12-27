@@ -57,6 +57,29 @@ field_table s_fields;
 std::vector<ioport_field *> s_bound;
 std::vector<ioport_port *> s_ports;
 
+// Rotary joysticks (IPT_POSITIONAL, e.g. the SNK LS-30 of Guerrilla War) stepped
+// by wire bits: B5 turns one way (MAME's decrement), B6 the other. MAME reads
+// these from the local keyboard, whose default keys (Z/X, N/M) are also our
+// default fire keys, so an unbound dial turns on one peer only and desyncs.
+struct dial_binding
+{
+	ioport_field *field;
+	int player;
+	bool dec;
+	bool inc;
+};
+constexpr int DIAL_DEC_BIT = 8;
+constexpr int DIAL_INC_BIT = 9;
+std::vector<dial_binding> s_dials;
+
+dial_binding *find_dial(ioport_field const &field)
+{
+	for (dial_binding &dial : s_dials)
+		if (dial.field == &field)
+			return &dial;
+	return nullptr;
+}
+
 // Cap how far ahead of the step clock inputs may be buffered. Bounding by frame
 // distance (not by entry count) keeps the refusal identical on every peer: an
 // arrival-order-dependent count bound could refuse different frames on
@@ -122,6 +145,7 @@ void build_bindings(running_machine &machine)
 			bits.clear();
 	s_bound.clear();
 	s_ports.clear();
+	s_dials.clear();
 
 	for (auto const &port : machine.ioport().ports())
 	{
@@ -141,6 +165,24 @@ void build_bindings(running_machine &machine)
 			}
 		}
 	}
+
+	// Second pass, once every button is known: a dial only takes B5/B6 when the
+	// game has no such buttons for that player.
+	for (auto const &port : machine.ioport().ports())
+	{
+		simple_list<ioport_field> &fields =
+				const_cast<simple_list<ioport_field> &>(port.second->fields());
+		for (ioport_field &field : fields)
+		{
+			if (field.type() != IPT_POSITIONAL && field.type() != IPT_POSITIONAL_V)
+				continue;
+			int const player = field.player();
+			if (player < 0 || player > 3 || field.live().analog == nullptr)
+				continue;
+			if (s_fields[player][DIAL_DEC_BIT].empty() && s_fields[player][DIAL_INC_BIT].empty())
+				s_dials.push_back(dial_binding{ &field, player, false, false });
+		}
+	}
 }
 
 // Bytes the netplay snapshot appends after MAME's save buffer to carry each bound
@@ -152,9 +194,27 @@ constexpr int LIVE_BYTES_PER_FIELD = 10;
 // Per port: digital(u32) outputvalue(u32). ioport_port::read() returns the
 // cached m_live->digital (recomputed once per frame), so it too must round-trip.
 constexpr int LIVE_BYTES_PER_PORT = 8;
+// Per dial: dec(u8) inc(u8) accum(u32) previous(u32) previousanalog(u32)
+// lastdigital(u8). The dial position lives only in analog_field.
+constexpr int LIVE_BYTES_PER_DIAL = 15;
 int live_state_bytes()
 {
-	return int(s_bound.size()) * LIVE_BYTES_PER_FIELD + int(s_ports.size()) * LIVE_BYTES_PER_PORT;
+	return int(s_bound.size()) * LIVE_BYTES_PER_FIELD + int(s_ports.size()) * LIVE_BYTES_PER_PORT +
+			int(s_dials.size()) * LIVE_BYTES_PER_DIAL;
+}
+
+void put_u32(uint8_t *&out, uint32_t value)
+{
+	for (int shift = 0; shift < 32; shift += 8)
+		*out++ = uint8_t(value >> shift);
+}
+
+uint32_t get_u32(uint8_t const *&in)
+{
+	uint32_t value = 0;
+	for (int shift = 0; shift < 32; shift += 8)
+		value |= uint32_t(*in++) << shift;
+	return value;
 }
 
 // Activate netplay once a machine exists. Safe to call before the machine has
@@ -183,6 +243,12 @@ void inject(frame_inputs const &inputs)
 				field->set_value(value);
 		}
 	}
+	for (dial_binding &dial : s_dials)
+	{
+		uint16_t const mask = inputs[dial.player];
+		dial.dec = ((mask >> DIAL_DEC_BIT) & 1) != 0;
+		dial.inc = ((mask >> DIAL_INC_BIT) & 1) != 0;
+	}
 }
 
 attotime frame_period(running_machine &machine)
@@ -210,6 +276,29 @@ bool netplay_input_active()
 	if (!s_active && s_arm_requested)
 		try_activate();
 	return s_active;
+}
+
+
+//-------------------------------------------------
+//  netplay_dial_bound - is this rotary control
+//  driven by the injected inputs?
+//-------------------------------------------------
+
+bool netplay_dial_bound(ioport_field const &field)
+{
+	return netplay_input_active() && find_dial(field) != nullptr;
+}
+
+
+//-------------------------------------------------
+//  netplay_dial_pressed - is the dial being turned
+//  this frame, per the injected inputs?
+//-------------------------------------------------
+
+bool netplay_dial_pressed(ioport_field const &field, bool increment)
+{
+	dial_binding const *const dial = find_dial(field);
+	return dial != nullptr && (increment ? dial->inc : dial->dec);
 }
 
 
@@ -422,6 +511,16 @@ int netplay_save_state(uint8_t *buf)
 		*out++ = uint8_t(outputvalue >> 16);
 		*out++ = uint8_t(outputvalue >> 24);
 	}
+	for (dial_binding const &dial : s_dials)
+	{
+		analog_field::tracking_state const state = dial.field->live().analog->get_tracking_state();
+		*out++ = dial.dec ? 1 : 0;
+		*out++ = dial.inc ? 1 : 0;
+		put_u32(out, uint32_t(state.accum));
+		put_u32(out, uint32_t(state.previous));
+		put_u32(out, uint32_t(state.previousanalog));
+		*out++ = state.lastdigital ? 1 : 0;
+	}
 	return 1;
 }
 
@@ -467,6 +566,17 @@ int netplay_load_state(uint8_t const *buf)
 		in += 8;
 		live.digital = digital;
 		live.outputvalue = outputvalue;
+	}
+	for (dial_binding &dial : s_dials)
+	{
+		analog_field::tracking_state state;
+		dial.dec = (*in++ != 0);
+		dial.inc = (*in++ != 0);
+		state.accum = s32(get_u32(in));
+		state.previous = s32(get_u32(in));
+		state.previousanalog = s32(get_u32(in));
+		state.lastdigital = (*in++ != 0);
+		dial.field->live().analog->set_tracking_state(state);
 	}
 	return 1;
 }

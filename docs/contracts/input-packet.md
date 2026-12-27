@@ -20,6 +20,12 @@ gamepad analog sticks are quantised to the four direction bits (deadzone + hyste
 as analog values. True analog inputs (wheels, paddles, spinners) require a protocol extension and
 are out of scope until then.
 
+**Rotary joysticks (T63).** A stepped dial (MAME `IPT_POSITIONAL`, e.g. Guerrilla War's 12-way
+stick) needs no analog value: while B5 (bit 8) is held it turns one way (MAME's "decrement"), and
+while B6 (bit 9) is held the other. The core binds a dial this way only when the game has no B5/B6
+buttons for that player (`core/patches/netplay/netplay.cpp`), and then ignores the local keyboard and
+mouse for it, because MAME's default dial keys (Z/X, N/M) include this app's default fire keys.
+
 Implementation: `packages/protocol/src/input.ts` — button bits plus `encodeInput`/`decodeInput`
 (little-endian, `INPUT_HEADER_SIZE = 11`, `MAX_FRAMES = 8`). `decodeInput` rejects a wrong
 `version`, a `player` outside 0-3, a `count` outside 1-8, and any length that disagrees with `count`.
