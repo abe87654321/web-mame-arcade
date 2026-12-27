@@ -203,6 +203,13 @@ export class RoomManager {
     const room = this.ensureRoom(request.room);
 
     const sameConnection = room.members.get(connectionId);
+    // Everyone left the finished match, but a viewer kept the room open: the
+    // next player starts a new match in it (T57).
+    if (room.status === "ended" && request.role === "player" && lowestSlot(room) === null) {
+      room.status = "waiting";
+      room.start = null;
+      room.game = null;
+    }
     // Nobody can be seated in a running match: a new page has no copy of the
     // game to continue from, and taking a free lower slot would even make it
     // the host (T57). A returning player's old seat ends with its old socket.

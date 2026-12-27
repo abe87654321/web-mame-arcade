@@ -76,10 +76,12 @@ export function createPlayback(deps: PlaybackDeps): Playback {
 
     tick(now: number): FrameInputs[] {
       if (!started) {
-        // Wait until a full buffer is staged, then start bufferFrames behind live.
+        // Wait until a full buffer is staged, then catch up to bufferFrames behind live.
         if (liveFrame - resumeFrom < bufferFrames) return [];
-        playFrame = Math.max(resumeFrom, liveFrame - bufferFrames);
-        nextFrameTime = now + frameMs;
+        // The machine is at `resumeFrom`. Skipping ahead would step later inputs
+        // on an older state, so owe the time instead and fast-forward (T57).
+        playFrame = resumeFrom;
+        nextFrameTime = now + frameMs - (liveFrame - bufferFrames - resumeFrom) * frameMs;
         started = true;
       }
       const edge = liveFrame - bufferFrames; // frames past this stay buffered

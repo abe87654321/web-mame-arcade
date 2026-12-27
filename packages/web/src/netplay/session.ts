@@ -6,6 +6,7 @@
 import type {
   ClientMessage,
   Desync,
+  ErrorMessage,
   GameStart,
   LivekitAccess,
   PlayerLeft,
@@ -42,8 +43,8 @@ export interface SessionOptions {
   onPlayerPause?: (message: PlayerPause) => void;
   /** A player left the running match (T57). */
   onPlayerLeft?: (message: PlayerLeft) => void;
-  /** The match is already running, so the relay did not seat us (T57). */
-  onMatchStarted?: () => void;
+  /** The relay refused something we asked for (T57). */
+  onRelayError?: (message: ErrorMessage) => void;
   /** The relay fanned out a player's live score (T32). */
   onScoreLive?: (message: ScoreLive) => void;
   /** The relay detected a desync; the host answers with a snapshot (T25). */
@@ -197,7 +198,7 @@ export function createSession(options: SessionOptions): NetplaySession {
         return;
       }
       case "error": {
-        if (message.code === "match_started") options.onMatchStarted?.();
+        options.onRelayError?.(message);
         return;
       }
       case "score.live": {

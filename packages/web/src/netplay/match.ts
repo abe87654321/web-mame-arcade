@@ -28,6 +28,7 @@ import type { PerfMeter, PerfSnapshot } from "./perf";
 import { createRollback, type RollbackDegradeReason } from "./rollback";
 import { createSession, type NetplaySession } from "./session";
 import { createScoreboard, isSampleDue, type ScoreRow } from "./scoreboard";
+import { fetchRelaySnapshot, httpBase } from "./snapshot-url";
 import type { NetplayConfig, RtcFactory, WebSocketFactory } from "./types";
 import type { VideoPublisher } from "./video";
 export type MatchStatus =
@@ -66,6 +67,11 @@ export interface LobbyState {
   canStart: boolean;
   /** The host is sharing A/V via LiveKit (T41). */
   video: boolean;
+  /**
+   * Why sharing did not work (T57): this server has no video service, or we
+   * could not connect to it.
+   */
+  videoError?: "unavailable" | "failed";
   /** The match is collaboratively paused (T29): any player paused the room. */
   paused: boolean;
 }
@@ -227,20 +233,6 @@ const MAX_EARLY_PACKETS = 1024;
  */
 const BOOT_SYNC_TIMEOUT_MS = 10_000;
 
-/** Derive the relay HTTP origin from its WebSocket URL (`ws(s)://`→`http(s)://`). */
-function httpBase(relayUrl: string): string {
-  try {
-    const url = new URL(relayUrl);
-    url.protocol = url.protocol === "wss:" ? "https:" : "http:";
-    url.pathname = url.pathname.replace(/\/ws$/, "");
-    url.search = "";
-    url.hash = "";
-    return url.toString().replace(/\/$/, "");
-  } catch {
-    return relayUrl.replace(/^ws/, "http").replace(/\/ws$/, "");
-  }
-}
-
 /**
  * Wrap a core so its hot methods feed the T54 meter. Behaviour is unchanged:
  * every method delegates with the same arguments and returns the same value.
@@ -295,10 +287,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     });
   const fetchSnapshot =
     deps.fetchSnapshot ??
-    (async (blobUrl: string): Promise<Uint8Array> => {
-      const response = await fetch(blobUrl);
-      return new Uint8Array(await response.arrayBuffer());
-    });
+    ((blobUrl: string) => fetchRelaySnapshot(deps.config.relayUrl, blobUrl));
 
   let lockstep: NetplayLoop | null = null;
   let coreReady = false;
@@ -330,6 +319,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
   let roomGame = false;
   /** Whether the host is sharing A/V (T41); mirrors the relay's `video.set`. */
   let videoEnabled = false;
+  let videoError: LobbyState["videoError"];
   /** Last wall-clock live-join snapshot; null until the cadence is armed (T31). */
   let lastViewerSnapshotAt: number | null = null;
   let viewerSnapshotInFlight = false;
@@ -502,6 +492,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       isHost: isHost(),
       canStart: canStart(),
       video: videoEnabled,
+      ...(videoError ? { videoError } : {}),
       paused,
       players: roster.map((p) => ({
         slot: p.slot,
@@ -929,7 +920,16 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       lockstep?.leave(message.player, message.frame);
       log?.("player-left", { player: message.player, frame: message.frame });
     },
-    onMatchStarted: () => setStatus("match-started"),
+    onRelayError: (message) => {
+      if (message.code === "match_started") {
+        setStatus("match-started");
+      } else if (message.code === "unsupported") {
+        // The only optional relay feature we ask for is video sharing.
+        videoError = "unavailable";
+        emitLobby();
+      }
+      log?.("relay-error", { code: message.code, message: message.message });
+    },
     onScoreLive: (message) => {
       // A peer's (or the relay's echo of our own) live score (T32): display only.
       if (message.player === undefined) return;
@@ -1029,7 +1029,12 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     onLivekitAccess: (message) => {
       // Credentials are per member; only the host publishes canvas + audio.
       if (isHost() && deps.video) {
-        void deps.video.start(message.url, message.token);
+        void deps.video.start(message.url, message.token).then((sharing) => {
+          if (sharing !== false || closed) return;
+          videoError = "failed";
+          session.send({ t: "video.set", enabled: false });
+          emitLobby();
+        });
       }
     },
     // A start may have arrived while the core/channel was still coming up.
@@ -1150,6 +1155,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     },
     setVideo: (enabled) => {
       if (closed || disconnected || self === null || !isHost()) return false;
+      videoError = undefined;
       return session.send({ t: "video.set", enabled });
     },
     lobby,

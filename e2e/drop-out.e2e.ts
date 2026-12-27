@@ -22,7 +22,8 @@ count();
 window.game = game;
 await startApp({
   loadGames: async () => [entry],
-  loadCore: async () => ({
+  // Like a real core: the page can boot it once, a second one never starts.
+  loadCore: async () => (window.booted ? new Promise(() => {}) : (window.booted = true, {
     load: (bytes, frame) => {
       if (!bytes) return Promise.resolve();
       game.state = new Uint32Array(bytes.slice().buffer)[0];
@@ -37,7 +38,7 @@ await startApp({
     save: () => new Uint8Array(new Uint32Array([game.state]).buffer),
     hash: () => game.state,
     readScore: () => 0, reset: () => {}, destroy: () => {},
-  }),
+  })),
 });
 `;
 
@@ -111,3 +112,61 @@ for (const mode of ["lockstep", "rollback"]) {
     }
   }
 }
+
+async function startMatch(browser: Browser, room: string): Promise<[Page, Page]> {
+  const alice = await open(browser, "alice", room, "rollback");
+  await expect(alice.locator(".lobby-slot")).toHaveCount(1);
+  const bob = await open(browser, "bob", room, "rollback");
+  await bob.locator(".ready-toggle").click();
+  await alice.locator(".start-game").click();
+  await expect.poll(async () => (await game(bob)).next).toBeGreaterThan(120);
+  return [alice, bob];
+}
+
+async function leave(page: Page): Promise<void> {
+  await page.locator(".lobby-menu").click();
+  await page.locator(".leave").click();
+  await expect(page.locator(".lobby")).toHaveCount(0);
+}
+
+test("after leaving, Bob can watch Alice's game", async ({ browser }) => {
+  const room = "drop-then-watch";
+  const [alice, bob] = await startMatch(browser, room);
+  await alice.keyboard.down("KeyZ");
+  await leave(bob);
+  // The browser's Back button, or the room link again.
+  await bob.goBack();
+  await expect(bob.locator(".lobby-status")).toHaveText("Match in progress");
+  await bob.locator(".watch").click();
+  await expect(bob.locator(".viewer-status")).toHaveClass(/playing/);
+  await expect.poll(async () => Object.keys((await game(bob)).states).length).toBeGreaterThan(300);
+  const [a, b] = [await game(alice), await game(bob)];
+  for (const [frame, state] of Object.entries(b.states)) {
+    if (Number(frame) < a.next - 20) expect(state, `frame ${frame}`).toBe(a.states[Number(frame)]);
+  }
+  if (process.env.SHOTS) await bob.screenshot({ path: `${process.env.SHOTS}/watch.png` });
+  for (const context of browser.contexts()) await context.close();
+});
+
+test("after leaving, both can play again alone", async ({ browser }) => {
+  const [alice, bob] = await startMatch(browser, "drop-then-alone");
+  await leave(bob);
+  await bob.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(async () => (await game(bob)).next).toBeGreaterThan(60);
+
+  await leave(alice);
+  await alice.getByRole("button", { name: "Play online" }).click();
+  await alice.locator(".start-game").click();
+  await expect.poll(async () => (await game(alice)).next).toBeGreaterThan(60);
+  for (const context of browser.contexts()) await context.close();
+});
+
+test("Share video says when the relay has no video server", async ({ browser }) => {
+  const [alice] = await startMatch(browser, "drop-share-video");
+  await alice.locator(".lobby-menu").click();
+  await alice.locator(".video-toggle").click();
+  await expect(alice.locator(".lobby")).toContainText("needs a LiveKit server");
+  await expect(alice.locator(".video-toggle")).toHaveCount(0);
+  if (process.env.SHOTS) await alice.screenshot({ path: `${process.env.SHOTS}/share.png` });
+  for (const context of browser.contexts()) await context.close();
+});

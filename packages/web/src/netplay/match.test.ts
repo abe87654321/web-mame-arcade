@@ -639,7 +639,7 @@ describe("createMatch", () => {
   });
 
   it("host toggles A/V and publishes on livekit.access (T41)", async () => {
-    const start = vi.fn(async () => {});
+    const start = vi.fn(async () => true);
     const stop = vi.fn();
     const publisher = {
       start,
@@ -672,6 +672,35 @@ describe("createMatch", () => {
     await flush();
     expect(stop).toHaveBeenCalled();
     expect(match.lobby().video).toBe(false);
+    match.close();
+  });
+
+  it("tells the lobby why sharing video did not work (T57)", async () => {
+    const publisher = {
+      start: vi.fn(async () => false),
+      stop: vi.fn(),
+      isPublishing: () => false,
+    } as unknown as import("./video").VideoPublisher;
+    const { socket, match } = harness(0, { video: publisher });
+    await flush();
+    socket.emitMessage(JSON.stringify(roomState(0, [0])));
+    await flush();
+
+    match.setVideo(true);
+    socket.emitMessage(
+      JSON.stringify({ t: "livekit.access", url: "wss://lk", room: "r", token: "jwt" }),
+    );
+    await flush();
+    expect(match.lobby().videoError).toBe("failed");
+    expect(jsonSent(socket)).toContainEqual({ t: "video.set", enabled: false });
+
+    match.setVideo(true); // a new try clears the old answer
+    expect(match.lobby().videoError).toBeUndefined();
+    socket.emitMessage(
+      JSON.stringify({ t: "error", code: "unsupported", message: "LiveKit is not configured" }),
+    );
+    await flush();
+    expect(match.lobby().videoError).toBe("unavailable");
     match.close();
   });
 

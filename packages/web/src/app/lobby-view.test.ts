@@ -210,6 +210,16 @@ describe("buildLobby", () => {
     expect(opts.onToggleVideo).toHaveBeenLastCalledWith(false);
   });
 
+  it("explains why sharing video did not work (T57)", () => {
+    const opts = { ...options(), onToggleVideo: vi.fn() };
+    const none = buildLobby(state({ roomStatus: "playing", videoError: "unavailable" }), opts);
+    expect(find(none, "video-toggle")).toBeUndefined();
+    expect(JSON.stringify(none)).toContain("needs a LiveKit server");
+    const failed = buildLobby(state({ roomStatus: "playing", videoError: "failed" }), opts);
+    expect(find(failed, "video-toggle")?.text).toBe("Share video");
+    expect(JSON.stringify(failed)).toContain("Could not connect to the video server");
+  });
+
   it("hides the video toggle from guests, pre-game and without a handler", () => {
     const opts = { ...options(), onToggleVideo: vi.fn() };
     expect(

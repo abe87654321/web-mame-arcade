@@ -112,6 +112,12 @@ export interface AppEnv {
   target: RouterTarget;
   getHash: () => string;
   navigate: (href: string) => void;
+  /**
+   * Reload the page at the current route (T57). A page can boot only one MAME
+   * core: the generated script declares global classes, so running it a second
+   * time fails and the game never starts. Absent in tests.
+   */
+  reload?: () => void;
   scheduler: FrameScheduler;
   keyboard: KeyboardTarget;
   gamepads: GamepadsProvider;
@@ -256,6 +262,13 @@ export function createApp(deps: AppDeps): AppController {
   let detachVisibility: (() => void) | null = null;
   let inputHudTimer: ReturnType<typeof setInterval> | null = null;
   let token = 0;
+  /** This page has already started a core (see `AppEnv.reload`). */
+  let coreUsed = false;
+
+  const loadCore: AppDeps["loadCore"] = (entry, options) => {
+    coreUsed = true;
+    return deps.loadCore(entry, options);
+  };
 
   const setStatus = (text: string): void => {
     deps.env.status.textContent = text;
@@ -373,6 +386,7 @@ export function createApp(deps: AppDeps): AppController {
         state = { ...state, video: stream !== null };
         renderViewer();
       },
+      onNewMatch: () => deps.env.reload?.(),
       log: (event, fields) => console.warn("[viewer]", event, fields),
     });
     renderViewer();
@@ -440,8 +454,7 @@ export function createApp(deps: AppDeps): AppController {
         }
         if (deps.env.screen) deps.env.root.append(wrapElement(deps.env.screen));
         setStatus(`loading ${entry.title}...`);
-        void deps
-          .loadCore(entry, { netplay: true, canvas: deps.env.screen })
+        void loadCore(entry, { netplay: true, canvas: deps.env.screen })
           .then((core) => {
             if (myToken !== token) {
               core.destroy();
@@ -521,6 +534,13 @@ export function createApp(deps: AppDeps): AppController {
       return;
     }
 
+    // Every route below runs a game. After an earlier one, start on a new page.
+    if (coreUsed && deps.env.reload) {
+      setStatus(`loading ${entry.title}...`);
+      deps.env.reload();
+      return;
+    }
+
     // Replay route (T35): fetch the closed log, verify it against the catalogue
     // entry, then replay it on a frozen core. Needs no relay, so it is handled
     // before the room/netplay guard.
@@ -563,7 +583,7 @@ export function createApp(deps: AppDeps): AppController {
         .then(async (bytes) => {
           const log = decodeInputLog(await gunzip(bytes));
           assertReplayIdentity(entry, log);
-          const core = await deps.loadCore(entry, {
+          const core = await loadCore(entry, {
             netplay: true,
             ...(deps.env.screen ? { canvas: deps.env.screen } : {}),
           });
@@ -674,8 +694,7 @@ export function createApp(deps: AppDeps): AppController {
     if (scoreboardHost) scoreboardHost.className = "scoreboard-host";
 
     setStatus(`loading ${entry.title}...`);
-    void deps
-      .loadCore(entry, { netplay: Boolean(route.room), canvas: deps.env.screen })
+    void loadCore(entry, { netplay: Boolean(route.room), canvas: deps.env.screen })
       .then((core) => {
         if (myToken !== token) {
           core.destroy();
@@ -1227,6 +1246,7 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
       navigate: (href) => {
         win.location.hash = href;
       },
+      reload: () => win.location.reload(),
       scheduler: browserScheduler(),
       keyboard: win,
       gamepads: win.navigator,

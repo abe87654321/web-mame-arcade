@@ -199,9 +199,11 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   paused. Now `player.left` lets the rest play on. Stall recovery also made rollback games diverge for
   good: the relay invented "no buttons" for late inputs, and the host did not reload its own snapshot.
   Docs: 03, contracts/ws-messages. Depends: T25, T29, T31, T40, T55.
-  Note: tested with a stand-in core; a run with a real core on two machines is still to do. Known gap:
-  a viewer that joins more than 3 s after the last snapshot skips frames (`playback.ts` starts at
-  `live - buffer`), so it can show a different game.
+  Note: tested with a stand-in core; a run with a real core on two machines is still to do.
+  Follow-up from play testing: a page boots only one core, so a second game (Watch, Play again) reloads
+  the page; "Share video" says why it did not work; viewers fast-forward from the snapshot instead of
+  skipping frames; snapshots are fetched from the client's own relay address; an `ended` room kept open
+  by a viewer can be played in again.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

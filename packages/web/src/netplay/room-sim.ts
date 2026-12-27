@@ -317,9 +317,6 @@ export function createRoomSim(options: { rollback?: boolean; oneWayMs?: number }
       config: { relayUrl: "ws://relay.test/ws", token: name, room: "r" },
       socketFactory: fakeSocketFactory(connect().socket),
       now: () => time,
-      // Longer than the host's snapshot interval, so playback starts right at the
-      // snapshot instead of skipping ahead of it.
-      bufferMs: 6000,
       fetchSnapshot,
     });
     everyTick(() => {

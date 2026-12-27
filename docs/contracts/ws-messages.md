@@ -191,6 +191,12 @@ rejected. `input` is binary and deliberately **not** in the JSON union — tag i
   for each one who has left.
 - `input.resync` carries each slot's inputs only up to its own last recorded frame. Late inputs used
   to be filled in as "no buttons", which receivers kept, so their game diverged.
+- A `room.join` as `player` into an `ended` room without seated players (a viewer kept it open) resets
+  it to `waiting`. Its viewers get a second `viewer.state` when the next match starts.
+- The host in a `blobUrl` is the one the sender used and may be `localhost`. Clients take only the
+  `/rooms/<room>/snapshot/<id>` path and fetch it from the relay they are connected to.
+- `video.set { enabled: true }` without LiveKit on the relay is answered with `error unsupported`; the
+  lobby then says so.
 
 ## Pinned in T32
 - `score.live` is sent player → relay → all and is **display only**: it never enters the

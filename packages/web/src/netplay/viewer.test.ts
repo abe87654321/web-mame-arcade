@@ -84,15 +84,28 @@ describe("createViewer", () => {
     await flush();
 
     expect(viewer.status()).toBe("buffering");
-    // Frame 2: both players, mask 0x10. bufferFrames = 3 -> play from liveFrame-3.
+    // Both players, mask 0x10. bufferFrames = 3, so frames 0 and 1 are due at once.
     socket.emitMessage(bytes(0, 0, [0x10, 0x10, 0x10, 0x10, 0x10, 0x10]));
     socket.emitMessage(bytes(1, 0, [0x10, 0x10, 0x10, 0x10, 0x10, 0x10]));
 
-    viewer.tick(0); // start: playFrame = 5 - 3 = 2
+    viewer.tick(0);
     viewer.tick(1000); // step frame 2
-    expect(core.steps).toEqual([{ frame: 2, inputs: [0x10, 0x10, 0, 0] }]);
+    const inputs = [0x10, 0x10, 0, 0];
+    expect(core.steps).toEqual([0, 1, 2].map((frame) => ({ frame, inputs })));
     expect(viewer.status()).toBe("playing");
     expect(viewer.frame()).toBe(3);
+  });
+
+  it("asks for a fresh page when the next match starts in the room (T57)", async () => {
+    const onNewMatch = vi.fn();
+    const { socket, viewer } = harness({ onNewMatch });
+    await flush();
+    socket.emitMessage(JSON.stringify(viewerState(null)));
+    await flush();
+    expect(onNewMatch).not.toHaveBeenCalled();
+    socket.emitMessage(JSON.stringify(viewerState(null)));
+    expect(onNewMatch).toHaveBeenCalledOnce();
+    viewer.close();
   });
 
   it("loads the host snapshot and resumes just after it", async () => {
