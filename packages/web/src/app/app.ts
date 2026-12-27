@@ -424,7 +424,7 @@ export function createApp(deps: AppDeps): AppController {
     netplay: NetplayEnv,
   ): void => {
     const host = deps.env.doc.createElement("div");
-    host.className = "viewer-host";
+    host.className = besidePicture("viewer-host", entry);
     // Live scoreboard overlay for the viewer (T32); names come from the roster.
     const scoreboardHost = deps.env.doc.createElement("div");
     scoreboardHost.className = besidePicture("scoreboard-host", entry);
@@ -498,7 +498,7 @@ export function createApp(deps: AppDeps): AppController {
   ): void => {
     const myToken = token;
     const host = deps.env.doc.createElement("div");
-    host.className = "viewer-host";
+    host.className = besidePicture("viewer-host", entry);
     const inputSetup = deps.env.inputSetup;
     let booted = false;
     /** The input loop; `core` is a no-op for a guest, which runs no game. */
@@ -561,7 +561,12 @@ export function createApp(deps: AppDeps): AppController {
           );
           return;
         }
-        if (deps.env.screen) deps.env.root.append(wrapElement(deps.env.screen));
+        if (deps.env.screen) {
+          // The canvas is what guests see, so it takes the game's shape (T64).
+          const screenUi = wrapElement(deps.env.screen);
+          screenUi.className = ["stream-source", entry.screen ?? ""].join(" ").trim();
+          deps.env.root.append(screenUi);
+        }
         setStatus(`loading ${entry.title}...`);
         void loadCore(entry, { netplay: true, canvas: deps.env.screen })
           .then((core) => {

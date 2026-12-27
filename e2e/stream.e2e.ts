@@ -21,12 +21,15 @@ const entry = {
   netplayMode: "none", maxPlayers: 2, romLicensed: true,
   coreBaseUrl: "/none", romZipUrl: "/none",
 };
+const tall = { ...entry, driver: "tall", title: "Tall", screen: "vertical" };
 window.coreLoads = 0;
 await startApp({
-  loadGames: async () => [entry],
-  loadCore: async (_entry, { canvas }) => {
+  loadGames: async () => [entry, tall],
+  loadCore: async (game, { canvas }) => {
     window.coreLoads += 1;
     canvas.width = 640; canvas.height = 480;
+    // SDL gives the canvas as many pixels as the page shows it with.
+    if (game.screen) { canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight; }
     const gl = canvas.getContext("webgl");
     const audio = new AudioContext();
     const tone = audio.createOscillator();
@@ -255,4 +258,41 @@ test("others watch a full stream, and a player who left comes back (T61)", async
   await host.reload();
   for (const page of [bob, dave]) await expectMoving(page);
   await context.close();
+});
+
+test("a watcher's screen is filled by the game, not by the host's window (T64)", async ({
+  browser,
+}) => {
+  const path = "/game/tall/room/tall-shape/stream";
+  const wide = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const host = await open(wide, "alice", path);
+  await expect(host.locator(".viewer-status")).toContainText("hosting");
+
+  for (const [name, viewport, fill] of [
+    ["phone", { width: 390, height: 844 }, "width"],
+    ["phone-on-its-side", { width: 844, height: 390 }, "height"],
+    ["desktop", { width: 1280, height: 720 }, "height"],
+  ] as const) {
+    const context = await browser.newContext({ viewport });
+    const page = await open(context, name, `${path}/watch`);
+    await expectVideo(page);
+    const { picture, panel } = await page.evaluate(() => {
+      const video = document.querySelector("video")!;
+      const box = video.getBoundingClientRect();
+      const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight);
+      const width = video.videoWidth * scale;
+      const height = video.videoHeight * scale;
+      const { right, bottom } = document.querySelector(".viewer")!.getBoundingClientRect();
+      return {
+        picture: { width, height, left: (box.width - width) / 2, top: (box.height - height) / 2 },
+        panel: { right, bottom },
+      };
+    });
+    expect(Math.abs(picture.width / picture.height - 3 / 4)).toBeLessThan(0.02);
+    expect(picture[fill]).toBeGreaterThan(viewport[fill] - 4);
+    expect(panel.right <= picture.left || panel.bottom <= picture.top).toBe(true);
+    await expect(page.locator(".leave")).toBeInViewport();
+    await context.close();
+  }
+  await wide.close();
 });

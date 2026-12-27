@@ -40,6 +40,9 @@
   the relay room as a viewer and gets the same picture, without a seat or buttons. Someone who opens the
   stream's normal link when every seat of the game is taken watches too. The host uploads the picture once
   per guest and per watcher, at up to 6 Mbit/s each as video.
+- **Picture shape (T64):** the host sends its canvas, and MAME fills a canvas with black around the game. So
+  the host's canvas takes the game's shape (`screen` in `games.json`), not the window's, and every guest and
+  watcher fits just the game to its own screen. A game without `screen` still sends the whole window.
 - The host must keep its tab visible. There is no input log, so these games never reach the
   leaderboard.
 
