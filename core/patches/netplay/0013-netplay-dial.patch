@@ -1,0 +1,66 @@
+diff --git a/src/emu/ioport.cpp b/src/emu/ioport.cpp
+index 3e82be9..134b5be 100644
+--- a/src/emu/ioport.cpp
++++ b/src/emu/ioport.cpp
+@@ -3852,8 +3852,13 @@ void analog_field::frame_update(running_machine &machine)
+ 	m_previous = m_accum;
+ 
+ 	// get the new raw analog value and its type
+-	input_item_class itemclass;
+-	s32 rawvalue = machine.input().seq_axis_value(m_field.seq(SEQ_TYPE_STANDARD), itemclass);
++	// (a netplay-driven dial is stepped by the injected inputs only: anything read
++	// from the local OSD would move it on this peer and nowhere else)
++	bool const netplay_dial = netplay_dial_bound(m_field);
++	input_item_class itemclass = ITEM_CLASS_INVALID;
++	s32 rawvalue = 0;
++	if (!netplay_dial)
++		rawvalue = machine.input().seq_axis_value(m_field.seq(SEQ_TYPE_STANDARD), itemclass);
+ 
+ 	// if we got an absolute input, it overrides everything else
+ 	if (itemclass == ITEM_CLASS_ABSOLUTE)
+@@ -3921,7 +3926,7 @@ void analog_field::frame_update(running_machine &machine)
+ 	// if the decrement code sequence is pressed, add the key delta to
+ 	// the accumulated delta; also note that the last input was a digital one
+ 	bool keypressed = false;
+-	if (machine.input().seq_pressed(m_field.seq(SEQ_TYPE_DECREMENT)))
++	if (netplay_dial ? netplay_dial_pressed(m_field, false) : machine.input().seq_pressed(m_field.seq(SEQ_TYPE_DECREMENT)))
+ 	{
+ 		keypressed = true;
+ 		if (m_delta != 0)
+@@ -3933,7 +3938,7 @@ void analog_field::frame_update(running_machine &machine)
+ 	}
+ 
+ 	// same for the increment code sequence
+-	if (machine.input().seq_pressed(m_field.seq(SEQ_TYPE_INCREMENT)))
++	if (netplay_dial ? netplay_dial_pressed(m_field, true) : machine.input().seq_pressed(m_field.seq(SEQ_TYPE_INCREMENT)))
+ 	{
+ 		keypressed = true;
+ 		if (m_delta)
+diff --git a/src/emu/ioport.h b/src/emu/ioport.h
+index 735d4b0..717fdd5 100644
+--- a/src/emu/ioport.h
++++ b/src/emu/ioport.h
+@@ -832,6 +832,23 @@ public:
+ 	void set_value(s32 value);
+ 	void clear_value();
+ 
++	// live tracking state, not covered by the save manager (netplay snapshots)
++	struct tracking_state
++	{
++		s32     accum;
++		s32     previous;
++		s32     previousanalog;
++		bool    lastdigital;
++	};
++	tracking_state get_tracking_state() const noexcept { return { m_accum, m_previous, m_previousanalog, m_lastdigital }; }
++	void set_tracking_state(tracking_state const &state) noexcept
++	{
++		m_accum = state.accum;
++		m_previous = state.previous;
++		m_previousanalog = state.previousanalog;
++		m_lastdigital = state.lastdigital;
++	}
++
+ private:
+ 	// helpers
+ 	s32 apply_min_max(s32 value) const;

@@ -23,6 +23,9 @@ PATCHES=(
   0009-lua-engine-postload.patch
   0010-netplay-silent.patch
   0011-osd-watchdog.patch
+  0012-gwar-save.patch
+  0013-netplay-dial.patch
+  0014-y8950-save.patch
 )
 
 # src-in-netplay-dir:destination-relative-to-mame

@@ -1,0 +1,12 @@
+diff --git a/3rdparty/ymfm/src/ymfm_opl.cpp b/3rdparty/ymfm/src/ymfm_opl.cpp
+index 46f93c70..64d13d6f 100644
+--- a/3rdparty/ymfm/src/ymfm_opl.cpp
++++ b/3rdparty/ymfm/src/ymfm_opl.cpp
+@@ -902,6 +902,7 @@ void y8950::save_restore(ymfm_saved_state &state)
+ 	state.save_restore(m_address);
+ 	state.save_restore(m_io_ddr);
+ 	m_fm.save_restore(state);
++	m_adpcm_b.save_restore(state);
+ }
+ 
+ 

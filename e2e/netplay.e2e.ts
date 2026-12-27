@@ -40,8 +40,10 @@ const SECRET = "dev";
  * Deliberately a hash-point count, not a target frame: under `tc netem` the
  * headless emulator runs at only a few fps, so a high frame target times out
  * while a handful of points (frames 60, 120, 180, 240) already proves agreement.
+ * Raise it with `WMA_E2E_HASHES` to get past a slow boot and into real play
+ * (gwar: 35, i.e. frame 2100).
  */
-const MIN_HASHES = 4;
+const MIN_HASHES = Number(process.env.WMA_E2E_HASHES ?? 4);
 
 interface GameEntry {
   driver: string;

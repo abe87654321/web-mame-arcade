@@ -102,7 +102,9 @@ as `netplay_patch` in `manifest.json`, tying a `core_hash` back to the exact sou
    `ioport_field`s (bits 0-3 joystick, 4-9 B1-B6, 10 start, 11 coin, by `field.player()`), and while
    netplay is active `ioport_field::frame_update()` ignores the local OSD sequence so only injected
    inputs count. Mapping to MAME ioport fields is generic in C++ (`core/inputmap/<driver>.json` is a
-   later, per-driver refinement).
+   later, per-driver refinement). Rotary joysticks (`IPT_POSITIONAL`) are stepped by B5/B6 (T63,
+   `0013-netplay-dial.patch`), and their position travels in the netplay snapshot because it lives in
+   `analog_field`, outside MAME's save buffer. Other analog types still read the local OSD.
 3. **State buffers** – `netplay_state_size()` + `netplay_save_state(ptr)` / `netplay_load_state(ptr)` on
    `save_manager::write_buffer/read_buffer` (a new `save_manager::buffer_size()` sizes the buffer).
 4. **State hash** – `netplay_hash()` = CRC32 of the full registered machine state (the

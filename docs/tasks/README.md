@@ -160,8 +160,8 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   Out of scope: rollback (T40 measured 17.06 ms per tick against the 16 ms gate); player 2's live score
   (the scoremap has slot 0 only); verified scores (T48).
   Docs: 01, 02, 03. Runbook: T51 below. Depends: T46, T49, T51.
-- [ ] **T63 Netplay for Guerrilla War (gap)** – `gwar` is an **SNK** game (`src/mame/snk/snk.cpp`, see
-  `core/drivers.sh`), not Toaplan's Gulf War II (`gulfwar2`), so T62 does not cover it. It is catalogued
+- [x] **T63 Netplay for Guerrilla War (gap)** – `gwar` is an **SNK** game (`src/mame/snk/snk.cpp`, see
+  `core/drivers.sh`), not Toaplan's Gulf War II (`gulfwar2`), so T62 does not cover it. It was catalogued
   `supportsSave:false` / `netplayMode:"none"` because MAME omits `MACHINE_SUPPORTS_SAVE`. It may need less
   work than T62: the T53 entry says save-integrity PASSes for the drivers it lists, `gwar` included, and
   `e2e/fixtures/inputs/gwar.e2e.json` exists. Its recorded two-tab run desynced at frames 60/120/180/240,
@@ -174,6 +174,18 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   the gate: `verdict=PASS`, and `pnpm onboard --check gwar` reports save state supported; (5) pass
   `WMA_E2E_DRIVERS=gwar pnpm --filter @wma/e2e test:e2e -g "netplay lockstep"`; (6) only then set
   `supportsSave:true` / `netplayMode:"lockstep"` and update `catalogue.test.ts` and `README.md`.
+  Finding: `gwar` aims with a 12-way rotary joystick (`IPT_POSITIONAL`), which the plan above missed. MAME
+  read it from the local keyboard even during netplay, and its default keys (Z/X, N/M) include our default
+  fire keys, so firing turned the dial on one peer only. `0013-netplay-dial.patch` drives it from wire
+  bits B5/B6 and carries its position in snapshots; `0012-gwar-save.patch` adds the flag (`gwar` only).
+  Missing save state: `y8950::save_restore` (ymfm) skips the chip's ADPCM-B engine, which plays the game's
+  samples, so a reload during a sample diverged; fixed by `0014-y8950-save.patch`. The rest of `snk.cpp`,
+  `snk_v.cpp`, the tilemaps, Z80s and YM3526 register what `gwar` uses.
+  Evidence (core `a25c06bc`, real ROM set matching `romHash`): save-integrity PASSes at boot/span 120/120 and
+  1800/600, and three times mid-game; `e2e/dial.e2e.ts` (new gate) passes; the two-tab lockstep run agrees on
+  every hash to frame 2100 (`WMA_E2E_HASHES=35`), with both players in play from about frame 1700. Controls,
+  run with a synthetic ROM set: save-integrity fails without `0014`, and the dial gate fails without `0013`.
+  Not run: `tc netem`, and two separate machines.
   Out of scope: rollback (T40 measured 20.07 ms per tick against the 16 ms gate).
   Docs: 01, 02, 03. Runbook: T51 below. Depends: T46, T49, T51, T53.
 
