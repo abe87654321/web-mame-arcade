@@ -76,18 +76,12 @@
       }
       /* Overlays: the canvas fills the viewport, so the lobby/status must float
          on top of it rather than flow below it. */
-      .lobby-host {
-        position: fixed;
-        top: 16px;
-        right: 16px;
-        z-index: 10;
-      }
       /* Controls panel (T12): assign keyboard/gamepads per player, rebind keys. */
       .controls-host {
         position: fixed;
         left: 16px;
-        bottom: 16px;
-        z-index: 10;
+        bottom: 36px; /* clears the .status line */
+        z-index: 11; /* stays usable over the lobby backdrop */
       }
       /* DEV-only live input HUD: per-slot mask + raw gamepad state. */
       .input-hud {
@@ -147,260 +141,222 @@
       .controls-body .binding button {
         margin: 1px 0 1px 4px;
       }
-      .lobby {
-        width: 340px;
-        max-width: calc(100vw - 32px);
-        max-height: calc(100vh - 32px);
+      /* Before a match: a dialog centred over the dimmed game. */
+      .lobby-room.centered {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: flex;
+        padding: 16px;
         box-sizing: border-box;
+        overflow: auto;
+        background: rgba(0, 0, 0, 0.55);
+      }
+      /* During a match: a corner button that opens the same panel. */
+      .lobby-room.docked {
+        position: fixed;
+        top: 12px;
+        right: 12px;
+        z-index: 12;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 8px;
+      }
+      .lobby-room.docked:not(.open) .lobby {
+        display: none;
+      }
+      .lobby {
+        width: 520px;
+        max-width: 100%;
+        margin: auto; /* centres, and still scrolls when the screen is short */
+        box-sizing: border-box;
+        --pad: 24px;
+        padding: var(--pad);
         background: var(--surface);
         color: var(--fg);
-        font: 14px/1.45 var(--font-body);
+        font: 15px/1.45 var(--font-body);
         border: 1px solid var(--border);
         border-radius: var(--radius-md);
         box-shadow: var(--elev-raised);
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
       }
-      /* Header: the warm marquee carries the 1-bit dithered dot field. */
+      .docked .lobby {
+        width: 300px;
+        max-width: calc(100vw - 24px);
+        max-height: calc(100vh - 72px);
+        margin: 0;
+        --pad: 16px;
+        overflow: auto;
+      }
+      /* Header band: the warm marquee carries the 1-bit dithered dot field. */
       .lobby-head {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 8px;
-        padding: 11px 14px 10px;
+        gap: 6px 14px;
+        margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) var(--pad);
+        padding: 14px var(--pad);
         background-color: var(--surface-warm);
         background-image: var(--dither-dots);
         background-size: var(--dither-size);
         border-bottom: 1px solid var(--border);
+        border-radius: 7px 7px 0 0;
       }
       .lobby-title {
         margin: 0;
-        flex: 1;
-        display: flex;
-        align-items: center;
-        gap: 8px;
+        flex: 1 1 auto;
         font-family: var(--font-display);
-        font-size: 15px;
+        font-size: 22px;
         font-weight: 700;
-        letter-spacing: 0.08em;
+        line-height: 1.2;
+        letter-spacing: 0.06em;
         text-transform: uppercase;
+        overflow-wrap: anywhere;
       }
-      /* Small marquee "power" block, echoing the hard-edged cabinet trim. */
-      .lobby-title::before {
-        content: "";
-        width: 10px;
-        height: 10px;
-        flex-shrink: 0;
-        background: var(--accent);
-        border: 1px solid var(--danger);
-        box-shadow: 1px 1px 0 rgba(42, 24, 16, 0.25);
+      .docked .lobby-head {
+        padding-top: 10px;
+        padding-bottom: 10px;
       }
-      .lobby-status {
+      .docked .lobby-title {
+        font-size: 16px;
+      }
+      /* Status lamps: always a dot plus text, never colour alone. */
+      .lobby-status,
+      .lobby-paused,
+      .lobby-menu,
+      .ready {
         display: inline-flex;
         align-items: center;
-        gap: 5px;
-        font-family: var(--font-mono);
-        font-size: 9px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.1em;
+        gap: 7px;
+        font-size: 13px;
+        font-weight: 600;
         color: var(--fg-2);
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 9999px;
-        padding: 3px 9px;
         white-space: nowrap;
       }
-      .lobby-status::before {
+      .lobby-status::before,
+      .lobby-paused::before,
+      .lobby-menu::before,
+      .ready::before {
         content: "";
-        width: 6px;
-        height: 6px;
+        width: 8px;
+        height: 8px;
         flex-shrink: 0;
         border-radius: 50%;
         background: var(--warn);
-        box-shadow:
-          0 0 0 1px rgba(42, 24, 16, 0.18),
-          0 0 5px rgba(242, 169, 59, 0.6);
       }
-      .lobby-status.playing::before {
+      .lobby-status.playing::before,
+      .lobby-menu.playing::before,
+      .ready.on::before {
         background: var(--success);
-        box-shadow:
-          0 0 0 1px rgba(42, 24, 16, 0.18),
-          0 0 5px rgba(61, 143, 79, 0.6);
       }
       .lobby-status.ended::before,
-      .lobby-status.disconnected::before {
+      .lobby-status.disconnected::before,
+      .lobby-menu.ended::before,
+      .lobby-menu.disconnected::before {
         background: var(--danger);
-        box-shadow:
-          0 0 0 1px rgba(42, 24, 16, 0.18),
-          0 0 5px rgba(184, 58, 47, 0.55);
       }
-      .lobby-players {
-        padding: 9px 14px 10px;
-        border-bottom: 1px solid var(--border);
-      }
-      .lobby-label {
-        font-family: var(--font-mono);
-        font-size: 9px;
-        font-weight: 700;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        color: var(--muted);
-        margin-bottom: 7px;
-      }
-      .lobby-slots {
+      .lobby-seats {
         list-style: none;
         margin: 0;
         padding: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 3px;
-      }
-      .slots-head,
-      .lobby-slot {
         display: grid;
-        grid-template-columns: 28px 1fr auto auto;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 12px;
+      }
+      .seat {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        grid-template-areas:
+          "id role"
+          "name name"
+          "state state";
         align-items: center;
-        gap: 6px;
-        padding: 4px 6px;
+        gap: 4px 10px;
+        min-width: 0;
+        box-sizing: border-box;
+        padding: 14px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
       }
-      .slots-head {
-        padding-bottom: 2px;
+      .seat.self {
+        background: rgba(255, 220, 168, 0.4);
+        border-color: var(--accent);
       }
-      .slots-head__col {
+      .seat-id {
+        grid-area: id;
+        padding: 2px 8px;
+        border-radius: 6px;
+        background: var(--border-soft);
         font-family: var(--font-mono);
-        font-size: 8px;
-        font-weight: 700;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        color: var(--border);
-      }
-      .slots-head__col:nth-child(1),
-      .slots-head__col:nth-child(4) {
-        text-align: center;
-      }
-      .slots-head__col:nth-child(3) {
-        text-align: right;
-      }
-      .lobby-slot {
-        border: 1px solid transparent;
-        border-radius: var(--radius-sm);
-        transition:
-          background 80ms ease,
-          border-color 80ms ease;
-      }
-      .lobby-slot:hover {
-        background: rgba(210, 75, 31, 0.05);
-        border-color: var(--border-soft);
-      }
-      .lobby-slot.self {
-        background: rgba(255, 220, 168, 0.5);
-        border-color: var(--border-soft);
-      }
-      .lobby-slot.self:hover {
-        background: rgba(255, 220, 168, 0.75);
-      }
-      .lobby-slot.connecting {
-        opacity: 0.6;
-      }
-      .slot-id {
-        font-family: var(--font-mono);
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        color: var(--fg-2);
-        text-align: center;
-      }
-      .slot-name {
         font-size: 13px;
-        font-weight: 600;
+        font-weight: 700;
+      }
+      .seat.self .seat-id {
+        background: var(--accent);
+        color: var(--accent-on);
+      }
+      .seat-role {
+        grid-area: role;
+        justify-self: end;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .seat-name {
+        grid-area: name;
+        margin-top: 10px;
+        font-size: 18px;
+        font-weight: 700;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .lobby-slot.connecting .slot-name {
-        font-style: italic;
-        font-weight: 400;
-        color: var(--muted);
-      }
-      .slot-tags {
-        display: flex;
-        justify-content: flex-end;
-        gap: 3px;
-        flex-wrap: wrap;
-        min-width: 0;
-      }
-      .tag {
-        font-family: var(--font-mono);
-        font-size: 8px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        padding: 2px 5px;
-        border-radius: 3px;
-        white-space: nowrap;
-        flex-shrink: 0;
-      }
-      .tag.host {
-        background: var(--accent);
-        color: var(--accent-on);
-        border: 1px solid var(--danger);
-      }
-      .tag.you {
-        background: var(--success);
-        color: var(--accent-on);
-        border: 1px solid var(--success-edge);
-      }
-      /* Ready badge doubles as a lamp: dot + text, never colour alone. */
-      .ready {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 4px;
-        font-family: var(--font-mono);
-        font-size: 8px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        padding: 2px 6px;
-        border-radius: 3px;
-        border: 1px solid;
-        min-width: 62px;
-        text-align: center;
-        white-space: nowrap;
-      }
-      .ready::before {
-        content: "";
-        width: 6px;
-        height: 6px;
-        flex-shrink: 0;
-        border-radius: 50%;
-        background: currentColor;
-        box-shadow: 0 0 0 1px rgba(42, 24, 16, 0.12);
+      .seat .ready {
+        grid-area: state;
       }
       .ready.on {
-        color: var(--success);
-        border-color: rgba(61, 143, 79, 0.3);
-        background: rgba(61, 143, 79, 0.12);
+        color: var(--success-edge);
       }
-      .ready.on::before {
-        box-shadow:
-          0 0 0 1px rgba(42, 24, 16, 0.15),
-          0 0 5px rgba(61, 143, 79, 0.6);
-      }
-      .ready.off {
-        color: var(--muted);
-        border-color: var(--border);
-        background: rgba(138, 102, 82, 0.08);
-      }
-      .ready.connecting {
-        color: var(--warn-ink);
-        border-color: rgba(242, 169, 59, 0.45);
-        background: rgba(242, 169, 59, 0.14);
+      .ready.off::before {
+        background: transparent;
+        box-shadow: inset 0 0 0 2px var(--muted);
       }
       .ready.connecting::before {
         background: var(--warn);
+        box-shadow: none;
         animation: lobby-blink 1.2s ease-in-out infinite;
+      }
+      .seat-open {
+        align-content: start;
+        background: transparent;
+        border-style: dashed;
+        border-color: var(--border-strong);
+      }
+      .seat-open .seat-name {
+        font-weight: 500;
+        color: var(--muted);
+      }
+      /* The docked panel lists players one per line. */
+      .docked .lobby-seats {
+        grid-template-columns: 1fr;
+        gap: 6px;
+      }
+      .docked .seat {
+        grid-template-columns: auto 1fr auto;
+        grid-template-areas: "id name role";
+        padding: 8px 10px;
+      }
+      .docked .seat-name {
+        margin-top: 0;
+        font-size: 15px;
+      }
+      /* Ready and open seats are only news before the match. */
+      .docked .seat .ready:not(.connecting),
+      .docked .seat-open {
+        display: none;
+      }
+      .docked .seat .ready.connecting {
+        grid-area: auto / 1 / auto / -1;
       }
       @keyframes lobby-blink {
         0%,
@@ -411,124 +367,103 @@
           opacity: 0.35;
         }
       }
-      .lobby-controls {
+      @media (prefers-reduced-motion: reduce) {
+        .ready.connecting::before {
+          animation: none;
+        }
+      }
+      .lobby-actions {
         display: flex;
-        align-items: stretch;
-        gap: 6px;
-        padding: 10px 14px 12px;
-        border-bottom: 1px solid var(--border);
+        gap: 10px;
+        margin-top: 20px;
       }
-      .lobby-controls button {
-        font-family: var(--font-mono);
-        font-size: 11px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        padding: 8px 12px;
-        border: 1px solid var(--border);
-        border-radius: var(--radius-sm);
-        background: var(--surface);
-        color: var(--fg);
+      .docked .lobby-actions {
+        margin-top: 12px;
+      }
+      .lobby button,
+      .lobby-menu {
+        font-family: inherit;
         cursor: pointer;
+      }
+      .lobby-actions button {
+        flex: 1;
+        min-height: 46px;
+        padding: 8px 12px;
+        white-space: nowrap;
+        font-family: var(--font-mono);
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        color: var(--fg);
+        background: var(--surface);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-sm);
         box-shadow: var(--elev-control);
-        transition:
-          background 100ms ease,
-          border-color 100ms ease,
-          box-shadow 100ms ease,
-          transform 60ms ease;
       }
-      .lobby-controls button:hover:not(:disabled) {
+      .lobby-actions button:hover:not(:disabled) {
         background: var(--surface-warm);
-        border-color: var(--border-strong);
       }
-      .lobby-controls button:active:not(:disabled) {
-        transform: translateY(1px);
-        box-shadow: 1px 1px 0 rgba(42, 24, 16, 0.1);
-      }
-      .lobby-controls button:focus-visible {
-        outline: none;
-        box-shadow: var(--focus-ring);
-      }
-      .lobby-controls button:disabled {
-        cursor: not-allowed;
-      }
-      .lobby-controls .start-game {
-        flex: 1;
-        background: var(--accent);
-        border-color: var(--danger);
+      .lobby-actions .primary {
+        flex: 1.5;
         color: var(--accent-on);
-        box-shadow: 2px 2px 0 rgba(42, 24, 16, 0.18);
+        background: var(--accent);
+        border-color: var(--accent);
       }
-      .lobby-controls .start-game:hover:not(:disabled) {
+      .lobby-actions .primary:hover:not(:disabled) {
         background: var(--accent-hover);
-        border-color: var(--accent-press);
-        box-shadow: 3px 3px 0 rgba(42, 24, 16, 0.2);
+        border-color: var(--accent-hover);
       }
-      /* Locked until every peer is connected + ready: hatched, not just faded. */
-      .lobby-controls .start-game:disabled {
-        opacity: 1;
-        color: var(--fg-2);
-        background-color: var(--surface-warm);
-        background-image: repeating-linear-gradient(
-          45deg,
-          rgba(184, 58, 47, 0.22) 0 3px,
-          transparent 3px 7px
-        );
-        border-color: var(--border-strong);
-        border-style: dashed;
-        box-shadow: none;
-      }
-      .lobby-controls .ready-toggle {
-        flex: 1;
-      }
-      .lobby-controls .leave {
-        flex: 0 0 auto;
-        background: transparent;
-        border-color: transparent;
-        box-shadow: none;
+      .lobby-actions button:disabled {
+        cursor: not-allowed;
         color: var(--muted);
-        padding: 8px;
+        background: transparent;
+        border: 1px dashed var(--border-strong);
+        box-shadow: none;
       }
-      .lobby-controls .leave:hover {
-        color: var(--accent);
-        background: rgba(210, 75, 31, 0.06);
+      .lobby button:focus-visible,
+      .lobby-menu:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
       }
       .lobby-hint {
-        flex: 1;
-        display: flex;
-        align-items: center;
-        padding: 0 2px;
-        font-family: var(--font-mono);
-        font-size: 10px;
-        letter-spacing: 0.04em;
-        color: var(--muted);
-      }
-      .chat {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        padding: 10px 14px 12px;
-        min-height: 0;
-      }
-      .chat h3 {
-        margin: 0;
-        font-family: var(--font-mono);
-        font-size: 9px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-        color: var(--muted);
-      }
-      .chat p {
-        margin: 0;
-        font-size: 12px;
-        font-style: italic;
-        color: var(--muted);
+        margin: 12px 0 0;
+        font-size: 14px;
         text-align: center;
-        background: rgba(217, 170, 122, 0.12);
-        border: 1px dashed var(--border);
-        border-radius: var(--radius-sm);
-        padding: 10px 12px;
+        color: var(--fg-2);
+      }
+      .lobby-links {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        margin: 14px -8px -8px;
+      }
+      .lobby-links button {
+        min-height: 40px;
+        padding: 6px 8px;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--fg-2);
+        background: none;
+        border: 0;
+        border-radius: 8px;
+      }
+      .lobby-links button:hover {
+        color: var(--fg);
+        background: var(--surface-warm);
+      }
+      .lobby-menu {
+        min-height: 40px;
+        padding: 6px 14px;
+        font: 600 14px/1.4 var(--font-body);
+        color: var(--fg);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-md);
+        box-shadow: var(--elev-control);
+      }
+      .lobby-menu:hover {
+        background: var(--surface-warm);
       }
       /* Live viewer overlay (T31): a compact fixed panel over the canvas. */
       .viewer-host {
@@ -962,7 +897,7 @@
       .netplay-overlay-host {
         position: fixed;
         left: 10px;
-        bottom: 30px;
+        bottom: 84px; /* above the Controls button */
         z-index: 10;
         pointer-events: none;
       }
@@ -1026,12 +961,11 @@
         font-style: italic;
       }
       @media (max-width: 420px) {
-        .lobby-host {
-          top: 8px;
-          right: 8px;
+        .centered .lobby {
+          --pad: 18px;
         }
-        .lobby {
-          max-width: calc(100vw - 16px);
+        .centered .lobby-seats {
+          grid-template-columns: 1fr;
         }
         .viewer-host {
           top: 8px;
@@ -1048,13 +982,22 @@
           max-width: calc(100vw - 16px);
         }
       }
-      @media (max-height: 640px) {
-        .lobby-slot {
-          padding-top: 3px;
-          padding-bottom: 3px;
+      @media (max-height: 460px) {
+        .centered .lobby {
+          --pad: 16px;
         }
-        .slots-head {
-          display: none;
+        .centered .lobby-head {
+          padding-top: 8px;
+          padding-bottom: 8px;
+        }
+        .centered .seat-name {
+          margin-top: 0;
+        }
+        .centered .lobby-actions {
+          margin-top: 12px;
+        }
+        .centered .seat {
+          padding: 10px 12px;
         }
       }
       .status {

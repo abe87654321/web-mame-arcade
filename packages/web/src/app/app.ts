@@ -700,12 +700,28 @@ export function createApp(deps: AppDeps): AppController {
               globalThis as unknown as { __WMA_PERF_RESET__?: () => void }
             ).__WMA_PERF_RESET__ = () => perfMeter.reset();
           }
+          // Centred until a match starts, then docked in the corner. A lost
+          // connection keeps the current place: the match may still be running.
+          let docked = false;
+          let menuOpen = false;
           const renderLobby = (state: LobbyState): void => {
+            if (state.roomStatus !== "disconnected") {
+              docked = state.roomStatus !== "waiting";
+            }
+            if (!docked) menuOpen = false;
             host.textContent = "";
             host.append(
               renderTree(
                 deps.env.doc,
                 buildLobby(state, {
+                  title: entry.title,
+                  seats: entry.maxPlayers,
+                  docked,
+                  menuOpen,
+                  onToggleMenu: () => {
+                    menuOpen = !menuOpen;
+                    renderLobby(match?.lobby() ?? state);
+                  },
                   onWatch: () =>
                     deps.env.navigate(watchHref(entry.driver, room)),
                   onStart: () => {

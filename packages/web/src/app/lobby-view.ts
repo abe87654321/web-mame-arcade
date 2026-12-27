@@ -6,98 +6,128 @@ import type { ViewNode } from "../ui/view";
  * snapshot; the app renders and re-renders it, and maps the callbacks to the
  * match (start / set ready / leave). Keeping it DOM-free means the whole lobby
  * is unit-tested without a browser, matching `list-view.ts`.
+ *
+ * It has two layouts. Before a match it is a dialog centred over the game.
+ * Once `docked`, it is a small corner button that opens the same panel, so it
+ * does not cover the game while people play.
  */
 
 export interface LobbyViewOptions {
+  /** Game title for the heading. */
+  title: string;
+  /** Seats to show; the ones without a player are drawn as open. */
+  seats: number;
+  /** Collapse into the corner button (a match has started in this room). */
+  docked: boolean;
+  /** Whether the docked panel is open; ignored in the centred layout. */
+  menuOpen: boolean;
+  onToggleMenu: () => void;
   onStart: () => void;
   /** Toggle our own ready flag; the view passes the desired next value. */
   onSetReady: (ready: boolean) => void;
   onLeave: () => void;
-  /** Copy/share the live viewer link (T31); omitted in tests without one. */
+  /** Open the live viewer link (T31); omitted in tests without one. */
   onWatch?: () => void;
   /** Host toggles the LiveKit A/V fallback (T41); omitted in tests without it. */
   onToggleVideo?: (enabled: boolean) => void;
 }
 
-function statusText(status: LobbyState["roomStatus"]): string {
-  switch (status) {
+function statusText(state: LobbyState): string {
+  switch (state.roomStatus) {
     case "waiting":
-      return "waiting for players";
+      if (state.players.length === 0) return "Connecting";
+      return state.players.length > 1 && state.players.every((p) => p.connected && p.ready)
+        ? "Everyone is ready"
+        : "Waiting for players";
     case "playing":
-      return "playing";
+      return "Playing";
     case "ended":
-      return "ended";
+      return "Match ended";
     case "disconnected":
-      return "disconnected";
+      return "Disconnected";
   }
 }
 
-/** Purely visual column headers, aligned to the slot grid (hidden on short screens). */
-const SLOT_HEAD: ViewNode = {
-  tag: "li",
-  className: "slots-head",
-  children: [
-    { tag: "span", className: "slots-head__col", text: "#" },
-    { tag: "span", className: "slots-head__col", text: "name" },
-    { tag: "span", className: "slots-head__col", text: "tags" },
-    { tag: "span", className: "slots-head__col", text: "state" },
-  ],
-};
-
-function slotRow(player: LobbyState["players"][number]): ViewNode {
-  const tags: ViewNode[] = [];
-  if (player.host) tags.push({ tag: "span", className: "tag host", text: "host" });
-  if (player.self) tags.push({ tag: "span", className: "tag you", text: "you" });
-
+function seat(player: LobbyState["players"][number]): ViewNode {
   // Three lamp states: lit (ready), dark (connected, not ready), amber (connecting).
   const ready = player.ready
-    ? { className: "ready on", text: "ready" }
+    ? { className: "ready on", text: "Ready" }
     : player.connected
-      ? { className: "ready off", text: "not ready" }
-      : { className: "ready off connecting", text: "connecting" };
+      ? { className: "ready off", text: "Not ready" }
+      : { className: "ready off connecting", text: "Connecting" };
 
-  const classes = ["lobby-slot"];
+  const classes = ["seat", "lobby-slot"];
   if (player.self) classes.push("self");
   if (!player.connected) classes.push("connecting");
+
+  const role = [player.host ? "Host" : "", player.self ? "You" : ""]
+    .filter((label) => label !== "")
+    .join(" · ");
 
   return {
     tag: "li",
     className: classes.join(" "),
     children: [
-      { tag: "span", className: "slot-id", text: `P${player.slot + 1}` },
-      { tag: "span", className: "slot-name", text: player.name },
-      // Always present so the ready badge keeps its grid column when a row has no tags.
-      { tag: "span", className: "slot-tags", children: tags },
+      { tag: "span", className: "seat-id", text: `P${player.slot + 1}` },
+      { tag: "span", className: "seat-name", text: player.name },
+      { tag: "span", className: "seat-role", text: role },
       { tag: "span", className: ready.className, text: ready.text },
     ],
   };
 }
 
+/** Not a `lobby-slot`: that class marks occupied seats only. */
+function openSeat(slot: number): ViewNode {
+  return {
+    tag: "li",
+    className: "seat seat-open",
+    children: [
+      { tag: "span", className: "seat-id", text: `P${slot + 1}` },
+      { tag: "span", className: "seat-name", text: "Open seat" },
+    ],
+  };
+}
+
+/** Occupied and open seats in slot order. */
+function seatList(state: LobbyState, seats: number): ViewNode[] {
+  const count = Math.max(seats, ...state.players.map((player) => player.slot + 1));
+  return Array.from({ length: count }, (_, slot) => {
+    const player = state.players.find((p) => p.slot === slot);
+    return player ? seat(player) : openSeat(slot);
+  });
+}
+
+/** Why the match cannot start yet, or what the guest is waiting for. */
+function hintText(state: LobbyState): string | undefined {
+  if (state.players.length === 0) return undefined;
+  if (!state.isHost) return "The host starts the game.";
+  if (!state.canStart) return "You can start once every other player is ready.";
+  return undefined;
+}
+
 export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNode {
   const self = state.players.find((player) => player.self);
-  const controls: ViewNode[] = [];
+  const actions: ViewNode[] = [];
+  const links: ViewNode[] = [];
+  const waiting = state.roomStatus === "waiting";
 
-  if (state.isHost) {
-    controls.push({
+  // Starting and readying up only mean something before the match.
+  if (waiting && state.isHost) {
+    actions.push({
       tag: "button",
-      className: "start-game",
+      className: "start-game primary",
       text: "Start game",
       disabled: !state.canStart,
       onClick: options.onStart,
     });
-  } else {
-    controls.push({
-      tag: "span",
-      className: "lobby-hint",
-      text: "only the host can start the game",
-    });
   }
-
-  if (self) {
-    controls.push({
+  if (waiting && self) {
+    // A guest's main action is to get ready; the host's is to start.
+    const primary = !state.isHost && !self.ready;
+    actions.push({
       tag: "button",
-      className: "ready-toggle",
-      text: self.ready ? "Not ready" : "Ready",
+      className: primary ? "ready-toggle primary" : "ready-toggle",
+      text: self.ready ? "Cancel ready" : "I'm ready",
       onClick: () => options.onSetReady(!self.ready),
     });
   }
@@ -105,7 +135,7 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
   // The host can share its screen (canvas + MAME audio) via LiveKit (T41), but
   // only once the match is playing — the relay rejects `video.set` otherwise.
   if (state.isHost && state.roomStatus === "playing" && options.onToggleVideo) {
-    controls.push({
+    actions.push({
       tag: "button",
       className: "video-toggle",
       text: state.video ? "Stop video" : "Share video",
@@ -114,22 +144,23 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
   }
 
   if (options.onWatch) {
-    controls.push({
+    links.push({
       tag: "button",
       className: "watch",
-      text: "Watch",
+      text: "Watch instead",
       onClick: options.onWatch,
     });
   }
-
-  controls.push({
+  links.push({
     tag: "button",
-    className: "btn ghost leave",
-    text: "Leave",
+    className: "leave",
+    text: "Leave room",
     onClick: options.onLeave,
   });
 
-  return {
+  const hint = waiting ? hintText(state) : undefined;
+
+  const panel: ViewNode = {
     tag: "aside",
     className: "lobby",
     children: [
@@ -137,40 +168,44 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
         tag: "div",
         className: "lobby-head",
         children: [
-          { tag: "h2", className: "lobby-title", text: "Lobby" },
+          { tag: "h2", className: "lobby-title", text: options.title },
           {
             tag: "span",
             className: `lobby-status ${state.roomStatus}`,
-            text: statusText(state.roomStatus),
+            text: statusText(state),
           },
           // A collaborative pause (T29): any player paused the room. Shown
           // alongside the room status so it reads as a distinct condition.
           ...(state.paused
-            ? [{ tag: "span" as const, className: "lobby-paused", text: "paused" }]
+            ? [{ tag: "span" as const, className: "lobby-paused", text: "Paused" }]
             : []),
         ],
       },
+      { tag: "ul", className: "lobby-seats", children: seatList(state, options.seats) },
+      ...(actions.length > 0
+        ? [{ tag: "div", className: "lobby-actions", children: actions }]
+        : []),
+      ...(hint ? [{ tag: "p", className: "lobby-hint", text: hint }] : []),
+      { tag: "div", className: "lobby-links", children: links },
+    ],
+  };
+
+  if (!options.docked) {
+    return { tag: "div", className: "lobby-room centered", children: [panel] };
+  }
+
+  // The panel stays in the tree while closed; CSS hides it.
+  return {
+    tag: "div",
+    className: options.menuOpen ? "lobby-room docked open" : "lobby-room docked",
+    children: [
       {
-        tag: "div",
-        className: "lobby-players",
-        children: [
-          { tag: "div", className: "lobby-label", text: "Players" },
-          {
-            tag: "ul",
-            className: "lobby-slots",
-            children: [SLOT_HEAD, ...state.players.map(slotRow)],
-          },
-        ],
+        tag: "button",
+        className: `lobby-menu ${state.paused ? "paused" : state.roomStatus}`,
+        text: options.menuOpen ? "Close" : state.paused ? "Paused" : statusText(state),
+        onClick: options.onToggleMenu,
       },
-      { tag: "div", className: "lobby-controls", children: controls },
-      {
-        tag: "div",
-        className: "chat",
-        children: [
-          { tag: "h3", text: "Chat" },
-          { tag: "p", text: "chat coming soon (T30/T36)" },
-        ],
-      },
+      panel,
     ],
   };
 }
