@@ -1,4 +1,5 @@
 import type { PeerMetrics } from "../netplay/metrics";
+import { GAME_FRAME_MS } from "../netplay/pacer";
 import type { PerfSnapshot } from "../netplay/perf";
 import type { ViewNode } from "../ui/view";
 
@@ -15,6 +16,8 @@ export interface NetplayOverlayState {
   status: string;
   /** Local frames whose send time was recorded (RTT sample pool). */
   framesSent: number;
+  /** Felt button delay in frames (T55). */
+  inputLeadFrames?: number;
   /** Tick/rAF telemetry, when a DEV meter is attached (T54). */
   perf?: PerfSnapshot;
   peers: readonly PeerMetrics[];
@@ -106,7 +109,13 @@ export function buildNetplayOverlay(state: NetplayOverlayState): ViewNode {
       {
         tag: "div",
         className: "netplay-frame",
-        text: `frame ${state.frame} · sent ${state.framesSent}`,
+        text:
+          `frame ${state.frame} · sent ${state.framesSent}` +
+          (state.inputLeadFrames === undefined
+            ? ""
+            : ` · input delay ${state.inputLeadFrames}f (${Math.round(
+                state.inputLeadFrames * GAME_FRAME_MS,
+              )}ms)`),
       },
       ...perfRows,
       {

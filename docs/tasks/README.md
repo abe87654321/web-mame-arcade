@@ -180,6 +180,15 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   below the 5–8 ms trigger, so **Option 3 is no-go now**; T45 stays a pilot option for
   ranked/cross-region/weak clients; keep lockstep/rollback and fix cheap visibility/pacing items.
   Report: `core/spike/README.md` → `## T54 profiling`; memo: `docs/tasks/T54-netplay-performance-strategy.md`.
+- [x] **T55 Netplay input delay grows and never recovers (bug)** – the local input schedule ran ahead
+  during any wait and never came back, and the game was clocked by the display's refresh rate. Cap the
+  lead at D, pace by the clock, keep inputs that arrive during boot sync, level rollback peers, and
+  size D from the one-way time. Docs: 03. Depends: T29, T40, T53, T54.
+  Note: simulated at 20 ms RTT, a 144 Hz host against a 60 Hz guest went from 126 ms to 50 ms of button
+  delay in lockstep and from 4254 ms to 34 ms in rollback (`netplay/pacing.test.ts`). This also
+  explains T54's `rtt(ack) = 1897 ms`, which was read as informational. Still to do by hand: the
+  two-machine run with real cores (overlay `input delay`), and the golden/two-tab e2e, which need the
+  gitignored WASM builds and ROMs.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

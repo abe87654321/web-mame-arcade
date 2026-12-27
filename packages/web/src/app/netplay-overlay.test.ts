@@ -72,6 +72,13 @@ describe("buildNetplayOverlay", () => {
     expect(find(tree, "netplay-frame")?.text).toBe("frame 120 · sent 122");
   });
 
+  it("shows the felt input delay when the match reports it (T55)", () => {
+    const tree = buildNetplayOverlay(state({ inputLeadFrames: 3 }));
+    expect(find(tree, "netplay-frame")?.text).toBe(
+      "frame 120 · sent 122 · input delay 3f (50ms)",
+    );
+  });
+
   it("renders one row per peer with rtt, jitter, loss and source counts", () => {
     const tree = buildNetplayOverlay(state());
     const rows = findAll(tree, "netplay-peer");

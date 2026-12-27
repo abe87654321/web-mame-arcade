@@ -18,6 +18,7 @@ import {
   createVideoPublisher,
   createVideoSubscriber,
   defaultIceServers,
+  GAME_FRAME_MS,
   liveKitFactoryFromEnv,
   relayConfigFromEnv,
   type IceServer,
@@ -627,7 +628,10 @@ export function createApp(deps: AppDeps): AppController {
             },
             socketFactory: netplay.socketFactory,
             factory: netplay.factory,
-            now: netplay.now ?? (() => Date.now()),
+            // Monotonic and sub-millisecond: the match paces game frames on it,
+            // independent of the display's refresh rate (T55).
+            now: netplay.now ?? (() => performance.now()),
+            frameMs: GAME_FRAME_MS,
             onStatus: (status) => setStatus(matchStatusText(status)),
             onLobby: renderLobby,
             // Live per-slot scores (T32); names come from the lobby roster.
@@ -673,6 +677,9 @@ export function createApp(deps: AppDeps): AppController {
                         buildNetplayOverlay({
                           frame: snapshot.frame,
                           framesSent: snapshot.framesSent,
+                          ...(snapshot.inputLeadFrames === undefined
+                            ? {}
+                            : { inputLeadFrames: snapshot.inputLeadFrames }),
                           status: matchStatusText(match?.status() ?? "running"),
                           ...(perfMeter ? { perf: perfMeter.snapshot() } : {}),
                           peers: snapshot.peers,

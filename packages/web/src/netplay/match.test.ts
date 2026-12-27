@@ -206,7 +206,7 @@ describe("createMatch", () => {
     match.close();
   });
 
-  it("starts rollback with the fixed two-frame input delay", async () => {
+  it("starts rollback at the two-frame floor when no RTT is measured", async () => {
     const { socket, match } = harness(undefined, { rollback: true });
     await flush();
     socket.emitMessage(JSON.stringify(roomState(0, [0, 1], [1])));
@@ -880,7 +880,7 @@ describe("createMatch", () => {
   it("sizes the input delay from measured peer RTT (T29)", async () => {
     const socket = new FakeWebSocket();
     const pc = new FakePeerConnection();
-    pc.statsRttSeconds = 0.045; // 45 ms → ceil(45/16.67)+1 = 4 frames
+    pc.statsRttSeconds = 0.045; // 45 ms → ceil(22.5/16.67 + 1.5) = 3 frames
     const core = fakeCore();
     const match = createMatch({
       core,
@@ -897,7 +897,7 @@ describe("createMatch", () => {
     expect(jsonSent(socket)).toContainEqual({
       t: "game.start",
       startFrame: 0,
-      inputDelay: 4,
+      inputDelay: 3,
     });
     match.close();
   });
@@ -1059,6 +1059,57 @@ describe("createMatch (live scoreboard, T32)", () => {
     expect(measured.tick.meanMs).toBeGreaterThanOrEqual(10);
     expect(snapshots.length).toBeGreaterThan(0);
     expect(snapshots.at(-1)?.samples).toBe(1);
+    match.close();
+  });
+
+  it("keeps peer inputs that arrive before the boot snapshot (T55)", async () => {
+    const { socket, core, match } = harness(0);
+    await flush();
+    socket.emitMessage(JSON.stringify(roomState(1, [0, 1])));
+    await flush();
+    socket.emitMessage(JSON.stringify({ t: "game.start", startFrame: 0, inputDelay: 0 }));
+    await flush();
+    // The host is already running while we still wait for its boot state. With
+    // more than 8 early frames, no later packet repeats frame 0.
+    for (let f = 0; f < 12; f++) socket.emitMessage(peerPacket(0, f, [0x02]));
+    match.tick(0x01);
+    expect(core.steps).toHaveLength(0);
+
+    socket.emitMessage(
+      JSON.stringify({ t: "state.snapshot", frame: 0, blobUrl: "blob://boot" }),
+    );
+    await flush();
+    match.tick(0x01);
+
+    expect(core.steps[0]).toEqual({ frame: 0, inputs: [0x02, 0x01, 0, 0] });
+    expect(jsonSent(socket).some((m) => m.t === "input.request")).toBe(false);
+    match.close();
+  });
+
+  it("paces by the clock and reports the felt input delay (T55)", async () => {
+    let clock = 0;
+    const snapshots: MetricsSnapshot[] = [];
+    const { socket, core, match } = harness(2, {
+      now: () => clock,
+      frameMs: 1000 / 60,
+      metricsIntervalMs: 0,
+      onMetrics: (snapshot) => snapshots.push(snapshot),
+    });
+    await flush();
+    socket.emitMessage(JSON.stringify(roomState(0, [0])));
+    await flush();
+    socket.emitMessage(JSON.stringify({ t: "game.start", startFrame: 0, inputDelay: 2 }));
+    await flush();
+
+    // One second of a 144 Hz display is still one second of the game.
+    for (let i = 0; i < 144; i++) {
+      clock = (i * 1000) / 144;
+      match.tick(0);
+    }
+
+    expect(core.steps.length).toBeGreaterThanOrEqual(59);
+    expect(core.steps.length).toBeLessThanOrEqual(61);
+    expect(snapshots.at(-1)?.inputLeadFrames).toBe(2);
     match.close();
   });
 

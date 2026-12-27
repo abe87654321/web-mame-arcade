@@ -82,6 +82,8 @@ export type {
   MatchStatus,
   NetplayMatch,
 } from "./match";
+export { createPacer, GAME_FRAME_MS } from "./pacer";
+export type { Pacer } from "./pacer";
 export { createScoreboard, isSampleDue } from "./scoreboard";
 export type { ScoreRow, Scoreboard } from "./scoreboard";
 export {

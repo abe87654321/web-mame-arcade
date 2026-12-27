@@ -67,6 +67,11 @@ export interface MetricsSnapshot {
   frame: number;
   /** Local frames whose send time was recorded (the RTT sample pool). */
   framesSent: number;
+  /**
+   * How many frames our scheduled input runs ahead of the simulation: the
+   * button delay the player feels, 16.7 ms each. Filled in by the match (T55).
+   */
+  inputLeadFrames?: number;
   /** Every peer except our own slot, in ascending slot order. */
   peers: PeerMetrics[];
 }

@@ -20,9 +20,10 @@ import {
   type StateSnapshot,
 } from "@wma/protocol";
 import type { Core } from "../core/types";
-import { selectInputDelay } from "./delay";
+import { selectInputDelay, selectRollbackDelay } from "./delay";
 import { createLockstep, type LockstepDeps, type NetplayLoop } from "./lockstep";
 import { createMetrics, type Metrics, type MetricsSnapshot } from "./metrics";
+import { GAME_FRAME_MS } from "./pacer";
 import type { PerfMeter, PerfSnapshot } from "./perf";
 import { createRollback, type RollbackDegradeReason } from "./rollback";
 import { createSession, type NetplaySession } from "./session";
@@ -85,8 +86,14 @@ export interface MatchDeps {
   game?: MatchGame;
   /** Milliseconds clock, passed through to the lockstep wait timer. */
   now: () => number;
-  /** Local input delay D (docs/03: 2-3); default 2. */
+  /** Local input delay D; by default sized from the lobby RTT (delay.ts). */
   inputDelay?: number;
+  /**
+   * Pace the match to this many ms per game frame (T55). The app always sets
+   * it; without it the loop advances once per `tick`, i.e. at the display's
+   * refresh rate, which is only useful for clock-free tests.
+   */
+  frameMs?: number;
   /** Use rollback instead of delay lockstep (T40, per-game catalogue flag). */
   rollback?: boolean;
   /** Rollback correctable-frame window, 2..8; defaults to 8 (T40). */
@@ -204,8 +211,10 @@ const DEFAULT_METRICS_INTERVAL_MS = 250;
 const DEFAULT_PERF_INTERVAL_MS = 1000;
 /** Milliseconds between a player's own live-score samples (T32). */
 const DEFAULT_SCORE_INTERVAL_MS = 1000;
-/** Rollback keeps the minimum input delay; prediction hides network RTT (T40). */
-const ROLLBACK_INPUT_DELAY = 2;
+/** How often a running rollback match refreshes its peers' RTT (T55). */
+const PEER_LAG_INTERVAL_MS = 1000;
+/** Input packets held for a loop that has not started yet (T55). */
+const MAX_EARLY_PACKETS = 1024;
 /**
  * How long a non-host waits for the host's boot snapshot before starting from
  * its own frozen state (T53, fail-open). The relay is local/LAN in practice, so
@@ -326,6 +335,15 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
   let lastPerfAt: number | null = null;
   /** Per-peer lobby RTT (ms) measured for the adaptive input delay (T29). */
   let measuredRtts: Record<number, number> = {};
+  /** One-way delay per peer in ms while playing, for the rollback sync (T55). */
+  let peerLagMs: Record<number, number> = {};
+  let lastPeerLagAt: number | null = null;
+  /**
+   * Inputs that arrived before our loop existed, keyed by player and newest
+   * frame. The host starts while we still fetch its boot state; dropping its
+   * first frames cost a 2 s stall and a resend at every start (T55).
+   */
+  const earlyInputs = new Map<string, Uint8Array>();
   /** Our own pause intent (tab hidden), and the relay's aggregate (T29). */
   let localPaused = false;
   let relayPaused = false;
@@ -511,6 +529,11 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
         else send();
       },
       now: deps.now,
+      ...(deps.frameMs !== undefined ? { frameMs: deps.frameMs } : {}),
+      peerLagFrames: (slot) => {
+        const lag = peerLagMs[slot];
+        return lag === undefined ? null : lag / (deps.frameMs ?? GAME_FRAME_MS);
+      },
       onStatus: setStatus,
       hash: () => core.hash(),
       ...(deps.hashInterval !== undefined ? { hashInterval: deps.hashInterval } : {}),
@@ -557,6 +580,9 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       }
     }
     lockstep ??= createLockstep(loopDeps);
+    for (const bytes of earlyInputs.values()) lockstep.onBytes(bytes);
+    earlyInputs.clear();
+    lastPeerLagAt = null;
     metrics = createMetrics({ mySlot: self, players, now: deps.now });
     lastMetricsAt = null;
     // T53: the host pins every peer to the state it froze at. Publishing is
@@ -618,13 +644,47 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       .catch((error) => log?.("resync-error", { frame, error: String(error) }));
   }
 
+  /** Refresh the peers' one-way delay for the rollback sync (T55). */
+  function maybeMeasureLag(now: number): void {
+    if (!deps.rollback) return;
+    if (lastPeerLagAt !== null && now - lastPeerLagAt < PEER_LAG_INTERVAL_MS) return;
+    lastPeerLagAt = now;
+    void session
+      .peerRtts()
+      .then((rtts) => {
+        peerLagMs = Object.fromEntries(
+          Object.entries(rtts).map(([slot, rtt]) => [slot, rtt / 2]),
+        );
+      })
+      .catch(() => {
+        // Without an RTT the loop just skips the correction.
+      });
+  }
+
+  /** Hold an input packet until our loop starts (T55). */
+  function holdEarlyInput(bytes: Uint8Array): void {
+    if (closed) return;
+    try {
+      const packet = decodeInput(bytes);
+      const key = `${packet.player}:${packet.firstFrame + packet.inputs.length - 1}`;
+      if (earlyInputs.size < MAX_EARLY_PACKETS) earlyInputs.set(key, bytes);
+    } catch {
+      // Malformed packets are dropped, as in the loop itself.
+    }
+  }
+
   /** Emit a throttled metrics snapshot for the dev overlay (T28). */
   function emitMetrics(now: number): void {
     if (!metrics || !deps.onMetrics) return;
     if (lastMetricsAt !== null && now - lastMetricsAt < metricsIntervalMs) return;
     lastMetricsAt = now;
     try {
-      deps.onMetrics(metrics.snapshot(lockstep ? lockstep.frame() : 0));
+      deps.onMetrics({
+        ...metrics.snapshot(lockstep ? lockstep.frame() : 0),
+        ...(lockstep
+          ? { inputLeadFrames: lockstep.scheduledFrame() - lockstep.frame() }
+          : {}),
+      });
     } catch {
       // Telemetry must never break the animation loop: a dev-overlay render
       // error is swallowed here rather than unwinding through `tick`.
@@ -859,7 +919,8 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
           // Malformed/foreign packets are dropped by the lockstep too.
         }
       }
-      lockstep?.onBytes(bytes);
+      if (lockstep) lockstep.onBytes(bytes);
+      else holdEarlyInput(bytes);
     },
     onDesync: (message) => {
       // Only the host can answer; peers wait for its snapshot (docs/03). The
@@ -957,16 +1018,22 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       return;
     }
     const now = deps.now();
-    // Record when our own frame is scheduled so a later peer ack yields RTT.
-    metrics?.noteLocalFrame(lockstep.scheduledFrame(), now);
+    const firstUnscheduled = lockstep.scheduledFrame();
     // The e2e harness (T26) supplies a deterministic per-slot mask keyed on
     // the frame being scheduled, so the input a frame receives is independent
     // of when this animation tick fired.
     if (inputScript && self !== null) {
-      lockstep.tick(inputScript(self, lockstep.scheduledFrame()));
+      const slot = self;
+      lockstep.tick((frame) => inputScript(slot, frame));
     } else {
       lockstep.tick(localMask);
     }
+    // Record when our own frames were scheduled so a later peer ack yields RTT.
+    // A paced tick may schedule none, one or two.
+    for (let f = firstUnscheduled; f < lockstep.scheduledFrame(); f++) {
+      metrics?.noteLocalFrame(f, now);
+    }
+    maybeMeasureLag(now);
     maybeViewerSnapshot(now);
     maybeSampleScore(now);
     emitMetrics(now);
@@ -991,11 +1058,10 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       // The host sizes D from the lobby RTTs it measured (T29); an explicit
       // `deps.inputDelay` (tests/e2e) overrides it. Every peer steps the agreed
       // value carried by `game.start`, so this stays deterministic.
-      // Rollback hides RTT with prediction, so it keeps the minimum delay; the
-      // RTT-sized delay is only needed by wait-based lockstep (T40).
+      const rtts = Object.values(measuredRtts);
       const delay =
         deps.inputDelay ??
-        (deps.rollback ? ROLLBACK_INPUT_DELAY : selectInputDelay(Object.values(measuredRtts)));
+        (deps.rollback ? selectRollbackDelay(rtts) : selectInputDelay(rtts));
       // T53: capture the frozen boot state before any peer may step. The host
       // broadcasts it right after `game.start` so every peer starts from the
       // same bytes. A driver that cannot save falls back to no barrier.
@@ -1043,6 +1109,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
         if (lastFrame >= 0) session.send({ t: "game.end", frame: lastFrame });
       }
       closed = true;
+      earlyInputs.clear();
       lockstep = null;
       metrics = null;
       bootState = null;
