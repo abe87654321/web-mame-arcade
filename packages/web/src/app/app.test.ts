@@ -427,6 +427,55 @@ describe("createApp", () => {
     app.destroy();
   });
 
+  it("docks the lobby when the match starts and keeps it docked on disconnect", async () => {
+    const socket = new FakeWebSocket();
+    const pc = new FakePeerConnection();
+    const h = harness({
+      relayUrl: "ws://relay.test/ws",
+      token: "jwt",
+      iceServers: [],
+      socketFactory: fakeSocketFactory(socket),
+      factory: fakeRtcFactory([pc]),
+    });
+    const app = createApp({ env: h.env, games: [entry], loadCore: h.loadCore });
+    const roomState = (status: string): string =>
+      JSON.stringify({
+        t: "room.state",
+        room: "abc",
+        self: 0,
+        players: [{ slot: 0, name: "You", ready: false }],
+        game: null,
+        coreHash: null,
+        romHash: null,
+        dips: {},
+        status,
+      });
+    const layout = (): string | undefined => findByClass(h.root, "lobby-room")?.className;
+
+    h.hash.value = "#/game/gridlee/room/abc";
+    h.fire();
+    await flush();
+    socket.open();
+    await flush();
+    socket.emitMessage(roomState("waiting"));
+    await flush();
+    expect(layout()).toBe("lobby-room centered");
+
+    socket.emitMessage(roomState("playing"));
+    await flush();
+    expect(layout()).toBe("lobby-room docked");
+    findByClass(h.root, "lobby-menu")?.click();
+    expect(layout()).toBe("lobby-room docked open");
+    findByClass(h.root, "lobby-menu")?.click();
+    expect(layout()).toBe("lobby-room docked");
+
+    socket.close();
+    await flush();
+    expect(findByClass(h.root, "lobby-menu")?.textContent).toBe("Disconnected");
+    expect(layout()).toBe("lobby-room docked");
+    app.destroy();
+  });
+
   it("returns to the catalogue when the lobby Leave button is clicked", async () => {
     const socket = new FakeWebSocket();
     const pc = new FakePeerConnection();
