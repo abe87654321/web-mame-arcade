@@ -8,11 +8,9 @@
   `/roms/<driver>.zip` from that directory (see `packages/web/vite.config.ts`), and their
   `games.json` entries are marked `romLicensed: false`. Public release of these titles still needs
   signed short-lived URLs (option C) or server-side emulation (option A).
-- **Solo-only local-dev drivers:** `twincobr` lacks `MACHINE_SUPPORTS_SAVE`; `raiden`/`raiden2`
-  are flagged save-capable in MAME but their WASM cores expose an **empty save buffer**
-  (`Core.save()` throws) — a still-open anomaly (T46). All three are catalogued
-  `netplayMode: "none"` / `supportsSave: false` so they cannot netplay or replay (AGENTS.md
-  out-of-scope rule). `gridlee` and `twinbee` are `lockstep`; the T46 scheduler fix
+- **Solo-only drivers:** a driver whose snapshots are not proven complete is catalogued
+  `netplayMode: "none"` / `supportsSave: false`, so it cannot netplay or replay. None is today:
+  `twincobr` was the last (T62). `gridlee` and `twinbee` are `lockstep`; the T46 scheduler fix
   (`docs/03`) makes their snapshot-based recovery reproducible.
 - **MAME licence**: GPL-2.0-or-later. Publish the source of the exact fork commit (incl. netplay patch) we serve.
 - **ROM delivery**: signed short-lived URLs after login; no public listing.

@@ -178,10 +178,10 @@ describe("committed catalogue (packages/web/public/games.json)", () => {
     expect(findGame(games, "gridlee")?.romLicensed).toBe(true);
   });
 
-  it("catalogues twincobr as solo-only (no MACHINE_SUPPORTS_SAVE)", () => {
+  it("catalogues twincobr as lockstep (T62: DSP and CRTC reloads patched)", () => {
     const entry = findGame(games, "twincobr");
-    expect(entry?.supportsSave).toBe(false);
-    expect(entry?.netplayMode).toBe("none");
+    expect(entry?.supportsSave).toBe(true);
+    expect(entry?.netplayMode).toBe("lockstep");
   });
 
   it("catalogues gwar as lockstep (T63: save state and dial patched)", () => {

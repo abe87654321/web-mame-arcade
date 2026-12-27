@@ -133,8 +133,8 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   and it calls the wrong APIs (`m:input()`, `m:step()`). Implement a Lua JSON decode of the closed log,
   correct ioport input injection, and frame-accurate stepping, then un-`fixme` the `e2e/verify.e2e.ts`
   golden (two-slot fixture ready). Docs: 05, contracts/input-log, contracts/scoremap. Depends: T33.
-- [ ] **T62 Netplay for Twin Cobra: make its save state complete, then add `MACHINE_SUPPORTS_SAVE` (gap)** –
-  `twincobr` is catalogued `supportsSave:false` / `netplayMode:"none"`: MAME reports
+- [x] **T62 Netplay for Twin Cobra: make its save state complete, then add `MACHINE_SUPPORTS_SAVE` (gap)** –
+  `twincobr` was catalogued `supportsSave:false` / `netplayMode:"none"`: MAME reports
   `savestate="unsupported"` (flag `0` on the `GAME(...)` lines of `src/mame/toaplan/twincobr.cpp`), and
   the T49 follow-up (`fcc0d1c`, after the T46 fixes) records that its save/load continuation "genuinely
   FAILs". The flag only declares support: the core already returns ~293 KB from `Core.save()` without it.
@@ -157,6 +157,20 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   `WMA_E2E_DRIVERS=twincobr pnpm --filter @wma/e2e test:e2e -g "netplay lockstep"`; (7) only then set
   `supportsSave:true` / `netplayMode:"lockstep"` and update what says solo-only: `catalogue.test.ts`,
   `core/drivers.sh`, `README.md`, docs/07.
+  Finding: no save item was missing. Three things went wrong around a load:
+  (a) `toaplan_dsp_device::device_post_load` re-drove the DSP and halt lines, although the CPUs save their
+  line state, so every load queued events the uninterrupted machine never had (`0016`); (b) the HD6845S
+  reconfigured its screen after a load, re-arming the saved screen timers in another order (`0017`);
+  (c) the boot snapshot (T53) was taken at time 0, with the reset's temporary timers still pending. A load
+  discards those, which also wedges the affected input lines' event queues, so the second peer desynced from
+  frame 60 on and every resync failed. `netplay.cpp` now runs due timers before save, load and hash.
+  `0015` adds the flag (`twincobr` only). (c) does not show at a non-zero `WMA_SI_BOOT`; use `WMA_SI_BOOT=0`.
+  Evidence (core `b00b36ff`, real ROM set matching `romHash`): save-integrity PASSes at boot/span 0/120,
+  120/120 and 1800/600, and at 2000/600 with both players in play (`WMA_SI_FIXTURE=1`); reloads at 16 points
+  between frames 1987 and 2542 and a load into a freshly booted peer match on every frame; the two-tab
+  lockstep run agrees on every hash to frame 2280 (`WMA_E2E_HASHES=38`), with both players flying from about
+  frame 2000. Controls: the unpatched core fails 120/1 and all 16 reloads; without (c), 0/120 fails.
+  Not run: `tc netem`, and two separate machines.
   Out of scope: rollback (T40 measured 17.06 ms per tick against the 16 ms gate); player 2's live score
   (the scoremap has slot 0 only); verified scores (T48).
   Docs: 01, 02, 03. Runbook: T51 below. Depends: T46, T49, T51.

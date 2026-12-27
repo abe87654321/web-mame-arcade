@@ -99,11 +99,16 @@ async function canvasSignature(page: Page): Promise<string> {
 /**
  * Sample the canvas for a while and return how many distinct frames were
  * presented. Catches "audio keeps playing but video froze" (T40): the emulated
- * state and hashes advance, yet the OSD never commits a new texture.
+ * state and hashes advance, yet the OSD never commits a new texture. Some games
+ * boot on a static screen (twincobr's RAM check), so a single picture keeps being
+ * sampled until it changes or the match has produced its hashes.
  */
-async function distinctCanvasFrames(page: Page): Promise<number> {
+async function distinctCanvasFrames(
+  page: Page,
+  matchRunning: () => boolean,
+): Promise<number> {
   const seen = new Set<string>();
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 5 || (seen.size < 2 && matchRunning()); i++) {
     seen.add(await canvasSignature(page));
     await page.waitForTimeout(1500);
   }
@@ -219,15 +224,18 @@ function defineNetplaySuite(
       // (rygar's attract screen, for example) can legitimately sit on one
       // static picture later, which would make a post-hash sample a false
       // negative. Both peers must still show distinct frames overall.
+      let running = true;
       const canvasSample = Promise.all([
-        distinctCanvasFrames(p1),
-        distinctCanvasFrames(p2),
+        distinctCanvasFrames(p1, () => running),
+        distinctCanvasFrames(p2, () => running),
       ]);
 
       await Promise.all([
         awaitHashes(p1, h1, MIN_HASHES, 300_000),
         awaitHashes(p2, h2, MIN_HASHES, 300_000),
-      ]);
+      ]).finally(() => {
+        running = false;
+      });
 
       expect(d1, "p1 saw a desync").toEqual([]);
       expect(d2, "p2 saw a desync").toEqual([]);
