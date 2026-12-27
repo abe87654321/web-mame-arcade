@@ -11,6 +11,8 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: ".",
   testMatch: "**/*.e2e.ts",
+  // Runs with its own flags: `pnpm --filter @wma/e2e test:stream` (T56).
+  testIgnore: "**/stream.e2e.ts",
   timeout: 600_000,
   expect: { timeout: 20_000 },
   fullyParallel: false,

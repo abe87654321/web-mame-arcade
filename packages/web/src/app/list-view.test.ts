@@ -61,6 +61,19 @@ describe("buildList", () => {
     expect(findAll(tree, "play-online")).toHaveLength(0);
   });
 
+  it("offers streaming for any multiplayer game, even without netplay (T56)", () => {
+    const onStreamOnline = vi.fn();
+    const none: GameEntry = { ...entry, netplayMode: "none" };
+    const solo: GameEntry = { ...entry, maxPlayers: 1 };
+    const [first, second] = findAll(
+      buildList([none, solo], { onSelect: vi.fn(), onStreamOnline }),
+      "game",
+    );
+    findAll(first!, "play-online")[0]?.onClick?.();
+    expect(onStreamOnline).toHaveBeenCalledWith("gridlee");
+    expect(findAll(second!, "play-online")).toHaveLength(0);
+  });
+
   it("renders every game", () => {
     const second: GameEntry = { ...entry, driver: "pacman", title: "Pac-Man" };
     const tree = buildList([entry, second], { onSelect: vi.fn() });

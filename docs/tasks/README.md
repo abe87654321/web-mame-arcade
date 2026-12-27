@@ -189,6 +189,11 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   explains T54's `rtt(ack) = 1897 ms`, which was read as informational. Still to do by hand: the
   two-machine run with real cores (overlay `input delay`), and the golden/two-tab e2e, which need the
   gitignored WASM builds and ROMs.
+- [x] **T56 Stream play (Steam Remote Play Together model)** – one browser hosts the only copy of the
+  game; guests get its picture and sound over WebRTC and send their buttons. Separate route and relay
+  room, so lockstep/rollback are unchanged. Test: `pnpm --filter @wma/e2e test:stream` (no core or ROM
+  needed). Docs: 04, contracts/ws-messages. Depends: T23, T41.
+  Note: tested with a stand-in core only; a run with a real core on two machines is still to do.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

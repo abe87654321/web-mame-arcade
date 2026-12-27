@@ -84,6 +84,15 @@ export type {
 } from "./match";
 export { createPacer, GAME_FRAME_MS } from "./pacer";
 export type { Pacer } from "./pacer";
+export { createStream, streamRoomId } from "./stream";
+export type {
+  Stream,
+  StreamDeps,
+  StreamPeerConnection,
+  StreamRole,
+  StreamState,
+  StreamStatus,
+} from "./stream";
 export { createScoreboard, isSampleDue } from "./scoreboard";
 export type { ScoreRow, Scoreboard } from "./scoreboard";
 export {

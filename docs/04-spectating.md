@@ -15,6 +15,19 @@
   subscribe-only) and the web taps MAME's audio into the published stream. Egress → HLS **and
   simulcast** are **deferred** to a later task; only the direct LiveKit server runs today (`deploy/`).
 
+## Stream play (T56) – playing over video
+- Route `#/game/<driver>/room/<room>/stream`, or "Stream online" in the game list. This is the Steam
+  Remote Play Together model: the lowest slot in the room is the host and runs the only copy of the
+  game. Guests load no core and no ROM. They send buttons over an unreliable data channel and watch
+  the host's canvas and audio over the same peer-to-peer WebRTC connection.
+- It cannot desync and needs no save states, so it is offered for `netplayMode: "none"` games too.
+- Delay: the host has none added. A guest waits a full round trip plus capture, encode, decode and
+  display. `e2e/stream.e2e.ts` measured a median of 74 ms with no network (software rendering, two
+  pages on one 4-core machine); add the ping. Lockstep and rollback only wait on the one-way time, so
+  prefer them where the game supports them.
+- The host must keep its tab visible. There is no input log, so these games never reach the
+  leaderboard.
+
 ## Viewer UI
 Player names, live score overlay, chat (same WS), viewer count, "watch from start".
 

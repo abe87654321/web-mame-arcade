@@ -4,11 +4,20 @@ import {
   parseRoute,
   replayHref,
   startRouter,
+  streamHref,
   watchHref,
   type RouterTarget,
 } from "./router";
 
 describe("parseRoute", () => {
+  it("round-trips a stream-play link (T56)", () => {
+    expect(parseRoute(streamHref("gridlee", "abc123"))).toEqual({
+      kind: "stream",
+      driver: "gridlee",
+      room: "abc123",
+    });
+  });
+
   it("maps the root to the list", () => {
     expect(parseRoute("#/")).toEqual({ kind: "list" });
     expect(parseRoute("#")).toEqual({ kind: "list" });

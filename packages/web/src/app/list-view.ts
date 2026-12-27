@@ -11,6 +11,11 @@ export interface ListViewOptions {
   onSelect: (driver: string) => void;
   /** When set, games that support netplay also get a "Play online" button. */
   onPlayOnline?: (driver: string) => void;
+  /**
+   * When set, every multiplayer game gets a "Stream online" button (T56). It
+   * does not depend on `netplayMode`: only the host runs the game.
+   */
+  onStreamOnline?: (driver: string) => void;
 }
 
 function describe(game: GameEntry): string {
@@ -47,6 +52,16 @@ export function buildList(
                     className: "play-online",
                     text: "Play online",
                     onClick: () => options.onPlayOnline?.(game.driver),
+                  } satisfies ViewNode,
+                ]
+              : []),
+            ...(options.onStreamOnline && game.maxPlayers > 1
+              ? [
+                  {
+                    tag: "button",
+                    className: "play-online",
+                    text: "Stream online",
+                    onClick: () => options.onStreamOnline?.(game.driver),
                   } satisfies ViewNode,
                 ]
               : []),
