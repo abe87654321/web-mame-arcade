@@ -76,29 +76,6 @@
       }
       /* Overlays: the canvas fills the viewport, so the lobby/status must float
          on top of it rather than flow below it. */
-      /* The play page (lobby, controls, scores) sits on the black game screen,
-         so it re-maps the paper tokens to a dark set in the same warm hues. */
-      .lobby-host,
-      .controls-host,
-      .scoreboard-host {
-        --surface: #1d1411;
-        --surface-raised: #2b1f1a;
-        --surface-warm: #2b1f1a;
-        --fg: #fff4e6;
-        --fg-2: #d8c3b2;
-        --muted: #b39c8b;
-        --border: #47352c;
-        --border-soft: #38291f;
-        --border-strong: #6b5143;
-        --accent-text: #ff8a5c;
-        --success: #63c97a;
-        --danger: #ff7a68;
-        --elev-raised: 0 16px 48px rgba(0, 0, 0, 0.55);
-        --elev-control: none;
-        --dither-dots: none;
-        --font-display: var(--font-body);
-        color-scheme: dark;
-      }
       /* Controls panel (T12): assign keyboard/gamepads per player, rebind keys. */
       .controls-host {
         position: fixed;
@@ -173,7 +150,7 @@
         padding: 16px;
         box-sizing: border-box;
         overflow: auto;
-        background: rgba(10, 6, 4, 0.72);
+        background: rgba(0, 0, 0, 0.55);
       }
       /* During a match: a corner button that opens the same panel. */
       .lobby-room.docked {
@@ -194,12 +171,13 @@
         max-width: 100%;
         margin: auto; /* centres, and still scrolls when the screen is short */
         box-sizing: border-box;
-        padding: 24px;
+        --pad: 24px;
+        padding: var(--pad);
         background: var(--surface);
         color: var(--fg);
         font: 15px/1.45 var(--font-body);
         border: 1px solid var(--border);
-        border-radius: 16px;
+        border-radius: var(--radius-md);
         box-shadow: var(--elev-raised);
       }
       .docked .lobby {
@@ -207,30 +185,40 @@
         max-width: calc(100vw - 24px);
         max-height: calc(100vh - 72px);
         margin: 0;
-        padding: 16px;
+        --pad: 16px;
         overflow: auto;
       }
+      /* Header band: the warm marquee carries the 1-bit dithered dot field. */
       .lobby-head {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 6px 14px;
-        margin-bottom: 20px;
+        margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) var(--pad);
+        padding: 14px var(--pad);
+        background-color: var(--surface-warm);
+        background-image: var(--dither-dots);
+        background-size: var(--dither-size);
+        border-bottom: 1px solid var(--border);
+        border-radius: 7px 7px 0 0;
       }
       .lobby-title {
         margin: 0;
         flex: 1 1 auto;
-        font-size: 26px;
-        font-weight: 800;
+        font-family: var(--font-display);
+        font-size: 22px;
+        font-weight: 700;
         line-height: 1.2;
-        letter-spacing: -0.01em;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
         overflow-wrap: anywhere;
       }
       .docked .lobby-head {
-        margin-bottom: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
       }
       .docked .lobby-title {
-        font-size: 18px;
+        font-size: 16px;
       }
       /* Status lamps: always a dot plus text, never colour alone. */
       .lobby-status,
@@ -287,18 +275,20 @@
         min-width: 0;
         box-sizing: border-box;
         padding: 14px;
-        background: var(--surface-raised);
+        background: var(--surface);
         border: 1px solid var(--border);
-        border-radius: 12px;
+        border-radius: var(--radius-md);
       }
       .seat.self {
-        border-color: var(--accent-text);
+        background: rgba(255, 220, 168, 0.4);
+        border-color: var(--accent);
       }
       .seat-id {
         grid-area: id;
         padding: 2px 8px;
         border-radius: 6px;
-        background: var(--border);
+        background: var(--border-soft);
+        font-family: var(--font-mono);
         font-size: 13px;
         font-weight: 700;
       }
@@ -325,7 +315,7 @@
         grid-area: state;
       }
       .ready.on {
-        color: var(--success);
+        color: var(--success-edge);
       }
       .ready.off::before {
         background: transparent;
@@ -400,15 +390,19 @@
         min-height: 46px;
         padding: 8px 12px;
         white-space: nowrap;
-        font-size: 15px;
+        font-family: var(--font-mono);
+        font-size: 14px;
         font-weight: 700;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
         color: var(--fg);
-        background: var(--surface-raised);
+        background: var(--surface);
         border: 1px solid var(--border-strong);
-        border-radius: 10px;
+        border-radius: var(--radius-sm);
+        box-shadow: var(--elev-control);
       }
       .lobby-actions button:hover:not(:disabled) {
-        background: var(--border);
+        background: var(--surface-warm);
       }
       .lobby-actions .primary {
         flex: 1.5;
@@ -425,10 +419,11 @@
         color: var(--muted);
         background: transparent;
         border: 1px dashed var(--border-strong);
+        box-shadow: none;
       }
       .lobby button:focus-visible,
       .lobby-menu:focus-visible {
-        outline: 2px solid var(--accent-text);
+        outline: 2px solid var(--accent);
         outline-offset: 2px;
       }
       .lobby-hint {
@@ -455,7 +450,7 @@
       }
       .lobby-links button:hover {
         color: var(--fg);
-        background: var(--surface-raised);
+        background: var(--surface-warm);
       }
       .lobby-menu {
         min-height: 40px;
@@ -464,10 +459,11 @@
         color: var(--fg);
         background: var(--surface);
         border: 1px solid var(--border);
-        border-radius: 10px;
+        border-radius: var(--radius-md);
+        box-shadow: var(--elev-control);
       }
       .lobby-menu:hover {
-        background: var(--surface-raised);
+        background: var(--surface-warm);
       }
       /* Live viewer overlay (T31): a compact fixed panel over the canvas. */
       .viewer-host {
@@ -692,7 +688,7 @@
         font-size: 15px;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
-        color: var(--accent-text);
+        color: var(--accent);
       }
       .scoreboard-empty {
         font-size: 12px;
@@ -966,7 +962,7 @@
       }
       @media (max-width: 420px) {
         .centered .lobby {
-          padding: 18px;
+          --pad: 18px;
         }
         .centered .lobby-seats {
           grid-template-columns: 1fr;
@@ -988,14 +984,15 @@
       }
       @media (max-height: 460px) {
         .centered .lobby {
-          padding: 16px 20px;
+          --pad: 16px;
         }
-        .centered .lobby-head,
+        .centered .lobby-head {
+          padding-top: 8px;
+          padding-bottom: 8px;
+        }
         .centered .seat-name {
-          margin-bottom: 0;
           margin-top: 0;
         }
-        .centered .lobby-seats,
         .centered .lobby-actions {
           margin-top: 12px;
         }
