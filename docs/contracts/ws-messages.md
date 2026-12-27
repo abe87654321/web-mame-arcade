@@ -50,6 +50,11 @@ rejected. `input` is binary and deliberately **not** in the JSON union — tag i
 - Negotiation (docs/03): the lower slot of a pair offers, the higher answers; the offerer creates the
   data channel with `{ ordered: false, maxRetransmits: 0 }`.
 
+- Stream play (T56) uses the same message in its own room, `<room>~stream`. A `rtc.signal` with
+  neither `sdp` nor `candidate` asks the host for a fresh offer: a guest sends it when it joins, when
+  the host returns, and when its connection fails. The guest's answer carries the offer's session id
+  in an `a=x-wma-offer:` SDP line, so the host can ignore an answer to an offer it has replaced.
+
 ## Pinned in T24
 - `game.start` is sent host → relay; the relay verifies the sender is the **lowest occupied
   player slot** (`not_host` otherwise, `already_started` if the room already started), records

@@ -58,6 +58,22 @@
         object-fit: contain;
         image-rendering: pixelated;
       }
+      /* A stream-play guest sees the host's picture instead (T56). */
+      .stream-video {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        object-fit: contain;
+      }
+      .stream-picture {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        object-fit: contain;
+        background: var(--canvas);
+        image-rendering: pixelated;
+      }
       /* Overlays: the canvas fills the viewport, so the lobby/status must float
          on top of it rather than flow below it. */
       .lobby-host {
@@ -632,12 +648,18 @@
         color: var(--muted);
         padding: 4px 6px;
       }
+      .stream-delay,
+      .stream-hint {
+        margin: 0;
+        padding: 10px 14px 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
       .viewer-controls {
         display: flex;
         padding: 10px 14px 12px;
       }
-      .viewer-controls .leave {
-        margin-left: auto;
+      .viewer-controls .btn {
         font-family: var(--font-mono);
         font-size: 11px;
         font-weight: 700;
@@ -650,7 +672,10 @@
         color: var(--muted);
         cursor: pointer;
       }
-      .viewer-controls .leave:hover {
+      .viewer-controls .leave {
+        margin-left: auto;
+      }
+      .viewer-controls .btn:hover {
         color: var(--accent);
         background: rgba(210, 75, 31, 0.06);
       }

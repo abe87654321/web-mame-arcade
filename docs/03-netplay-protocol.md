@@ -48,16 +48,35 @@ Start with delay-based lockstep; add rollback per game once stable.
   never requested and never stepped.
 
 ## Lockstep loop, per frame N
-1. Read local controls, schedule them for frame N + D (D = 2-3, tuned from measured RTT).
+0. Ask the pacer whether a game frame is owed (T55, below); if not, do nothing this callback.
+1. Read local controls, schedule them for frame N + D (D = 2-7, sized from measured RTT).
 2. Send to all peers and to the relay.
 3. When all players' inputs for N are present: `core.step(N, inputs)`.
 4. Late input → wait. After 2 s without input → show "waiting for player", pause.
 
+## Pacing and the schedule lead (T55)
+The button delay a player feels is the **schedule lead**: how many frames our newest scheduled input
+is ahead of the frame being simulated. Three rules keep it at D for the whole match:
+- **The lead is capped at D.** While the loop waits it may schedule one extra frame, no more
+  (`maxLookahead = D + 1`). It used to grow to 8 frames (lockstep) or 256 (rollback) during any wait
+  and nothing shrank it, so one slow start or hiccup became lag for the rest of the match.
+- **Frames are paced by the clock, not by `requestAnimationFrame`** (`netplay/pacer.ts`, 60 Hz). A
+  144 Hz display neither runs the game fast nor races ahead of a 60 Hz peer. The clock decides only
+  *when* a frame runs and never reaches `core.step`. A stall forgives the backlog, so a late packet
+  shifts that peer slightly later instead of causing a fast-forward burst.
+- **Early inputs are kept.** Packets that arrive while a peer still loads the boot snapshot are held
+  and replayed into its loop; dropping them forced a 2 s stall and a resend at every start.
+
+In rollback the peer that runs ahead also gives up one frame at a time until both are level. It uses
+the peer's packets and half the live `getStats` RTT. Otherwise it would rewind up to a full window on
+every remote button change. `netplay/pacing.test.ts` checks all of this with the real loops over a
+simulated network. The DEV overlay shows the live value as `input delay`.
+
 ## Adaptive input delay (T29)
 D is chosen **once, in the lobby, by the host**, from the round-trip time to every peer
 (`RTCPeerConnection.getStats`, the nominated succeeded `candidate-pair`) — never mid-game, so
-the frame schedule is fixed for the whole match. The host picks the worst peer's RTT rounded up
-to whole 60 Hz frames plus one frame of headroom, clamped to `[2, 6]`, and announces it in
+the frame schedule is fixed for the whole match. The host picks the worst peer's one-way
+time (RTT / 2) plus 1.5 frames of margin, rounded up and clamped to `[2, 7]`, and announces it in
 `game.start`; every peer steps that agreed value, so it stays deterministic. An explicit
 override (tests/e2e) wins over the measurement. `ack_frame` remains play-time telemetry
 (`docs/contracts/input-packet.md`), not the lobby measurement.
@@ -85,8 +104,10 @@ Predict missing remote input = that player's last **confirmed** mask; save state
 mismatch load the state from just before the first wrong frame and re-simulate through the last stepped
 frame in one browser tick. Enabled per game with `netplayMode: "rollback"`.
 
-- **Delay.** Rollback keeps `inputDelay = 2` (announced by the host in `game.start`). Prediction hides
-  the rest of the RTT, so the RTT-sized delay used by wait-based lockstep would only add felt latency.
+- **Delay.** Rollback uses one frame less than lockstep would, at least 2 (announced by the host in
+  `game.start`); prediction hides the rest. The earlier fixed `inputDelay = 2` made both peers rewind
+  on every button change from about 100 ms RTT, and replaying one frame per tick then cost more time
+  than the shorter delay saved (T55).
 - **Window.** The correctable window is 2..8 frames (`rollbackWindow`, default 8). A correction for
   frame `F` needs the snapshot labelled `F - 1`; the loop keeps `window + 1` recent states plus the
   boot state, and never runs more than `window` frames ahead of the slowest confirmed peer. That bound

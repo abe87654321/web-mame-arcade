@@ -1,0 +1,381 @@
+import { describe, expect, it, vi } from "vitest";
+import type { FrameInputs } from "../core/types";
+import { buildInputPacket } from "./inputs";
+import { createEncoder } from "./pyrowave";
+import {
+  createGuestInput,
+  createStream,
+  type StreamDeps,
+  type StreamPeerConnection,
+  type StreamRole,
+  type StreamState,
+} from "./stream";
+import { decodeInput } from "@wma/protocol";
+import {
+  FakeDataChannel,
+  FakePeerConnection,
+  FakeWebSocket,
+  fakeSocketFactory,
+} from "./test-fakes";
+import type { SessionDescriptionLike } from "./types";
+
+let sessions = 0;
+
+class FakeStreamPc extends FakePeerConnection {
+  readonly id = String(++sessions);
+  ontrack: StreamPeerConnection["ontrack"] = null;
+  onconnectionstatechange: (() => void) | null = null;
+  readonly senders: Record<string, { track: unknown; params: RTCRtpSendParameters }> = {};
+
+  addTransceiver(kind: "video" | "audio") {
+    const entry = {
+      track: null as unknown,
+      params: { encodings: [{}] } as unknown as RTCRtpSendParameters,
+    };
+    this.senders[kind] = entry;
+    return {
+      sender: {
+        replaceTrack: async (track: unknown) => {
+          entry.track = track;
+        },
+        getParameters: () => entry.params,
+        setParameters: async (params: RTCRtpSendParameters) => {
+          entry.params = params;
+        },
+      },
+    };
+  }
+
+  override async createOffer(): Promise<SessionDescriptionLike> {
+    return { type: "offer", sdp: `v=0\r\no=- ${this.id} 2 IN IP4 127.0.0.1\r\n` };
+  }
+
+  override async createAnswer(): Promise<SessionDescriptionLike> {
+    return { type: "answer", sdp: `v=0\r\no=- ${this.id} 2 IN IP4 127.0.0.1\r\n` };
+  }
+}
+
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
+
+function harness(overrides: Partial<StreamDeps> = {}) {
+  const socket = new FakeWebSocket();
+  const pcs: FakeStreamPc[] = [];
+  const roles: StreamRole[] = [];
+  const states: StreamState[] = [];
+  let time = 0;
+  const stream = createStream({
+    config: { relayUrl: "ws://relay.test/ws", token: "jwt", room: "r", iceServers: [] },
+    socketFactory: fakeSocketFactory(socket),
+    createPeerConnection: () => {
+      const pc = new FakeStreamPc();
+      pcs.push(pc);
+      return pc as unknown as StreamPeerConnection;
+    },
+    now: () => time,
+    getVideoTrack: () => ({ kind: "video" }) as MediaStreamTrack,
+    getAudioTrack: () => null,
+    onRole: (role) => roles.push(role),
+    onState: (state) => states.push(state),
+    ...overrides,
+  });
+  socket.open();
+  const receive = async (message: Record<string, unknown>): Promise<void> => {
+    socket.emitMessage(JSON.stringify(message));
+    await flush();
+  };
+  return {
+    socket,
+    pcs,
+    roles,
+    states,
+    stream,
+    receive,
+    room: (self: number, slots: number[]) =>
+      receive({
+        t: "room.state",
+        room: "r~stream",
+        self,
+        players: slots.map((slot) => ({ slot, name: `p${slot}`, ready: false })),
+        game: null,
+        coreHash: null,
+        romHash: null,
+        dips: {},
+        status: "waiting",
+      }),
+    signals: () =>
+      socket.sent
+        .filter((m): m is string => typeof m === "string")
+        .map((m) => JSON.parse(m) as { t: string; to?: number; sdp?: SessionDescriptionLike })
+        .filter((m) => m.t === "rtc.signal"),
+    advance: (ms: number) => {
+      time += ms;
+    },
+  };
+}
+
+function buttons(sample: number, masks: number[]): ArrayBuffer {
+  return buildInputPacket({ player: 1, ackFrame: 0, frames: masks, endFrame: sample })
+    .buffer as ArrayBuffer;
+}
+
+function recorder() {
+  const steps: { frame: number; inputs: FrameInputs }[] = [];
+  return {
+    steps,
+    step: (frame: number, inputs: FrameInputs) => {
+      steps.push({ frame, inputs });
+    },
+  };
+}
+
+describe("createStream host", () => {
+  it("joins a separate room, hosts as the lowest slot and offers on request", async () => {
+    const h = harness();
+    expect(JSON.parse(h.socket.sent[0] as string)).toMatchObject({ room: "r~stream" });
+    await h.room(0, [0]);
+    expect(h.roles).toEqual(["host"]);
+    expect(h.stream.state().status).toBe("waiting-for-guests");
+
+    await h.room(0, [0, 1]);
+    await h.receive({ t: "rtc.signal", from: 1, to: 0 });
+
+    expect(h.signals()).toHaveLength(1);
+    expect(h.signals()[0]).toMatchObject({ to: 1, sdp: { type: "offer" } });
+    expect(h.pcs[0]!.senders.video!.track).toMatchObject({ contentHint: "motion" });
+    h.pcs[0]!.dataChannels[0]!.open();
+    expect(h.stream.state().status).toBe("playing");
+    expect(h.pcs[0]!.senders.video!.params.degradationPreference).toBe("maintain-framerate");
+  });
+
+  it("steps one game with its own and the guest's buttons, paced at 60 Hz", async () => {
+    const h = harness();
+    await h.room(0, [0, 1]);
+    const core = recorder();
+    h.stream.setCore(core);
+    h.pcs[0]!.dataChannels[0]!.emitMessage(buttons(0, [0x20]));
+
+    // One second of a 144 Hz display.
+    for (let i = 0; i < 144; i++) {
+      h.stream.tick(0x01);
+      h.advance(1000 / 144);
+    }
+
+    expect(core.steps[0]).toEqual({ frame: 0, inputs: [0x01, 0x20, 0, 0] });
+    expect(core.steps.length).toBeGreaterThanOrEqual(59);
+    expect(core.steps.length).toBeLessThanOrEqual(61);
+    expect(core.steps.map((s) => s.frame)).toEqual(core.steps.map((_, i) => i));
+  });
+
+  it("attaches audio that starts after the guest connected", async () => {
+    let audio: MediaStreamTrack | null = null;
+    const h = harness({ getAudioTrack: () => audio });
+    await h.room(0, [0, 1]);
+    h.stream.tick(0);
+    expect(h.pcs[0]!.senders.audio!.track).toBeNull();
+    audio = { kind: "audio" } as MediaStreamTrack;
+    h.advance(1000);
+    h.stream.tick(0);
+    expect(h.pcs[0]!.senders.audio!.track).toBe(audio);
+  });
+
+  it("ignores an answer to an offer it has replaced", async () => {
+    const h = harness();
+    await h.room(0, [0, 1]);
+    await h.receive({ t: "rtc.signal", from: 1, to: 0 }); // the guest reloaded
+    expect(h.pcs).toHaveLength(2);
+    expect(h.pcs[0]!.closes).toBe(1);
+    const answerTo = (pc: FakeStreamPc) => ({
+      t: "rtc.signal",
+      from: 1,
+      to: 0,
+      sdp: { type: "answer", sdp: `v=0\r\na=x-wma-offer:${pc.id}\r\n` },
+    });
+    await h.receive(answerTo(h.pcs[0]!));
+    expect(h.pcs[1]!.remoteDescriptions).toHaveLength(0);
+    await h.receive(answerTo(h.pcs[1]!));
+    expect(h.pcs[1]!.remoteDescriptions).toHaveLength(1);
+  });
+
+  it("drops a guest that leaves, with its buttons", async () => {
+    const h = harness();
+    await h.room(0, [0, 1]);
+    const core = recorder();
+    h.stream.setCore(core);
+    h.pcs[0]!.dataChannels[0]!.emitMessage(buttons(0, [0x20]));
+    await h.room(0, [0]);
+    h.stream.tick(0);
+    expect(h.pcs[0]!.closes).toBe(1);
+    expect(core.steps[0]?.inputs).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe("createStream guest", () => {
+  async function connected() {
+    const onTrack = vi.fn();
+    const h = harness({ onTrack });
+    await h.room(1, [0, 1]);
+    const offer = {
+      t: "rtc.signal",
+      from: 0,
+      to: 1,
+      sdp: { type: "offer", sdp: "v=0\r\no=- 777 2 IN IP4 127.0.0.1\r\n" },
+    };
+    await h.receive(offer);
+    return { h, onTrack, offer };
+  }
+
+  it("asks for an offer and tags its answer with it", async () => {
+    const { h } = await connected();
+    expect(h.roles).toEqual(["guest"]);
+    expect(h.signals()[0]).toEqual({ t: "rtc.signal", to: 0 });
+    expect(h.signals()[1]?.sdp?.sdp).toContain("a=x-wma-offer:777\r\n");
+  });
+
+  it("shows the host's tracks unbuffered and sends its buttons", async () => {
+    const { h, onTrack } = await connected();
+    const receiver = { jitterBufferTarget: null, playoutDelayHint: null };
+    const track = { kind: "video" } as MediaStreamTrack;
+    h.pcs[0]!.ontrack?.({ track, receiver });
+    expect(receiver).toEqual({ jitterBufferTarget: 0, playoutDelayHint: 0 });
+    expect(onTrack).toHaveBeenCalledWith(track);
+    expect(h.stream.state().status).toBe("playing");
+
+    const channel = new FakeDataChannel("stream-input");
+    h.pcs[0]!.emitDataChannel(channel);
+    channel.open();
+    h.stream.tick(0x10);
+    const packet = decodeInput(new Uint8Array(channel.sent.at(-1)!));
+    expect(packet.player).toBe(1);
+    expect(packet.inputs.at(-1)).toBe(0x10);
+  });
+
+  it("asks again when the connection fails or the host returns", async () => {
+    const { h, offer } = await connected();
+    const asks = () => h.signals().filter((s) => !s.sdp).length;
+    h.pcs[0]!.connectionState = "failed";
+    h.pcs[0]!.onconnectionstatechange?.();
+    expect(asks()).toBe(2);
+
+    await h.room(1, [1]);
+    expect(h.stream.state().status).toBe("waiting-for-host");
+    await h.room(1, [0, 1]);
+    expect(asks()).toBe(3);
+    await h.receive(offer);
+    expect(h.pcs).toHaveLength(2);
+    // The guest never turns into a host while it waits.
+    expect(h.roles).toEqual(["guest"]);
+  });
+});
+
+describe("createGuestInput", () => {
+  const bytes = (sample: number, masks: number[]) => new Uint8Array(buttons(sample, masks));
+
+  it("latches a tap that fits between two game frames", () => {
+    const input = createGuestInput(() => 0);
+    input.onBytes(bytes(1, [0x10, 0]));
+    expect(input.take()).toBe(0x10);
+    expect(input.take()).toBe(0);
+  });
+
+  it("recovers lost samples and ignores repeated or late ones", () => {
+    const input = createGuestInput(() => 0);
+    input.onBytes(bytes(0, [0]));
+    input.onBytes(bytes(3, [0, 0x10, 0, 0]));
+    expect(input.take()).toBe(0x10);
+    input.onBytes(bytes(2, [0, 0x10, 0]));
+    expect(input.take()).toBe(0);
+  });
+
+  it("releases the buttons of a guest that goes silent", () => {
+    let time = 0;
+    const input = createGuestInput(() => time);
+    input.onBytes(bytes(0, [0x10]));
+    expect(input.take()).toBe(0x10);
+    time = 501;
+    expect(input.take()).toBe(0);
+  });
+});
+
+describe("PyroWave picture", () => {
+  const video = { kind: "video" } as MediaStreamTrack;
+  function fakePicture() {
+    const limits: number[] = [];
+    return {
+      limits,
+      encode: (maxBytes: number, done: (packets: Uint8Array[]) => void) => {
+        limits.push(maxBytes);
+        done([new Uint8Array(8), new Uint8Array(12)]);
+      },
+      show: vi.fn(),
+      delayMs: () => 5,
+      stop: vi.fn(),
+    };
+  }
+
+  it("replaces a guest's video while its picture channel is open", async () => {
+    const picture = fakePicture();
+    const h = harness({ picture, getVideoTrack: () => video });
+    await h.room(0, [0, 1]);
+    const core = recorder();
+    h.stream.setCore(core);
+    h.stream.tick(0);
+    expect(picture.limits).toHaveLength(0); // nobody asked for it
+
+    const channel = Object.assign(new FakeDataChannel("stream-picture"), { bufferedAmount: 0 });
+    channel.open();
+    h.pcs[0]!.emitDataChannel(channel);
+    expect(h.pcs[0]!.senders.video!.track).toBeNull();
+    h.advance(17);
+    h.stream.tick(0);
+    expect(channel.sent).toHaveLength(2);
+
+    // A full queue means the network is behind: skip this frame, shrink the next.
+    channel.bufferedAmount = 1_000_000;
+    h.advance(17);
+    h.stream.tick(0);
+    expect(channel.sent).toHaveLength(2);
+    channel.bufferedAmount = 0;
+    h.advance(17);
+    h.stream.tick(0);
+    expect(channel.sent).toHaveLength(4);
+    expect(picture.limits.at(-1)!).toBeLessThan(picture.limits[0]!);
+
+    channel.remoteClose();
+    expect(h.pcs[0]!.senders.video!.track).toBe(video);
+  });
+
+  it("lets a guest switch, and asks again after a reconnect", async () => {
+    const picture = fakePicture();
+    const h = harness({ picture });
+    await h.room(1, [0, 1]);
+    const connect = async (index: number) => {
+      await h.receive({
+        t: "rtc.signal",
+        from: 0,
+        to: 1,
+        sdp: { type: "offer", sdp: "v=0\r\no=- 7 2 IN IP4 127.0.0.1\r\n" },
+      });
+      const input = new FakeDataChannel("stream-input");
+      h.pcs[index]!.emitDataChannel(input);
+      input.open();
+      return h.pcs[index]!;
+    };
+    const first = await connect(0);
+    expect(h.stream.state().picture).toBe("video");
+    expect(first.dataChannels).toHaveLength(0);
+
+    h.stream.setPicture("pyrowave");
+    expect(first.dataChannels.map((c) => c.label)).toEqual(["stream-picture"]);
+    const packets = createEncoder(128, 128, "444").encode(new Uint8Array(128 * 128 * 4), 9000);
+    for (const packet of packets) first.dataChannels[0]!.emitMessage(packet.slice().buffer);
+    expect(picture.show).toHaveBeenCalledOnce();
+
+    const second = await connect(1);
+    expect(second.dataChannels.map((c) => c.label)).toEqual(["stream-picture"]);
+    h.stream.setPicture("video");
+    expect(picture.stop).toHaveBeenCalled();
+    expect(second.dataChannels[0]!.readyState).toBe("closed");
+  });
+});

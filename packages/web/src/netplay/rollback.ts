@@ -22,7 +22,8 @@
 import { MAX_FRAMES } from "@wma/protocol";
 import type { Core, FrameInputs } from "../core/types";
 import { applyPacket, buildInputPacket, createFrameTable } from "./inputs";
-import type { LockstepStatus, NetplayLoop } from "./lockstep";
+import type { LocalInput, LockstepStatus, NetplayLoop } from "./lockstep";
+import { createPacer } from "./pacer";
 
 export interface RollbackDeps {
   /** The loop owns the frame clock; snapshots make corrections possible. */
@@ -53,8 +54,19 @@ export interface RollbackDeps {
   onStallEscalate?: (frame: number) => void;
   /** Escalate a still-stalled loop after this many ms; default 6000. */
   stallEscalateMs?: number;
-  /** Cap how far the local schedule may run ahead of the simulation. */
+  /**
+   * Cap how far the local schedule may run ahead of the simulation. Defaults to
+   * `inputDelay + 1` when paced: the lead *is* the felt input delay (T55).
+   */
   maxLookahead?: number;
+  /** Pace new frames to this many ms per frame using `now` (T55). */
+  frameMs?: number;
+  /**
+   * One-way network delay to a peer in frames, or null when unknown. Lets the
+   * peer that runs ahead ease off, instead of predicting (and re-simulating) a
+   * full window for the whole match (T55).
+   */
+  peerLagFrames?: (slot: number) => number | null;
   /**
    * Correctable-frame window, 2..8; default 8. A smaller window costs less CPU
    * (fewer frames to re-simulate) but tolerates less jitter.
@@ -91,6 +103,12 @@ export interface RollbackLoop extends NetplayLoop {
 
 const DEFAULT_WAIT_TIMEOUT_MS = 2000;
 const DEFAULT_MAX_LOOKAHEAD = 256;
+/** New frames per tick at most, so catching up never becomes one long tick. */
+const MAX_NEW_FRAMES_PER_TICK = 2;
+/** Packets examined before deciding that we run ahead of a peer (T55). */
+const SYNC_SAMPLES = 15;
+/** Lead over the slowest peer, in frames, that is worth correcting (T55). */
+const SYNC_AHEAD_FRAMES = 1.5;
 const DEFAULT_HASH_INTERVAL = 60;
 const DEFAULT_STALL_ESCALATE_MS = 6000;
 const DEFAULT_WINDOW = 8;
@@ -121,13 +139,21 @@ interface Snapshot {
 export function createRollback(deps: RollbackDeps): RollbackLoop {
   const { core, mySlot, players, inputDelay, startFrame, sendInput, now } = deps;
   const waitTimeoutMs = deps.waitTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS;
-  const maxLookahead = deps.maxLookahead ?? DEFAULT_MAX_LOOKAHEAD;
   const hashInterval = deps.hashInterval ?? DEFAULT_HASH_INTERVAL;
   const stallEscalateMs = deps.stallEscalateMs ?? DEFAULT_STALL_ESCALATE_MS;
   const window = Math.min(
     MAX_WINDOW,
     Math.max(MIN_WINDOW, Math.floor(deps.window ?? DEFAULT_WINDOW)),
   );
+  const { frameMs } = deps;
+  const pacer =
+    frameMs === undefined ? null : createPacer({ frameMs, now, maxDebt: window });
+  // Unbounded growth here was seconds of permanent input lag: the schedule kept
+  // running while the simulation waited or replayed (T55).
+  const maxLookahead =
+    deps.maxLookahead ?? (pacer ? inputDelay + 1 : DEFAULT_MAX_LOOKAHEAD);
+  /** Per-peer lead samples since the last correction, and the newest frame seen. */
+  const lead = new Map<number, { newest: number; samples: number; min: number }>();
   const maxMemoryBytes = deps.maxMemoryBytes ?? DEFAULT_MAX_MEMORY_BYTES;
   const perfNow = deps.perfNow ?? now;
 
@@ -412,6 +438,63 @@ export function createRollback(deps: RollbackDeps): RollbackLoop {
     stats.rollbacks += 1;
   }
 
+  /** The first frame that was never shown; a replay does not move it back. */
+  function frontier(): number {
+    return catchUp === null ? current : Math.max(current, catchUp + 1);
+  }
+
+  /**
+   * Estimate how far we run ahead of `player` from a fresh packet. A peer sends
+   * just before it steps, with `inputDelay` frames scheduled beyond that step.
+   */
+  function sampleLead(player: number, endFrame: number): void {
+    const lag = deps.peerLagFrames?.(player) ?? null;
+    if (lag === null) return;
+    const entry = lead.get(player) ?? {
+      newest: -1,
+      samples: 0,
+      min: Number.POSITIVE_INFINITY,
+    };
+    lead.set(player, entry);
+    if (endFrame <= entry.newest) return;
+    entry.newest = endFrame;
+    entry.samples += 1;
+    // Count owed frames too: a replay holds us back only for a few ticks.
+    const position = frontier() + (pacer?.backlog() ?? 0);
+    // The minimum ignores jitter: a late packet only makes us look further ahead.
+    entry.min = Math.min(entry.min, position - (endFrame - inputDelay + 1) - lag);
+  }
+
+  /** Give up one frame when every recent packet says we run ahead of a peer. */
+  function easeOff(): boolean {
+    let ahead = false;
+    for (const entry of lead.values()) {
+      if (entry.samples < SYNC_SAMPLES) continue;
+      if (entry.min > SYNC_AHEAD_FRAMES) ahead = true;
+      entry.samples = 0;
+      entry.min = Number.POSITIVE_INFINITY;
+    }
+    return ahead;
+  }
+
+  /** Schedule this browser's mask for the next unscheduled frame. */
+  function scheduleLocal(localMask: LocalInput): void {
+    const raw = typeof localMask === "function" ? localMask(scheduleHead) : localMask;
+    const mask = raw & 0xffff;
+    if (table.set(mySlot, scheduleHead, mask)) {
+      frames.push(mask);
+      ownMasks.set(scheduleHead, mask);
+      advanceConfirmed(mySlot);
+    }
+    scheduleHead += 1;
+    if (scheduleHead % OWN_HISTORY_FRAMES === 0) {
+      const floor = scheduleHead - OWN_HISTORY_FRAMES;
+      for (const own of ownMasks.keys()) {
+        if (own < floor) ownMasks.delete(own);
+      }
+    }
+  }
+
   function reconcile(): void {
     if (dirty.size === 0) return;
     const earliest = earliestMismatch();
@@ -422,26 +505,22 @@ export function createRollback(deps: RollbackDeps): RollbackLoop {
   }
 
   return {
-    tick(localMask: number): void {
+    tick(localMask: LocalInput): void {
       if (paused) return;
       const startedAt = perfNow();
       const frameBefore = current;
       reconcile();
-      if (scheduleHead - current < maxLookahead) {
-        const mask = localMask & 0xffff;
-        if (table.set(mySlot, scheduleHead, mask)) {
-          frames.push(mask);
-          ownMasks.set(scheduleHead, mask);
-          advanceConfirmed(mySlot);
-        }
-        scheduleHead += 1;
-        if (scheduleHead % OWN_HISTORY_FRAMES === 0) {
-          const floor = scheduleHead - OWN_HISTORY_FRAMES;
-          for (const own of ownMasks.keys()) {
-            if (own < floor) ownMasks.delete(own);
-          }
-        }
-      }
+      const due = pacer ? pacer.due() : Number.POSITIVE_INFINITY;
+      // A display faster than the game: only a pending replay may use this
+      // callback (T55).
+      if (due === 0 && catchUp === null) return;
+      // Paced ticks keep the lead at exactly `maxLookahead` beyond the newest
+      // shown frame; unpaced ticks schedule exactly one frame.
+      do {
+        const from = pacer ? frontier() : current;
+        if (scheduleHead - from >= maxLookahead) break;
+        scheduleLocal(localMask);
+      } while (pacer);
       if (frames.length > 0) {
         sendInput(
           buildInputPacket({
@@ -471,10 +550,34 @@ export function createRollback(deps: RollbackDeps): RollbackLoop {
         return;
       }
 
-      while (current < scheduleHead && readyToStep(current)) stepFrame(current);
+      if (pacer && easeOff()) {
+        pacer.consume(1);
+        updateStatus(true);
+        return;
+      }
+      const budget = pacer ? Math.min(due, MAX_NEW_FRAMES_PER_TICK) : due;
+      let stepped = 0;
+      while (
+        stepped < budget &&
+        current < scheduleHead &&
+        readyToStep(current)
+      ) {
+        // A slow machine must not double its work per tick to chase the clock.
+        if (
+          frameMs !== undefined &&
+          stepped > 0 &&
+          perfNow() - startedAt > frameMs / 2
+        ) {
+          break;
+        }
+        stepFrame(current);
+        stepped += 1;
+      }
+      pacer?.consume(stepped);
       flushHashes();
       meter(startedAt, current - frameBefore);
       const stalled = current < scheduleHead && !readyToStep(current);
+      if (stalled && stepped < budget) pacer?.stall();
       updateStatus(!stalled);
     },
 
@@ -484,6 +587,7 @@ export function createRollback(deps: RollbackDeps): RollbackLoop {
         if (packet.player !== mySlot) {
           packet.inputs.forEach((_value, i) => dirty.add(packet.firstFrame + i));
           advanceConfirmed(packet.player);
+          sampleLead(packet.player, packet.firstFrame + packet.inputs.length - 1);
         }
       } catch {
         // Malformed or foreign-version packets are dropped.
@@ -515,6 +619,8 @@ export function createRollback(deps: RollbackDeps): RollbackLoop {
         frames.push(...own.slice(-MAX_FRAMES));
         advanceConfirmed(mySlot);
       }
+      lead.clear();
+      pacer?.reset();
       ring.splice(0, ring.length, { frame, state: state ?? core.save() });
       waitSince = null;
       lastEscalateAt = null;
@@ -532,6 +638,8 @@ export function createRollback(deps: RollbackDeps): RollbackLoop {
 
     resume(): void {
       paused = false;
+      lead.clear();
+      pacer?.reset();
       waitSince = null;
       lastEscalateAt = null;
       if (status === "waiting") {

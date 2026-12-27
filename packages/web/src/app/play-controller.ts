@@ -40,7 +40,8 @@ export function browserScheduler(): FrameScheduler {
 }
 
 export interface PlayDeps {
-  core: Core;
+  /** Only booted and torn down here; a stream guest has none (T56). */
+  core: Pick<Core, "load" | "destroy">;
   entry: GameEntry;
   document: UiDocument;
   scheduler: FrameScheduler;

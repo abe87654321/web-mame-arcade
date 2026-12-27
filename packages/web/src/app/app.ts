@@ -14,10 +14,13 @@ import {
   createMatch,
   createPerfMeter,
   createReplay,
+  createPicture,
+  createStream,
   createViewer,
   createVideoPublisher,
   createVideoSubscriber,
   defaultIceServers,
+  GAME_FRAME_MS,
   liveKitFactoryFromEnv,
   relayConfigFromEnv,
   type IceServer,
@@ -29,6 +32,9 @@ import {
   type PerfSnapshot,
   type Replay,
   type RtcFactory,
+  type Stream,
+  type StreamPeerConnection,
+  type StreamPicture,
   type Viewer,
   type WebSocketFactory,
 } from "../netplay";
@@ -51,7 +57,15 @@ import {
   type FrameScheduler,
   type PlayController,
 } from "./play-controller";
-import { gameHref, startRouter, watchHref, type Route, type RouterTarget } from "./router";
+import {
+  gameHref,
+  startRouter,
+  streamHref,
+  watchHref,
+  type Route,
+  type RouterTarget,
+} from "./router";
+import { buildStream } from "./stream-view";
 import { buildViewer, type ViewerViewState } from "./viewer-view";
 import { readInputScript } from "./test-input";
 
@@ -143,6 +157,13 @@ export interface AppEnv {
    * a real `<video>` element, absent in tests.
    */
   attachVideo?: (stream: MediaStream | null) => void;
+  /**
+   * Show a stream-play guest the host's video and audio, one track at a time;
+   * null removes it (T56). Set by `startApp`, absent in tests.
+   */
+  playStream?: (track: MediaStreamTrack | null) => void;
+  /** Stream play's PyroWave picture (T56); absent where workers are missing. */
+  createStreamPicture?: () => StreamPicture;
 }
 
 /** Room id for a new online game. UI-only; never part of the emulation path. */
@@ -223,6 +244,8 @@ export function assertReplayIdentity(entry: GameEntry, log: InputLog): void {
 export function createApp(deps: AppDeps): AppController {
   let play: PlayController | null = null;
   let match: NetplayMatch | null = null;
+  let stream: Stream | null = null;
+  let streamVideo: MediaStreamTrack | null = null;
   let viewer: Viewer | null = null;
   let viewerHandle: number | null = null;
   let replay: Replay | null = null;
@@ -263,6 +286,13 @@ export function createApp(deps: AppDeps): AppController {
     detachVisibility = null;
     match?.close();
     match = null;
+    if (stream) {
+      stream.close();
+      stream = null;
+      streamVideo?.stop();
+      streamVideo = null;
+      deps.env.playStream?.(null);
+    }
     if (viewerHandle !== null) {
       deps.env.scheduler.cancel(viewerHandle);
       viewerHandle = null;
@@ -353,6 +383,99 @@ export function createApp(deps: AppDeps): AppController {
     viewerHandle = deps.env.scheduler.request(loop);
   };
 
+  /**
+   * Mount stream play (T56): join the stream room; the first player there boots
+   * the core and hosts, everyone else gets its picture and sends buttons.
+   */
+  const startStream = (entry: GameEntry, room: string, netplay: NetplayEnv): void => {
+    const myToken = token;
+    const host = deps.env.doc.createElement("div");
+    host.className = "viewer-host";
+    const inputSetup = deps.env.inputSetup;
+    let booted = false;
+    /** The input loop; `core` is a no-op for a guest, which runs no game. */
+    const startInput = (core: Pick<Core, "load" | "destroy">): void => {
+      play = createPlayController({
+        core,
+        entry,
+        document: deps.env.doc,
+        scheduler: deps.env.scheduler,
+        keyboard: deps.env.keyboard,
+        gamepads: deps.env.gamepads,
+        onStatus: setStatus,
+        ...(inputSetup ? { inputConfig: () => inputSetup.config() } : {}),
+        ...(stream ? { lockstep: stream } : {}),
+      });
+    };
+    const active = createStream({
+      config: {
+        relayUrl: netplay.relayUrl,
+        token: netplay.token,
+        room,
+        iceServers: netplay.iceServers,
+      },
+      socketFactory: netplay.socketFactory,
+      createPeerConnection: (config) =>
+        netplay.factory.createPeerConnection(config) as StreamPeerConnection,
+      now: netplay.now ?? (() => performance.now()),
+      getVideoTrack: () => {
+        // Before the core boots the canvas has no picture to capture. Without
+        // a frame rate the browser sends each new frame as soon as it is drawn.
+        if (!booted) return null;
+        streamVideo ??= deps.env.screen?.captureStream().getVideoTracks()[0] ?? null;
+        return streamVideo;
+      },
+      getAudioTrack: () => deps.env.getAudioStream?.()?.getAudioTracks()[0] ?? null,
+      onRole: (role) => {
+        if (myToken !== token) return;
+        if (role === "guest") {
+          startInput({ load: () => Promise.resolve(), destroy: () => {} } as Pick<
+            Core,
+            "load" | "destroy"
+          >);
+          return;
+        }
+        if (deps.env.screen) deps.env.root.append(wrapElement(deps.env.screen));
+        setStatus(`loading ${entry.title}...`);
+        void deps
+          .loadCore(entry, { netplay: true, canvas: deps.env.screen })
+          .then((core) => {
+            if (myToken !== token) {
+              core.destroy();
+              return;
+            }
+            booted = true;
+            startInput(core);
+            active.setCore(core);
+          })
+          .catch((error: unknown) => {
+            if (myToken !== token) return;
+            setStatus(`Failed to load ${entry.title}: ${String(error)}`);
+          });
+      },
+      ...(deps.env.createStreamPicture
+        ? { picture: deps.env.createStreamPicture() }
+        : {}),
+      onTrack: (track) => deps.env.playStream?.(track),
+      onState: (state) => {
+        host.textContent = "";
+        host.append(
+          renderTree(
+            deps.env.doc,
+            buildStream(state, {
+              onLeave: () => deps.env.navigate("#/"),
+              onPicture: (mode) => active.setPicture(mode),
+            }),
+          ),
+        );
+      },
+      log: (event, fields) => console.warn("[stream]", event, fields),
+    });
+    stream = active;
+    deps.env.root.append(host);
+    setStatus("connecting to room...");
+  };
+
   const render = (route: Route): void => {
     teardown();
     token += 1;
@@ -369,6 +492,10 @@ export function createApp(deps: AppDeps): AppController {
             onPlayOnline: (driver) =>
               deps.env.navigate(
                 gameHref(driver, (deps.env.newRoomId ?? defaultRoomId)()),
+              ),
+            onStreamOnline: (driver) =>
+              deps.env.navigate(
+                streamHref(driver, (deps.env.newRoomId ?? defaultRoomId)()),
               ),
           }),
         ),
@@ -486,6 +613,11 @@ export function createApp(deps: AppDeps): AppController {
       deps.env.root.append(
         renderTree(deps.env.doc, notFound("Online play is not configured")),
       );
+      return;
+    }
+
+    if (route.kind === "stream") {
+      if (netplay) startStream(entry, route.room, netplay);
       return;
     }
 
@@ -627,7 +759,10 @@ export function createApp(deps: AppDeps): AppController {
             },
             socketFactory: netplay.socketFactory,
             factory: netplay.factory,
-            now: netplay.now ?? (() => Date.now()),
+            // Monotonic and sub-millisecond: the match paces game frames on it,
+            // independent of the display's refresh rate (T55).
+            now: netplay.now ?? (() => performance.now()),
+            frameMs: GAME_FRAME_MS,
             onStatus: (status) => setStatus(matchStatusText(status)),
             onLobby: renderLobby,
             // Live per-slot scores (T32); names come from the lobby roster.
@@ -673,6 +808,9 @@ export function createApp(deps: AppDeps): AppController {
                         buildNetplayOverlay({
                           frame: snapshot.frame,
                           framesSent: snapshot.framesSent,
+                          ...(snapshot.inputLeadFrames === undefined
+                            ? {}
+                            : { inputLeadFrames: snapshot.inputLeadFrames }),
                           status: matchStatusText(match?.status() ?? "running"),
                           ...(perfMeter ? { perf: perfMeter.snapshot() } : {}),
                           peers: snapshot.peers,
@@ -839,6 +977,70 @@ function createVideoAttacher(container: HTMLElement, doc: Document) {
       el.srcObject = null;
       el.style.display = "none";
     }
+  };
+}
+
+/**
+ * Play a stream host's tracks in a full-screen `<video>` (T56). Unlike a
+ * viewer, a stream guest runs no core, so this element is also its sound. If
+ * the browser blocks sound before a gesture, start muted and unmute on the
+ * first key or click.
+ */
+function createStreamPlayer(container: HTMLElement, doc: Document) {
+  let el: HTMLVideoElement | null = null;
+  const unmute = (): void => {
+    if (el) el.muted = false;
+    doc.removeEventListener("keydown", unmute);
+    doc.removeEventListener("pointerdown", unmute);
+  };
+  return (track: MediaStreamTrack | null): void => {
+    if (!track) {
+      unmute();
+      el?.remove();
+      el = null;
+      return;
+    }
+    if (!el) {
+      el = doc.createElement("video");
+      el.className = "stream-video";
+      el.autoplay = true;
+      el.playsInline = true;
+      container.prepend(el);
+    }
+    // One track per kind: a reconnect replaces the old, ended one.
+    const kept = ((el.srcObject as MediaStream | null)?.getTracks() ?? []).filter(
+      (old) => old.kind !== track.kind,
+    );
+    el.srcObject = new MediaStream([...kept, track]);
+    const video = el;
+    void video.play().catch(() => {
+      video.muted = true;
+      doc.addEventListener("keydown", unmute);
+      doc.addEventListener("pointerdown", unmute);
+      void video.play().catch(() => {});
+    });
+  };
+}
+
+/** Paint PyroWave frames over the stream's `<video>`, which keeps the sound. */
+function createPicturePainter(container: HTMLElement, doc: Document) {
+  let el: HTMLCanvasElement | null = null;
+  return (image: ImageData | null): void => {
+    if (!image) {
+      el?.remove();
+      el = null;
+      return;
+    }
+    if (!el) {
+      el = doc.createElement("canvas");
+      el.className = "stream-picture";
+      container.prepend(el);
+    }
+    if (el.width !== image.width || el.height !== image.height) {
+      el.width = image.width;
+      el.height = image.height;
+    }
+    el.getContext("2d", { alpha: false, desynchronized: true })?.putImageData(image, 0, 0);
   };
 }
 
@@ -1021,6 +1223,17 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
       liveKit,
       getAudioStream: () => capture.getAudioStream(),
       attachVideo: createVideoAttacher(appEl, doc),
+      playStream: createStreamPlayer(appEl, doc),
+      ...("Worker" in win && "OffscreenCanvas" in win
+        ? {
+            createStreamPicture: () =>
+              createPicture({
+                source: () => screenEl,
+                paint: createPicturePainter(appEl, doc),
+                now: () => performance.now(),
+              }),
+          }
+        : {}),
       ...(netplay ? { netplay } : {}),
       ...(inputScript ? { inputScript } : {}),
       ...(forceRollback ? { forceRollback: true } : {}),

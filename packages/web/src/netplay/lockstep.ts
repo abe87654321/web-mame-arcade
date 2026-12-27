@@ -13,8 +13,12 @@
 import { MAX_FRAMES } from "@wma/protocol";
 import type { Core } from "../core/types";
 import { applyPacket, buildInputPacket, createFrameTable } from "./inputs";
+import { createPacer } from "./pacer";
 
 export type LockstepStatus = "running" | "waiting";
+
+/** This browser's own mask, or a per-frame source (the scripted e2e hook). */
+export type LocalInput = number | ((frame: number) => number);
 
 export interface LockstepDeps {
   /** Only `step` is used: the loop owns the frame clock. */
@@ -59,8 +63,19 @@ export interface LockstepDeps {
   onStallEscalate?: (frame: number) => void;
   /** Escalate a still-stalled loop after this many ms; default 6000 (T29). */
   stallEscalateMs?: number;
-  /** Cap how far the local schedule may run ahead of the simulation. */
+  /**
+   * Cap how far the local schedule may run ahead of the simulation. Defaults to
+   * `inputDelay + 1` when paced: the lead *is* the felt input delay (T55).
+   */
   maxLookahead?: number;
+  /**
+   * Pace the simulation to this many ms per frame using `now` (T55). The match
+   * always sets it in the app; when absent, every ready frame runs in one tick
+   * (clock-free unit tests).
+   */
+  frameMs?: number;
+  /** One-way network delay to a peer in frames, or null when unknown (T55). */
+  peerLagFrames?: (slot: number) => number | null;
 }
 
 /**
@@ -72,7 +87,7 @@ export interface NetplayLoop {
    * One animation tick: schedule the freshly sampled local mask for this
    * browser's own slot, send, and advance every ready frame.
    */
-  tick(localMask: number): void;
+  tick(localMask: LocalInput): void;
   /** Feed an encoded packet from a peer or the relay. */
   onBytes(bytes: Uint8Array): void;
   /**
@@ -113,6 +128,8 @@ const DEFAULT_WAIT_TIMEOUT_MS = 2000;
 // Keep the schedule lead within one redundancy window so a peer that starts
 // late or falls behind can catch up from a single recent packet (T53 stutter).
 const DEFAULT_MAX_LOOKAHEAD = MAX_FRAMES;
+/** Backlog kept after a hitch; lockstep peers cannot drift further apart (T55). */
+const MAX_PACING_DEBT = 2;
 const DEFAULT_HASH_INTERVAL = 60;
 const DEFAULT_STALL_ESCALATE_MS = 6000;
 /** How many already-sent local masks a resync keeps for the input log (T40). */
@@ -121,7 +138,16 @@ const OWN_HISTORY_FRAMES = 600;
 export function createLockstep(deps: LockstepDeps): Lockstep {
   const { core, mySlot, players, inputDelay, startFrame, sendInput, now } = deps;
   const waitTimeoutMs = deps.waitTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS;
-  const maxLookahead = deps.maxLookahead ?? DEFAULT_MAX_LOOKAHEAD;
+  const { frameMs } = deps;
+  const pacer =
+    frameMs === undefined
+      ? null
+      : createPacer({ frameMs, now, maxDebt: MAX_PACING_DEBT });
+  // Without this bound every hiccup permanently added input lag: the schedule
+  // kept growing while the simulation waited, and nothing shrank it (T55).
+  const maxLookahead =
+    deps.maxLookahead ??
+    (pacer ? Math.min(MAX_FRAMES, inputDelay + 1) : DEFAULT_MAX_LOOKAHEAD);
   const hashInterval = deps.hashInterval ?? DEFAULT_HASH_INTERVAL;
   const stallEscalateMs = deps.stallEscalateMs ?? DEFAULT_STALL_ESCALATE_MS;
 
@@ -185,8 +211,14 @@ export function createLockstep(deps: LockstepDeps): Lockstep {
     }
   }
 
-  function stepReadyFrames(): void {
-    while (table.ready(current)) {
+  function stepReadyFrames(due: number): number {
+    const startedAt = frameMs === undefined ? 0 : now();
+    let stepped = 0;
+    while (stepped < due && table.ready(current)) {
+      // A slow machine must not double its work per tick to chase the clock.
+      if (frameMs !== undefined && stepped > 0 && now() - startedAt > frameMs / 2) {
+        break;
+      }
       core.step(current, table.get(current));
       // Hash right after the frame is stepped so `hash()` reflects exactly the
       // frame reported, even when one tick crosses several boundaries (T25).
@@ -200,6 +232,30 @@ export function createLockstep(deps: LockstepDeps): Lockstep {
       }
       table.prune(current + 1);
       current += 1;
+      stepped += 1;
+    }
+    return stepped;
+  }
+
+  /** Schedule this browser's mask for the next unscheduled frame. */
+  function scheduleLocal(localMask: LocalInput): void {
+    const raw = typeof localMask === "function" ? localMask(scheduleHead) : localMask;
+    const mask = raw & 0xffff;
+    // Only record/send the mask when the table accepted it, so the packet's
+    // frame history always matches what will actually be stepped here
+    // (first-wins means a resync or duplicate can make `set` return false).
+    if (table.set(mySlot, scheduleHead, mask)) {
+      frames.push(mask);
+      ownMasks.set(scheduleHead, mask);
+    }
+    scheduleHead += 1;
+    // Snapshots only lag by a few seconds; keep enough sent masks to cover
+    // one, without retaining the whole match.
+    if (scheduleHead % OWN_HISTORY_FRAMES === 0) {
+      const floor = scheduleHead - OWN_HISTORY_FRAMES;
+      for (const own of ownMasks.keys()) {
+        if (own < floor) ownMasks.delete(own);
+      }
     }
   }
 
@@ -215,31 +271,21 @@ export function createLockstep(deps: LockstepDeps): Lockstep {
   }
 
   return {
-    tick(localMask: number): void {
+    tick(localMask: LocalInput): void {
       // Paused (T29): schedule nothing, send nothing, step nothing. Inbound
       // packets still buffer via `onBytes`, so nothing is lost while paused.
       if (paused) return;
+      const due = pacer ? pacer.due() : Number.POSITIVE_INFINITY;
+      // A display faster than the game: this callback has nothing to do (T55).
+      if (due === 0) return;
       // Backpressure: while blocked, keep the schedule bounded rather than
       // queueing inputs the simulation may never reach.
-      if (scheduleHead - current < maxLookahead) {
-        const mask = localMask & 0xffff;
-        // Only record/send the mask when the table accepted it, so the packet's
-        // frame history always matches what will actually be stepped here
-        // (first-wins means a resync or duplicate can make `set` return false).
-        if (table.set(mySlot, scheduleHead, mask)) {
-          frames.push(mask);
-          ownMasks.set(scheduleHead, mask);
-        }
-        scheduleHead += 1;
-        // Snapshots only lag by a few seconds; keep enough sent masks to cover
-        // one, without retaining the whole match.
-        if (scheduleHead % OWN_HISTORY_FRAMES === 0) {
-          const floor = scheduleHead - OWN_HISTORY_FRAMES;
-          for (const own of ownMasks.keys()) {
-            if (own < floor) ownMasks.delete(own);
-          }
-        }
-      }
+      // Paced ticks refill the whole lead, so a two-frame tick cannot leave the
+      // schedule short; unpaced ticks schedule exactly one frame.
+      do {
+        if (scheduleHead - current >= maxLookahead) break;
+        scheduleLocal(localMask);
+      } while (pacer);
 
       if (frames.length > 0) {
         sendInput(
@@ -257,10 +303,12 @@ export function createLockstep(deps: LockstepDeps): Lockstep {
         }
       }
 
-      stepReadyFrames();
+      const stepped = stepReadyFrames(due);
+      pacer?.consume(stepped);
       // Only "waiting" when we have already sampled the frame we are stuck on;
       // reaching scheduleHead just means the next tick has not happened yet.
       const stalled = current < scheduleHead && !table.ready(current);
+      if (stalled && stepped < due) pacer?.stall();
       updateStatus(!stalled);
     },
 
@@ -291,6 +339,7 @@ export function createLockstep(deps: LockstepDeps): Lockstep {
         scheduleHead = current + own.length;
         frames.push(...own.slice(-MAX_FRAMES));
       }
+      pacer?.reset();
       waitSince = null;
       lastEscalateAt = null;
       if (status === "waiting") {
@@ -308,6 +357,7 @@ export function createLockstep(deps: LockstepDeps): Lockstep {
 
     resume(): void {
       paused = false;
+      pacer?.reset();
       waitSince = null;
       lastEscalateAt = null;
       // If we paused while stalled, clear the stale "waiting" status too, or
