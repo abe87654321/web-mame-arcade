@@ -262,6 +262,21 @@ describe("createApp", () => {
     app.destroy();
   });
 
+  it("still leaves without a page reload when the core throws on exit (T60)", async () => {
+    const h = harness();
+    const app = createApp({ env: h.env, games: [entry], loadCore: h.loadCore });
+    h.hash.value = "#/game/gridlee";
+    h.fire();
+    await flush();
+    vi.mocked(h.cores[0]!.destroy).mockImplementation(() => {
+      throw new TypeError("JSMAME.exit is not a function");
+    });
+    h.hash.value = "#/lobby/gridlee";
+    h.fire();
+    expect(h.root.children[0]?.className).toBe("arcade");
+    app.destroy();
+  });
+
   it("destroys the core when navigating away from play", async () => {
     const h = harness();
     const app = createApp({ env: h.env, games: [entry], loadCore: h.loadCore });
@@ -277,7 +292,7 @@ describe("createApp", () => {
     app.destroy();
   });
 
-  it("reloads the page for a second game, as a page can boot one core (T57)", async () => {
+  it("reloads the page after a game, even when the core throws on exit (T57, T60)", async () => {
     const h = harness();
     const reload = vi.fn();
     h.env.reload = reload;
@@ -286,15 +301,14 @@ describe("createApp", () => {
     h.fire();
     await flush();
     expect(reload).not.toHaveBeenCalled();
-    h.hash.value = "#/";
+    vi.mocked(h.cores[0]!.destroy).mockImplementation(() => {
+      throw new TypeError("JSMAME.exit is not a function");
+    });
+    h.hash.value = "#/lobby/gridlee";
     h.fire();
-    expect(reload).not.toHaveBeenCalled();
-    h.hash.value = "#/game/gridlee";
-    h.fire();
-    await flush();
-    expect(reload).toHaveBeenCalledOnce();
-    expect(h.loadCore).toHaveBeenCalledOnce();
     expect(h.cores[0]!.destroy).toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(findByClass(h.root, "screen")).toBeUndefined();
   });
 
   it("clears the status line when leaving a game", async () => {

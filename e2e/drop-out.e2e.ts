@@ -37,7 +37,9 @@ await startApp({
     },
     save: () => new Uint8Array(new Uint32Array([game.state]).buffer),
     hash: () => game.state,
-    readScore: () => 0, reset: () => {}, destroy: () => {},
+    readScore: () => 0, reset: () => {},
+    // Like the real core: MAME binds JSMAME.exit too early, so calling it throws.
+    destroy: () => { throw new TypeError("this.module.JSMAME.exit is not a function"); },
   })),
 });
 `;
@@ -138,6 +140,7 @@ async function startMatch(browser: Browser, room: string): Promise<[Page, Page]>
 async function leave(page: Page): Promise<void> {
   await page.locator(".lobby-menu").click();
   await page.locator(".leave").click();
+  await expect(page.locator(".game-lobby h1")).toHaveText("Pattern");
   await expect(page.locator(".lobby")).toHaveCount(0);
 }
 
@@ -158,6 +161,26 @@ test("after leaving, Bob can watch Alice's game", async ({ browser }) => {
   }
   if (process.env.SHOTS) await bob.screenshot({ path: `${process.env.SHOTS}/watch.png` });
   for (const context of browser.contexts()) await context.close();
+});
+
+test("Watch instead, straight from the panel of a running match", async ({ browser }) => {
+  // The one who watches may be the host or the guest.
+  for (const who of ["bob", "alice"]) {
+    const [alice, bob] = await startMatch(browser, `panel-watch-${who}`);
+    const [watcher, player] = who === "bob" ? [bob, alice] : [alice, bob];
+    await watcher.locator(".lobby-menu").click();
+    await watcher.locator(".watch").click();
+    await expect(watcher.locator(".viewer-status")).toHaveClass(/playing/);
+    const seen = async () => Object.keys((await game(watcher)).states).length;
+    await expect.poll(seen).toBeGreaterThan(200);
+    const [a, b] = [await game(player), await game(watcher)];
+    for (const [frame, state] of Object.entries(b.states)) {
+      if (Number(frame) < a.next - 20) expect(state, `frame ${frame}`).toBe(a.states[Number(frame)]);
+    }
+    await watcher.locator(".viewer .leave").click();
+    await expect(watcher.locator(".game-lobby h1")).toHaveText("Pattern");
+    for (const context of browser.contexts()) await context.close();
+  }
 });
 
 test("after leaving, both can play again alone", async ({ browser }) => {
