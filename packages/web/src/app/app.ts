@@ -218,6 +218,9 @@ export function matchStatusText(status: MatchStatus): string {
     // A collaborative pause (T29): any player's tab is hidden/away.
     case "paused":
       return "paused";
+    // The room's match is running and nobody can be seated in it any more (T57).
+    case "match-started":
+      return "this match has already started, but you can watch it";
   }
 }
 
@@ -705,7 +708,7 @@ export function createApp(deps: AppDeps): AppController {
           let docked = false;
           let menuOpen = false;
           const renderLobby = (state: LobbyState): void => {
-            if (state.roomStatus !== "disconnected") {
+            if (state.roomStatus !== "disconnected" && state.roomStatus !== "started") {
               docked = state.roomStatus !== "waiting";
             }
             if (!docked) menuOpen = false;

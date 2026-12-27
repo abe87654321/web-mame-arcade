@@ -97,6 +97,17 @@ export interface NetplayLoop {
    * lockstep ignores it.
    */
   resync(frame: number, state?: Uint8Array): void;
+  /**
+   * `player` left the match (T57): stop waiting for it and use no buttons for
+   * its slot from `frame` on.
+   */
+  leave(player: number, frame: number): void;
+  /**
+   * The newest state that no late input can still change, for a snapshot other
+   * machines continue from (T57). Null when there is none yet; absent when every
+   * stepped frame is already final (lockstep).
+   */
+  finalState?(): { frame: number; state: Uint8Array } | null;
   /** The next frame to simulate. */
   frame(): number;
   /**
@@ -309,7 +320,10 @@ export function createLockstep(deps: LockstepDeps): Lockstep {
       // reaching scheduleHead just means the next tick has not happened yet.
       const stalled = current < scheduleHead && !table.ready(current);
       if (stalled && stepped < due) pacer?.stall();
-      updateStatus(!stalled);
+      // A tight network ends every tick waiting for the next frame. That is only
+      // a stall when no frame ran; otherwise healthy matches showed "syncing"
+      // and the host kept resetting everyone to a snapshot (T57).
+      updateStatus(!stalled || stepped > 0);
     },
 
     onBytes(bytes: Uint8Array): void {
@@ -347,6 +361,8 @@ export function createLockstep(deps: LockstepDeps): Lockstep {
         deps.onStatus?.("running");
       }
     },
+
+    leave: (player, frame) => table.leave(player, frame),
 
     pause(): void {
       paused = true;

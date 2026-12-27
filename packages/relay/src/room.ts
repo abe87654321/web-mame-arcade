@@ -118,6 +118,17 @@ export interface HashResult {
   mismatch: boolean;
 }
 
+/** A seated player that left a `playing` room (T57). */
+export interface Departure {
+  slot: number;
+  /** First frame the slot no longer plays (see `InputLogRecorder.leave`). */
+  frame: number;
+  /** The room's aggregate pause, when this departure changed it. */
+  paused?: boolean;
+  /** The host left while sharing A/V, which ends the sharing. */
+  videoStopped: boolean;
+}
+
 /** The lowest occupied player slot in a room (its host), or null if none. */
 function lowestSlot(room: Room): number | null {
   const slots = [...room.members.values()]
@@ -168,6 +179,8 @@ export class RoomManager {
   private readonly byConnection = new Map<string, string>();
   private readonly verifier: TokenVerifier;
   private readonly now: () => number;
+  /** Departures per room that the dispatcher has not announced yet (T57). */
+  private readonly departures = new Map<string, Departure[]>();
 
   constructor(verifier: TokenVerifier, now: () => number = Date.now) {
     this.verifier = verifier;
@@ -190,6 +203,19 @@ export class RoomManager {
     const room = this.ensureRoom(request.room);
 
     const sameConnection = room.members.get(connectionId);
+    // Nobody can be seated in a running match: a new page has no copy of the
+    // game to continue from, and taking a free lower slot would even make it
+    // the host (T57). A returning player's old seat ends with its old socket.
+    if (
+      room.status === "playing" &&
+      request.role === "player" &&
+      (sameConnection?.slot ?? null) === null
+    ) {
+      throw new RelayError(
+        "match_started",
+        `the match in room ${room.id} has already started`,
+      );
+    }
     if (sameConnection) {
       if (sameConnection.role === request.role) {
         sameConnection.name = name;
@@ -201,10 +227,12 @@ export class RoomManager {
         request.role === "player"
           ? (sameConnection.slot ?? this.freeSlot(room))
           : null;
+      const vacated = slot === null ? sameConnection.slot : null;
       sameConnection.name = name;
       sameConnection.role = request.role;
       sameConnection.slot = slot;
       sameConnection.ready = false;
+      this.vacate(room, vacated);
       return sameConnection;
     }
 
@@ -227,6 +255,7 @@ export class RoomManager {
       };
       room.members.set(connectionId, member);
       this.byConnection.set(connectionId, room.id);
+      if (slot === null) this.vacate(room, reconnect.slot);
       return member;
     }
 
@@ -251,13 +280,57 @@ export class RoomManager {
     this.byConnection.delete(connectionId);
     const room = this.rooms.get(roomId);
     if (room) {
-      // A hidden tab that disconnects must not leave the room paused forever.
-      const leaving = room.members.get(connectionId);
-      if (leaving && leaving.slot !== null) room.paused.delete(leaving.slot);
+      const slot = room.members.get(connectionId)?.slot ?? null;
       room.members.delete(connectionId);
-      if (room.members.size === 0) this.rooms.delete(roomId);
+      this.vacate(room, slot);
+      if (room.members.size === 0) {
+        this.rooms.delete(roomId);
+        this.departures.delete(roomId);
+      }
     }
     return roomId;
+  }
+
+  /**
+   * `slot` was just emptied. In a running match the others play on without it,
+   * so record from which frame it is gone (T57). The next lowest slot becomes
+   * the host by itself; when nobody is left the match is over.
+   */
+  private vacate(room: Room, slot: number | null): void {
+    if (slot === null || room.status !== "playing") return;
+    // A hidden tab that disconnects must not leave the room paused forever.
+    const resumed = room.paused.delete(slot) && room.paused.size === 0;
+    room.hashes.delete(slot);
+    const host = lowestSlot(room);
+    if (host === null) {
+      room.status = "ended";
+      room.log = null;
+      room.snapshot = null;
+      room.video = false;
+      return;
+    }
+    const videoStopped = room.video && slot < host;
+    if (videoStopped) room.video = false;
+    const start = room.start!;
+    const departure: Departure = {
+      slot,
+      frame: room.log?.leave(slot) ?? start.startFrame + start.inputDelay,
+      videoStopped,
+      ...(resumed ? { paused: false } : {}),
+    };
+    this.departures.set(room.id, [...(this.departures.get(room.id) ?? []), departure]);
+  }
+
+  /** Departures since the last call, for the dispatcher to announce (T57). */
+  takeDepartures(roomId: string): Departure[] {
+    const departures = this.departures.get(roomId) ?? [];
+    this.departures.delete(roomId);
+    return departures;
+  }
+
+  /** Everyone who has left the running match so far (T57). */
+  departed(roomId: string): { slot: number; frame: number }[] {
+    return this.rooms.get(roomId)?.log?.departed() ?? [];
   }
 
   /** Route `message` to the slot it names; returns the target and sender slots. */
@@ -669,7 +742,9 @@ export class RoomManager {
       dips: { ...room.game.dips },
       startFrame: room.start.startFrame,
       inputDelay: room.start.inputDelay,
-      players: seatedPlayers(room),
+      // Everyone who played: a player who has left still has inputs between the
+      // snapshot and its departure (T57).
+      players: room.log?.startPlayers() ?? seatedPlayers(room),
       snapshot: room.snapshot ? { ...room.snapshot } : null,
       video: room.video,
     };

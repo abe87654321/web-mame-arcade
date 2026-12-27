@@ -41,6 +41,8 @@ function statusText(state: LobbyState): string {
         : "Waiting for players";
     case "playing":
       return "Playing";
+    case "started":
+      return "Match in progress";
     case "ended":
       return "Match ended";
     case "disconnected":
@@ -158,7 +160,13 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
     onClick: options.onLeave,
   });
 
-  const hint = waiting ? hintText(state) : undefined;
+  // We have no seat in a match that runs without us, nor know who plays (T57).
+  const outside = state.roomStatus === "started";
+  const hint = outside
+    ? "This match started without you. You can watch it, or leave and start a new room."
+    : waiting
+      ? hintText(state)
+      : undefined;
 
   const panel: ViewNode = {
     tag: "aside",
@@ -181,7 +189,9 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
             : []),
         ],
       },
-      { tag: "ul", className: "lobby-seats", children: seatList(state, options.seats) },
+      ...(outside
+        ? []
+        : [{ tag: "ul", className: "lobby-seats", children: seatList(state, options.seats) }]),
       ...(actions.length > 0
         ? [{ tag: "div", className: "lobby-actions", children: actions }]
         : []),

@@ -58,6 +58,16 @@ describe("buildLobby", () => {
     expect(find(tree, "lobby-status")?.text).toBe("Waiting for players");
   });
 
+  it("offers only watching or leaving when the match runs without us (T57)", () => {
+    const tree = buildLobby(state({ roomStatus: "started", players: [] }), options());
+    expect(find(tree, "lobby-status")?.text).toBe("Match in progress");
+    expect(find(tree, "lobby-seats")).toBeUndefined();
+    expect(find(tree, "lobby-actions")).toBeUndefined();
+    expect(find(tree, "lobby-hint")?.text).toContain("You can watch it");
+    expect(find(tree, "watch")).toBeDefined();
+    expect(find(tree, "leave")).toBeDefined();
+  });
+
   it("shows a paused badge only while the room is paused (T29)", () => {
     expect(find(buildLobby(state(), options()), "lobby-paused")).toBeUndefined();
     const paused = buildLobby(state({ paused: true }), options());

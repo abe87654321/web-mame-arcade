@@ -30,6 +30,8 @@ export interface PlaybackDeps {
 export interface Playback {
   /** Stage one encoded input packet (from the relay's viewer stream). */
   onBytes(bytes: Uint8Array): void;
+  /** `player` left the match: it holds no buttons from `frame` on (T57). */
+  leave(player: number, frame: number): void;
   /** Frames due at wall-clock `now`, in order; usually 0 or 1 per tick. */
   tick(now: number): FrameInputs[];
   /** The next frame to step. */
@@ -69,6 +71,8 @@ export function createPlayback(deps: PlaybackDeps): Playback {
       const last = packet.firstFrame + packet.inputs.length - 1;
       if (last > liveFrame) liveFrame = last;
     },
+
+    leave: (player, frame) => table.leave(player, frame),
 
     tick(now: number): FrameInputs[] {
       if (!started) {

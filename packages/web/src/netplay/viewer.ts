@@ -91,6 +91,8 @@ export function createViewer(deps: ViewerDeps): Viewer {
   // viewer.state handshake and the catch-up frames back-to-back, but a snapshot
   // load is async, so without this buffer the whole catch-up would be dropped.
   const pending: Uint8Array[] = [];
+  /** Players that left the match, and their first missing frame (T57). */
+  const left = new Map<number, number>();
 
   function setStatus(next: ViewerStatus): void {
     if (status === next) return;
@@ -105,6 +107,7 @@ export function createViewer(deps: ViewerDeps): Viewer {
       bufferMs,
       frameMs,
     });
+    for (const [player, frame] of left) playback.leave(player, frame);
     for (const bytes of pending) playback.onBytes(bytes);
     pending.length = 0;
     setStatus("buffering");
@@ -162,6 +165,10 @@ export function createViewer(deps: ViewerDeps): Viewer {
           return;
         case "viewer.snapshot":
           applyViewerSnapshot(message);
+          return;
+        case "player.left":
+          left.set(message.player, message.frame);
+          playback?.leave(message.player, message.frame);
           return;
         case "room.state":
           applyRoomState(message);

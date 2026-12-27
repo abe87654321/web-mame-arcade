@@ -99,6 +99,24 @@ override (tests/e2e) wins over the measurement. `ack_frame` remains play-time te
     values are first-wins in the relay log, so a verifier replay now sees exactly the inputs the
     recovered simulation used.
 
+- **What counts as a stall (T57).** Only a tick that ran no frame. A tight network ends every tick
+  waiting for the next frame, which used to be reported as a stall and made the host reset everyone.
+- **The host goes back too (T57).** The snapshot upload takes a few frames. The host then loads its
+  own snapshot like everyone else; before, it only reset its frame counter, so in rollback a later
+  state was filed under the snapshot's frame and each recovery caused the next desync. A rollback
+  host publishes its newest *final* state, never one built on predicted inputs. After loading, every
+  peer asks the relay for the inputs since that frame.
+
+## Dropping out (T57)
+Any player, host included, can leave a running match; the others play on. The relay announces
+`player.left {player, frame}` and every peer uses "no buttons" for that slot from `frame` on. The
+relay picks the frame because it is the one place with every player's inputs in order, and the input
+log has the same zeros, so the verifier replays the same game. Rollback rewinds the frames it had
+guessed. A closed tab counts at once; a dead network counts when the relay's 5 s ping is missed. The
+emulated player stays in the game without moving until the game itself ends it. Rejoining a running
+match is not supported. `netplay/drop-out.test.ts` covers this with the real relay and match code;
+`pnpm --filter @wma/e2e test:drop-out` runs it in two browser pages.
+
 ## Rollback (opt-in per game, T40)
 Predict missing remote input = that player's last **confirmed** mask; save state every stepped frame; on
 mismatch load the state from just before the first wrong frame and re-simulate through the last stepped

@@ -9,6 +9,7 @@ Every JSON message: `{ "t": "<type>", ...fields }`.
 | `rtc.signal` | both | to, sdp?, candidate? (client); from, to, sdp?, candidate? (relay) | WebRTC signalling relay |
 | `player.ready` | both | ready, player? (relay-stamped slot) | a player toggles its own lobby ready flag |
 | `player.pause` | both | paused, player? (relay-stamped slot) | a player toggles its own pause; the relay fans the aggregate |
+| `player.left` | relay → all | player, frame | a player left a running match; its slot holds no buttons from `frame` on (T57) |
 | `game.set` | host → relay → all | driver, coreHash, mameCommit, romHash, dips | host picks the game + DIPs (fills `room.state`) |
 | `game.start` | host → relay → all | startFrame, inputDelay | begins input log; relay fans it out and sets status `playing` |
 | `input` | player → relay → all members | binary input packet | recorded; fanned to viewers + peers as redundancy (T31) |
@@ -174,6 +175,22 @@ rejected. `input` is binary and deliberately **not** in the JSON union — tag i
 - A/V is display-only and **never enters the emulation path**: the host publishes
   `canvas.captureStream(60)` + MAME's Web Audio output to LiveKit; a viewer watches the
   video/audio tracks instead of (or alongside) replaying inputs. Determinism is untouched.
+
+## Pinned in T57
+- `player.left { player, frame }` is relay → all, sent when a seated player leaves (or loses its
+  socket in) a `playing` room, before the refreshed `room.state`. `frame` is one past the last input
+  the relay recorded for that slot, and never inside the input-delay window. Every peer and viewer
+  uses mask 0 for the slot from `frame` on, exactly as the input log does.
+- If the departure ends the room's pause, a `player.pause { paused: false }` follows; if the host left
+  while sharing A/V, a `video.set { enabled: false }` follows. The next lowest slot is the host.
+- `game.end` is sent by the **last** player to leave. A host that leaves earlier just leaves.
+  When the last player disappears without it, the room becomes `ended`.
+- A `room.join` as `player` into a `playing` room is refused with `match_started`, also for someone
+  who was seated before. Viewers may join at any time.
+- `viewer.state.players` lists everyone who started the match; a `player.left` follows the catch-up
+  for each one who has left.
+- `input.resync` carries each slot's inputs only up to its own last recorded frame. Late inputs used
+  to be filled in as "no buttons", which receivers kept, so their game diverged.
 
 ## Pinned in T32
 - `score.live` is sent player → relay → all and is **display only**: it never enters the
