@@ -893,28 +893,37 @@
         color: var(--accent);
         background: rgba(210, 75, 31, 0.06);
       }
-      /* Dev netplay metrics overlay (T28): a small fixed panel, bottom-left. */
+      /* Dev netplay metrics overlay (T28), bottom-left. The text follows the
+         window (11px at 1280x720) and everything inside is sized in em, so the
+         panel keeps its share of the screen; long rows wrap when it is narrow. */
       .netplay-overlay-host {
         position: fixed;
         left: 10px;
         bottom: 84px; /* above the Controls button */
-        z-index: 10;
+        z-index: 9; /* under the lobby dialog, which it can reach in a small window */
         pointer-events: none;
+        font: 11px/1.4 var(--font-mono);
+        font-size: clamp(9px, min(0.86vw, 1.53vh), 28px);
+        width: min(58em, max(50vw, 220px));
+        max-width: calc(100vw - 20px);
       }
       .netplay-overlay {
         box-sizing: border-box;
+        width: fit-content;
+        max-width: 100%;
+        max-height: calc(100vh - 96px);
+        overflow: hidden;
         background: rgba(42, 24, 16, 0.82);
         color: var(--on-canvas);
-        font: 11px/1.4 var(--font-mono);
         border: 1px solid rgba(255, 244, 207, 0.25);
         border-radius: var(--radius-sm);
-        padding: 6px 9px;
-        min-width: 180px;
+        padding: 0.55em 0.8em;
       }
       .netplay-head {
         display: flex;
+        flex-wrap: wrap;
         justify-content: space-between;
-        gap: 10px;
+        gap: 0 0.9em;
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.08em;
@@ -923,13 +932,13 @@
         color: var(--warn);
       }
       .netplay-frame {
-        margin-top: 2px;
+        margin-top: 0.2em;
         color: rgba(238, 238, 238, 0.75);
       }
       .netplay-perf {
         display: flex;
         flex-direction: column;
-        margin-top: 2px;
+        margin-top: 0.2em;
         color: rgba(238, 238, 238, 0.75);
       }
       .netplay-peer__dup {
@@ -937,20 +946,20 @@
       }
       .netplay-peers {
         list-style: none;
-        margin: 4px 0 0;
+        margin: 0.4em 0 0;
         padding: 0;
         display: flex;
         flex-direction: column;
-        gap: 2px;
+        gap: 0.2em;
       }
       .netplay-peer {
         display: flex;
-        gap: 8px;
-        white-space: nowrap;
+        flex-wrap: wrap;
+        gap: 0 0.7em;
       }
       .netplay-peer__id {
         font-weight: 700;
-        min-width: 22px;
+        min-width: 2em;
       }
       .netplay-peer__src {
         color: rgba(238, 238, 238, 0.6);
@@ -959,6 +968,14 @@
       .netplay-empty {
         color: rgba(238, 238, 238, 0.6);
         font-style: italic;
+      }
+      /* No room beside the scoreboard: use the top, left of the lobby button. */
+      @media (max-width: 560px) {
+        .netplay-overlay-host {
+          top: 12px;
+          bottom: auto;
+          width: calc(100vw - 140px);
+        }
       }
       @media (max-width: 420px) {
         .centered .lobby {

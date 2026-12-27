@@ -170,3 +170,40 @@ test("Share video says when the relay has no video server", async ({ browser }) 
   if (process.env.SHOTS) await alice.screenshot({ path: `${process.env.SHOTS}/share.png` });
   for (const context of browser.contexts()) await context.close();
 });
+
+test("the netplay panel follows the window size", async ({ browser }) => {
+  const [alice] = await startMatch(browser, "panel-size");
+  const panel = alice.locator(".netplay-overlay");
+  const widths: number[] = [];
+  for (const [width, height] of [
+    [360, 640],
+    [800, 450],
+    [1280, 720],
+    [1920, 1080],
+    [2560, 1440],
+  ] as const) {
+    await alice.setViewportSize({ width, height });
+    await expect(panel).toContainText("P2");
+    const fit = await alice.evaluate(() => {
+      const box = (name: string) => document.querySelector(name)!.getBoundingClientRect();
+      const el = document.querySelector(".netplay-overlay")!;
+      const [p, score, menu] = [box(".netplay-overlay"), box(".scoreboard"), box(".lobby-menu")];
+      const apart = (o: DOMRect) =>
+        p.right <= o.left || p.left >= o.right || p.bottom <= o.top || p.top >= o.bottom;
+      return {
+        width: p.width,
+        inside: p.left >= 0 && p.top >= 0 && p.right <= innerWidth && p.bottom <= innerHeight,
+        clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+        apart: apart(score) && apart(menu),
+      };
+    });
+    const size = `${width}x${height}`;
+    expect(fit, size).toMatchObject({ inside: true, clipped: false, apart: true });
+    widths.push(fit.width);
+    if (process.env.SHOTS) await alice.screenshot({ path: `${process.env.SHOTS}/p${width}.png` });
+  }
+  console.log(widths.map(Math.round).join(" "));
+  expect(widths).toEqual([...widths].sort((a, b) => a - b));
+  expect(widths[4]! / widths[2]!).toBeGreaterThan(1.8);
+  for (const context of browser.contexts()) await context.close();
+});
