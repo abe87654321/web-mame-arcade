@@ -48,8 +48,18 @@ interface Game {
   next: number;
   states: Record<number, number>;
 }
-const game = (page: Page): Promise<Game> =>
-  page.evaluate(() => (window as unknown as { game: Game }).game);
+async function game(page: Page): Promise<Game> {
+  for (;;) {
+    // The page reloads before a second game: wait until the new one is up.
+    const found = await page
+      .evaluate(() => (window as unknown as { game?: Game }).game)
+      .catch((error: unknown) => {
+        if (!String(error).includes("Execution context was destroyed")) throw error;
+      });
+    if (found) return found;
+    await page.waitForTimeout(50);
+  }
+}
 
 async function open(browser: Browser, name: string, room: string, mode: string) {
   // A window of its own: a tab behind another one gets almost no animation frames.
@@ -58,7 +68,9 @@ async function open(browser: Browser, name: string, room: string, mode: string) 
   await page.route("**/src/main.ts*", (route) =>
     route.fulfill({ contentType: "text/javascript", body: testApp(mode) }),
   );
-  await page.goto(`/?token=${mintToken("dev", name)}#/game/pattern/room/${room}`);
+  // Repeated runs may overlap, so each has rooms of its own.
+  const id = `${room}-${test.info().repeatEachIndex}`;
+  await page.goto(`/?token=${mintToken("dev", name)}#/game/pattern/room/${id}`);
   return page;
 }
 
