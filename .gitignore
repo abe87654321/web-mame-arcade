@@ -1,5 +1,6 @@
 node_modules/
 roms/
+.codegraph/
 *.wasm
 core/out/
 # Dev-time copies of the cores served by the Vite dev server.
