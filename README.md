@@ -1,230 +1,223 @@
 <div align="center">
-  <img src="assets/logo.svg" alt="Web MAME Arcade — browser arcade with netplay, live spectating and verified leaderboards" width="680" />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+  <img src="assets/logo.svg" alt="Web MAME Arcade" width="520">
+</picture>
+
+<br>
+
+**Arcade games in the browser, played together online.**
+
+[![CI](https://github.com/abe87654321/web-mame-arcade/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/abe87654321/web-mame-arcade/actions/workflows/ci.yml)
+
+[Getting started](#getting-started) ·
+[Supported games](#supported-games) ·
+[Architecture](#architecture) ·
+[Documentation](#documentation)
+
 </div>
 
-<br/>
+Web MAME Arcade runs [MAME](https://www.mamedev.org/), compiled to WebAssembly, in each player's
+browser. Players in a room exchange button inputs instead of video, so every browser computes the
+same game. Viewers follow a match by replaying those same inputs a few seconds later.
 
-**Web MAME Arcade** lets players run MAME games in the browser and play them online together,
-watched live by viewers, on top of a shared, cheat-proof leaderboard.
+## Features
 
-Each player runs MAME compiled to **WebAssembly** in their own browser. Players exchange *inputs*
-—not video—peer-to-peer over WebRTC data channels, running the emulation in deterministic
-**lockstep** (with bounded **rollback** for selected titles). Viewers run the same core and
-replay the same input stream a few seconds behind live. An Ubuntu server relays inputs, stores
-the data, and **re-verifies every leaderboard score** by replaying the match's input log in
-headless native MAME built from the same commit. No score is ever accepted from a client.
+- **Play in the browser.** The emulator and the game run on the player's own machine, with keyboard
+  and gamepad support and remappable controls.
+- **Play online.** Inputs travel directly between browsers over WebRTC. Matches run in lockstep, or
+  with rollback on selected games, and recover from a detected desync.
+- **Watch live.** Viewers replay the match from the relay's input stream. The host can also share
+  video through LiveKit.
+- **Watch again.** Every online match is recorded as a small input log that can be replayed from the
+  start.
+- **Verified scores (in development).** The server will replay each match in native MAME before a
+  score reaches the leaderboard.
 
-## Highlights
+## Project status
 
-- **In-browser emulation** — MAME compiled to WebAssembly; a ROM zip is mounted into the core's
-  filesystem and run entirely client-side.
-- **Online netplay (2–4 players)** — delay-based lockstep over an unordered, lossy-tolerant WebRTC
-  data channel, with input delay, redundancy, desync detection and recovery; optional bounded
-  rollback to keep input responsiveness low.
-- **Live spectating** — viewers replay the recorded input stream from the relay (2–5 s behind),
-  with an optional LiveKit video fallback.
-- **Cheat-proof leaderboard** — every score is replayed and verified by the server in native MAME
-  before it is written; inhuman/recorded input patterns are flagged for review.
-- **Replays** — watch any match from the start using the stored input log.
-- **Determinism-first** — the same core build, ROM, DIP settings and per-frame inputs always
-  produce identical results on every peer, which is what makes netplay and verification possible.
+The project is under active development and has no production release yet.
 
-## Architecture
+| Area | Status |
+| --- | --- |
+| Solo play, online play, spectating and replays | Implemented |
+| Accounts, game catalogue and leaderboard API | Implemented |
+| Score verification | In progress: the native replay step does not work yet (T48) |
+| Production deployment | Planned (T42) |
 
-The system uses a hybrid architecture: client-side WASM emulation for players, input-stream
-replay for viewers, and a server that relays, stores and verifies.
-
-```mermaid
-flowchart TB
-  P1[Player 1 browser<br/>MAME WASM + netplay] <-->|P2P inputs, WebRTC| P2[Player 2 browser<br/>MAME WASM + netplay]
-  P1 -->|inputs + live scores, WS| R
-  P2 -->|inputs + live scores, WS| R
-  R -->|input stream| V[Viewer browser<br/>same WASM core, 2-5 s late]
-  subgraph S[Ubuntu 24.04 server, Docker]
-    N[Nginx: pages, cores, signed ROM URLs]
-    A[API: accounts, rooms, boards]
-    R[Room relay: signalling, input log, fan-out, chat]
-    T[coturn: STUN/TURN]
-    L[LiveKit SFU: optional video]
-    PG[(PostgreSQL)]
-    RD[(Redis: rooms, pub/sub, boards, jobs)]
-    VW[Verifier workers: headless native MAME]
-    A --> PG
-    R --> RD
-    RD --> VW
-    VW --> PG
-  end
-```
-
-**How netplay works.** On `game.start` the host pins every peer to a frozen boot state, then the
-peers step in lockstep with a fixed input delay. Inputs are sent with small redundancy; a periodic
-state hash detects desync, and recovery restores a peer from a snapshot. For games that meet a CPU
-budget, a bounded rollback window is enabled so a late input does not stall the match.
-
-**How the leaderboard is verified.** The relay records an append-only input log for each match
-(core/ROM hash, DIP settings, start state, per-frame inputs, end scores). On `game.end` the log is
-stored and a verification job is queued. A verifier worker replays the log in headless native MAME
-built from the same commit and only writes to the leaderboard if the replayed score matches.
+Task numbers refer to the [task list](docs/tasks/README.md).
 
 ## Supported games
 
-The catalogue is defined in `packages/web/public/games.json`. Each entry records the driver, the
-pinned core version and MAME commit, the ROM hash, and the netplay mode.
+| Game | Driver | Online play |
+| --- | --- | --- |
+| Commando | `commando` | Lockstep |
+| Gemini Wing | `geminij` | Lockstep |
+| Gridlee | `gridlee` | Lockstep |
+| Guerrilla War | `gwar` | Solo only |
+| Jackal | `jackal` | Lockstep |
+| Raiden | `raiden` | Rollback |
+| Raiden II | `raiden2` | Lockstep |
+| Rygar | `rygar` | Lockstep |
+| Tank Force | `tankfrce` | Lockstep |
+| Tiger-Heli | `tigerh` | Lockstep |
+| Twin Cobra | `twincobr` | Solo only |
+| TwinBee | `twinbee` | Lockstep |
 
-| Driver   | Title         | Netplay mode      | Max players | ROM licensed |
-| -------- | ------------- | ----------------- | :---------: | :----------: |
-| `gridlee`  | Gridlee       | lockstep          | 2 | yes |
-| `twinbee`  | TwinBee       | lockstep          | 2 | no  |
-| `raiden`   | Raiden        | rollback (window 8) | 2 | no |
-| `raiden2`  | Raiden II     | lockstep          | 2 | no  |
-| `twincobr` | Twin Cobra    | none (solo)       | 2 | no  |
-| `commando` | Commando      | lockstep          | 2 | no  |
-| `jackal`   | Jackal        | lockstep          | 2 | no  |
-| `rygar`    | Rygar         | lockstep          | 2 | no  |
-| `tankfrce` | Tank Force    | lockstep          | 2 | no  |
-| `gwar`     | Guerrilla War | none (solo)       | 2 | no  |
-| `geminij`  | Gemini Wing   | lockstep          | 2 | no  |
-| `tigerh`   | Tiger-Heli    | lockstep          | 2 | no  |
-
-`netplayMode` is `lockstep` by default and may only fall back to `none` on recorded evidence (MAME
-reports `savestate="unsupported"`, or the save-integrity gate fails). New games are added via the
-repeatable intake runbook — see [`core/onboard-game.mjs`](core/onboard-game.mjs) and
-`docs/tasks/README.md` (T51).
-
-## Repository layout
-
-| Path                  | Contents |
-| --------------------- | -------- |
-| `mame/`               | MAME git submodule (our fork). Upstream files are never edited except through `core/patches/`. |
-| `core/`               | Netplay C++ patches (`core/patches/`), WASM + native build scripts, `verify.lua`, pinned versions, scoremap discovery. |
-| `packages/protocol/`  | Shared TypeScript types and encoders for input packets and WebSocket messages — the single source of truth. |
-| `web/`                | Frontend (TypeScript, Vite): WASM core wrapper, input layer, netplay loop, viewer, lobby and leaderboard UI. |
-| `relay/`              | Room relay (Node 24, uWebSockets.js): signalling, input log, spectator fan-out, chat, live scores. |
-| `api/`                | REST API (Node 24, Fastify): accounts, catalogue, rooms, leaderboards. |
-| `verifier/`           | Worker that pulls jobs from Redis and runs headless native MAME to verify scores. |
-| `deploy/`             | Docker Compose, Nginx, coturn and LiveKit configuration for Ubuntu 24.04. |
-| `docs/`               | Design documents and the wire/DB contracts. Read only what a task needs. |
-| `e2e/`                | Playwright netplay harness: two-tab lockstep, save-integrity and boot gates, network profiles. |
-| `assets/`             | Project assets (logo). |
-
-## Pinned versions
-
-Version drift is the most common cause of desyncs, so the toolchain and the MAME commit are pinned
-and cross-checked. The machine-readable source of truth is [`core/versions.json`](core/versions.json).
-
-| Component      | Version |
-| -------------- | ------- |
-| Node.js        | `24` |
-| emsdk / Emscripten | `6.0.2` |
-| MAME commit    | `b67e5bcb0b895c0e451e342068b6651af1307d0d` (upstream `mamedev/mame`) |
+Online matches are for two players. Gridlee is the only game here whose ROM is free to download, so
+it is the best one to start with. The catalogue lives in
+[`packages/web/public/games.json`](packages/web/public/games.json).
 
 ## Getting started
 
-### Prerequisites
+The repository contains no ROMs and no prebuilt emulator cores, so you build a core before the first
+game will run.
 
-- **Node.js 24** (see `.nvmrc`) and **pnpm 11.5.2**.
-- **Docker** and **Docker Compose** (for the local infrastructure services).
-- To build cores from source: **emsdk 6.0.2** (WASM) and the MAME host build dependencies,
-  including Qt6's `qmake6`/`moc` (native).
+### Requirements
 
-### Install and verify
+- Node.js 24 and pnpm 11.5.2
+- emsdk 6.0.2, to build the WebAssembly cores
+- Docker with Docker Compose, for online play
+
+### 1. Install
 
 ```sh
-git clone --recurse-submodules <repo-url> web-mame-arcade
+git clone --recurse-submodules https://github.com/abe87654321/web-mame-arcade.git
 cd web-mame-arcade
-git submodule update --init mame   # if the submodule was not checked out at clone time
-
 pnpm install
-pnpm lint && pnpm typecheck && pnpm test
 ```
 
-### ROMs
+### 2. Add a ROM
 
-ROMs are **never committed**. Place the ROM zips in the gitignored `roms/` directory. For
-development and CI, use free ROMs from <https://mamedev.org/roms>; keep any other ROMs local. Each
-catalogue entry's `romHash` must match the SHA-256 of the zip.
+Download Gridlee from the [MAME free ROMs page](https://www.mamedev.org/roms/) and save it as
+`roms/gridlee.zip`. The file's SHA-256 must match `romHash` in the catalogue. The `roms/` directory
+is ignored by Git.
 
-### Build a core (optional)
-
-Prebuilt cores are served from `/static/cores/`. To rebuild one:
+### 3. Build the core
 
 ```sh
-core/build-wasm.sh <driver>      # WASM core for the browser (slow)
-core/build-native.sh <driver>    # native core for the verifier (prints the binary sha256)
+core/build-wasm.sh gridlee     # compiles MAME, which takes a while
+core/publish-web.sh gridlee    # copies the core into the web app and updates the catalogue
 ```
 
-### Local services and frontend
+### 4. Play
 
 ```sh
-# Infrastructure (PostgreSQL, coturn, LiveKit) for local development.
-docker compose -f deploy/docker-compose.yml up -d
-
-# Apply the database schema and seed the catalogue.
-pnpm --filter @wma/api migrate
-pnpm --filter @wma/api seed
-
-# Frontend dev server (Vite) with COOP/COEP for WASM threads.
 pnpm --filter @wma/web dev
 ```
 
-Other services run with `pnpm --filter @wma/<pkg> start` (relay, api, verifier).
+Open <http://localhost:5173> and choose Gridlee.
 
-## Commands
+### Play online locally
+
+Online play also needs the database, the API and the relay. The API and the relay must share the same
+secret.
+
+```sh
+cp deploy/.env.example deploy/.env    # then change the passwords and secrets
+docker compose -f deploy/docker-compose.yml up -d postgres
+
+export WMA_PG_URL=postgres://wma:<POSTGRES_PASSWORD>@localhost:5432/wma
+export WMA_RELAY_SECRET=<a long random string>
+
+pnpm --filter @wma/api migrate
+pnpm --filter @wma/api seed
+pnpm --filter @wma/api start          # http://localhost:8080
+```
+
+In a second terminal, set the same `WMA_RELAY_SECRET` and start the relay:
+
+```sh
+pnpm --filter @wma/relay start        # ws://localhost:8787/ws
+```
+
+Register one account per player, with a password of at least 8 characters. Each response contains a `token`:
+
+```sh
+curl -X POST http://localhost:8080/api/auth/register \
+  -H 'content-type: application/json' \
+  -d '{"name":"player1","password":"<password>"}'
+```
+
+With the web app running, open the same room in two browser windows, each with its own token:
+
+```text
+http://localhost:5173/?token=<token>#/game/gridlee/room/demo
+```
+
+## Architecture
+
+```mermaid
+flowchart LR
+  P1["Player 1<br/>MAME in WebAssembly"] <-->|"inputs, WebRTC"| P2["Player 2<br/>MAME in WebAssembly"]
+  P1 -->|"inputs, WebSocket"| R["Relay"]
+  P2 -->|"inputs, WebSocket"| R
+  R -->|"input stream"| V["Viewers<br/>MAME in WebAssembly"]
+  R -->|"input log"| W["Verifier<br/>native MAME"]
+  W -->|"verified scores"| DB[("PostgreSQL")]
+  A["API"] <--> DB
+```
+
+This is the target design. The path from the relay through the verifier is still in progress.
+
+- **Determinism** makes it work. The same core, ROM, settings and inputs must always give the same
+  result, so the MAME commit and toolchain are pinned in
+  [`core/versions.json`](core/versions.json).
+- **Online play** starts every browser from the same state. Regular state hashes detect a desync, and
+  a snapshot from the host repairs it.
+- **Verification** never trusts a score sent by a browser. It replays the match's input log instead.
+
+### Repository layout
+
+| Path | Contents |
+| --- | --- |
+| [`packages/web`](packages/web) | Browser app: emulator wrapper, controls, online play, viewer and replays |
+| [`packages/relay`](packages/relay) | WebSocket relay: rooms, signalling, input logs and spectators |
+| [`packages/api`](packages/api) | REST API: accounts, catalogue, matches and leaderboards |
+| [`packages/verifier`](packages/verifier) | Score verification worker |
+| [`packages/protocol`](packages/protocol) | Message and input formats shared by all packages |
+| [`core`](core) | MAME patches, build scripts and score maps |
+| [`deploy`](deploy) | Docker Compose, TURN and LiveKit configuration |
+| [`e2e`](e2e) | Playwright browser tests |
+| [`docs`](docs) | Design documents, contracts and tasks |
+| `mame` | MAME source, as a Git submodule |
+
+## Development
 
 | Task | Command |
-| ---- | ------- |
-| Install dependencies | `pnpm install` |
-| Run all tests | `pnpm test` |
-| Run one package's tests | `pnpm --filter <pkg> test` |
-| Lint and typecheck | `pnpm lint && pnpm typecheck` |
-| List ROMs without a catalogue entry | `pnpm onboard --list` |
-| Check a driver (ROM audit + netplay flag) | `pnpm onboard --check <driver>` |
-| Build a WASM core | `core/build-wasm.sh <driver>` |
-| Build a native core | `core/build-native.sh <driver>` |
-| Start the local stack | `docker compose -f deploy/docker-compose.yml up` |
+| --- | --- |
+| Lint and check types | `pnpm lint && pnpm typecheck` |
+| Run the unit tests | `pnpm test` |
+| Test one package | `pnpm --filter @wma/web test` |
+| Run the browser tests (needs cores and ROMs) | `pnpm --filter @wma/e2e test:e2e` |
+| List ROMs missing from the catalogue | `pnpm onboard --list` |
+| Check a game's ROM and online support | `pnpm onboard --check <driver>` |
 
-## Testing and CI
-
-- **Unit/integration** — `pnpm test` runs each package's Vitest suite plus the `core/test` Node
-  test files (version pins, patch guards, ROM audit).
-- **E2E netplay** — a Playwright harness opens two (or three) browser tabs, runs a scripted input
-  file and asserts the cores reach identical state hashes; network conditions are simulated with
-  `tc netem` (e.g. `100ms 1%`). See `e2e/`.
-- **Golden replays** — netplay and verifier changes require a golden-replay test: a short input log
-  plus the expected final RAM hash and score, run against both the WASM core and the native
-  verifier.
-- **CI** — `.github/workflows/ci.yml` runs `pnpm lint`, `pnpm typecheck` and `pnpm test` on every
-  push and pull request.
+CI runs lint, type checks and unit tests on every push and pull request. Work is organised as small
+tasks, one branch each. Read [DEVELOPMENT.md](DEVELOPMENT.md) for the workflow and
+[AGENTS.md](AGENTS.md) for the coding rules.
 
 ## Documentation
 
-The design lives in `docs/`, one topic per file, so a task loads only what it needs:
-
-- `docs/00-overview.md` — goals, chosen architecture, diagram.
-- `docs/01-mame-source-notes.md` — findings in the MAME source.
-- `docs/02-emulation-core.md` — WASM build and the netplay patch.
-- `docs/03-netplay-protocol.md` — the netplay protocol.
-- `docs/04-spectating.md` — spectating and streaming.
-- `docs/05-leaderboard-verifier.md` — leaderboard and verifier.
-- `docs/06-backend-deploy.md` — backend services and deployment.
-- `docs/07-roms-licensing-security.md` — ROMs, licensing and security.
-- `docs/08-roadmap-risks.md` — roadmap and risks.
-
-**Contracts** are the single source of truth for wire formats and the database schema and must stay
-in sync with the code: `docs/contracts/input-packet.md`, `docs/contracts/ws-messages.md`,
-`docs/contracts/input-log.md`, `docs/contracts/scoremap.md`, `docs/contracts/core-version.md` and
-`docs/contracts/db-schema.sql`.
-
-## Development workflow
-
-The project is developed task by task from [`docs/tasks/README.md`](docs/tasks/README.md):
-one task = one branch (`task/<id>`) = one focused commit series, with a plan first and a review
-after. See [`DEVELOPMENT.md`](DEVELOPMENT.md) for the per-task loop and [`AGENTS.md`](AGENTS.md)
-for the rules and pointers the AI agents follow.
+| Topic | Document |
+| --- | --- |
+| Goals and overall design | [Overview](docs/00-overview.md) |
+| WebAssembly build and MAME patches | [Emulation core](docs/02-emulation-core.md) |
+| Lockstep, rollback and recovery | [Netplay protocol](docs/03-netplay-protocol.md) |
+| Live viewing | [Spectating](docs/04-spectating.md) |
+| Scores and anti-cheat | [Leaderboard and verifier](docs/05-leaderboard-verifier.md) |
+| Services and hosting | [Backend and deployment](docs/06-backend-deploy.md) |
+| ROM rules and security | [ROMs, licensing and security](docs/07-roms-licensing-security.md) |
+| What comes next | [Roadmap and risks](docs/08-roadmap-risks.md) |
+| Wire formats and database schema | [Contracts](docs/contracts) |
 
 ## Legal
 
-This project does **not** distribute game ROMs. Place ROM zips you have the legal right to use in
-the gitignored `roms/` directory; free ROMs from <https://mamedev.org/roms> are recommended for
-development and CI. The `mame/` submodule is the upstream MAME project under its own license — see
-`mame/LICENSE`. A `LICENSE` covering this repository's own code will be added.
+Web MAME Arcade is an independent project. It is not affiliated with or endorsed by the MAME
+project. MAME is a trademark of its respective owner and is distributed under its own licence.
+
+This repository does not contain or distribute game ROMs. Only use ROMs you have the legal right to
+use. Game titles belong to their respective owners.
+
+A licence for this repository's own code has not been chosen yet.
