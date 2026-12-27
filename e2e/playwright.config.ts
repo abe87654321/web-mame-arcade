@@ -12,8 +12,8 @@ export default defineConfig({
   testDir: ".",
   testMatch: "**/*.e2e.ts",
   // These need no core and have their own scripts: `test:stream` (T56) and
-  // `test:drop-out` (T57).
-  testIgnore: ["**/stream.e2e.ts", "**/drop-out.e2e.ts"],
+  // `test:drop-out` (T57), `test:lobby` (T59).
+  testIgnore: ["**/stream.e2e.ts", "**/drop-out.e2e.ts", "**/lobby.e2e.ts"],
   timeout: 600_000,
   expect: { timeout: 20_000 },
   fullyParallel: false,

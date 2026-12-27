@@ -2,6 +2,8 @@
   {
     "driver": "gridlee",
     "title": "Gridlee",
+    "genre": "Arena shooter",
+    "art": "critter",
     "coreVersion": "c348baacacd156577b8bee817634a7353c5f7b6e50efdfb29a209d388973efbc",
     "mameCommit": "b67e5bcb0b895c0e451e342068b6651af1307d0d",
     "romHash": "df977ceba0ae1c8d0ecf489ae8423390ff5c7c76ce95f5ee6ba9bc892b18056e",
@@ -16,6 +18,8 @@
   {
     "driver": "twinbee",
     "title": "TwinBee",
+    "genre": "Vertical shooter",
+    "art": "bee",
     "coreVersion": "08cf30164a58914e370288a86075e3610596e7698469437969c0e4ed7fa61fd9",
     "mameCommit": "b67e5bcb0b895c0e451e342068b6651af1307d0d",
     "romHash": "2beca5f6c8fe71736b742f154e5ecb1af78dfb98d4bfefa578854ccb6bafd4a8",
@@ -30,6 +34,8 @@
   {
     "driver": "raiden",
     "title": "Raiden",
+    "genre": "Vertical shooter",
+    "art": "jet",
     "coreVersion": "1626476d224bce168c981a82d0604379fea0e1f2c35ee8bf2426425e7dd59c86",
     "mameCommit": "b67e5bcb0b895c0e451e342068b6651af1307d0d",
     "romHash": "88d477dd0cba42aa441b81c9b137926f145357d6c55ab73c3affa4db3d32e8a8",
@@ -45,6 +51,8 @@
   {
     "driver": "raiden2",
     "title": "Raiden II",
+    "genre": "Vertical shooter",
+    "art": "jet-blue",
     "coreVersion": "f2ccb057dcb82b27bdc4a4fe6d8f04ce5022c191c321a5cc56c70afdd9bb09dc",
     "mameCommit": "b67e5bcb0b895c0e451e342068b6651af1307d0d",
     "romHash": "7186bc00bb7fb6aea90e8892db29e87f1d02ce5c3acefd77a3239a0ca9d4dfc4",
@@ -59,6 +67,8 @@
   {
     "driver": "twincobr",
     "title": "Twin Cobra",
+    "genre": "Vertical shooter",
+    "art": "helicopter-blue",
     "coreVersion": "fc428e78450160eb25c2bf119f58bdbf4bc6e0e6135482925c9bda32335c4c5b",
     "mameCommit": "b67e5bcb0b895c0e451e342068b6651af1307d0d",
     "romHash": "7bec391859fe08b14f1dc296ad491d5a6291781d7b3924707710aa4ae8521c87",
@@ -73,6 +83,8 @@
   {
     "driver": "commando",
     "title": "Commando",
+    "genre": "Run and gun",
+    "art": "soldier",
     "coreVersion": "2e6e511fc51852cec6a4113eb81c3ba5220c674dfd9cabe4956bba789c72f4b7",
     "mameCommit": "b67e5bcb0b895c0e451e342068b6651af1307d0d",
     "romHash": "ba945a5f16371a61de226a6a5d8903fb10a46ccb5139bc30bf0517ae50649393",
@@ -87,6 +99,8 @@
   {
     "driver": "jackal",
     "title": "Jackal",
+    "genre": "Vehicle action",
+    "art": "jeep",
     "coreVersion": "dd302fdbc1f1d163e060d0daa3718da02d11beddb7ad5851e10654b2c9057b32",
     "mameCommit": "b67e5bcb0b895c0e451e342068b6651af1307d0d",
     "romHash": "702e154c35ee94de3a1ce7cec8101f605913b9d0b2140d74941fc28dd6fed91b",
@@ -101,6 +115,8 @@
   {
     "driver": "rygar",
     "title": "Rygar",
+    "genre": "Action platformer",
+    "art": "shield",
     "coreVersion": "54199ffc9c9faddde7cd0bade9f80298588dbdc7a9cdf55873ced396031ab82b",
     "mameCommit": "b67e5bcb0b895c0e451e342068b6651af1307d0d",
     "romHash": "880dc3d7d3bea4683e9da12429041af265d504d17662a076cf7b0e53c109dc0a",
@@ -115,6 +131,8 @@
   {
     "driver": "tankfrce",
     "title": "Tank Force",
+    "genre": "Tank battle",
+    "art": "tank",
     "coreVersion": "307611a72a6c60bd5bc4506d12ad5c1b434cff7ea9d4ff8bf3ea415342079259",
     "mameCommit": "b67e5bcb0b895c0e451e342068b6651af1307d0d",
     "romHash": "0f9193d4b81eb0d32b4314c49fb535086f6c0c4382309a5b2cd43a8ae6407eda",
@@ -129,6 +147,8 @@
   {
     "driver": "gwar",
     "title": "Guerrilla War",
+    "genre": "Run and gun",
+    "art": "soldier",
     "coreVersion": "ab73ac9673df2d3d2da775532fdd94103294d04b0f33b659b4053a6ad1fe33e4",
     "mameCommit": "b67e5bcb0b895c0e451e342068b6651af1307d0d",
     "romHash": "890a4902fe35754860b256e8ff481439cb6cc6434525a3bbdf487e2b8b4672c4",
@@ -143,6 +163,8 @@
   {
     "driver": "geminij",
     "title": "Gemini Wing",
+    "genre": "Vertical shooter",
+    "art": "jet-green",
     "coreVersion": "54199ffc9c9faddde7cd0bade9f80298588dbdc7a9cdf55873ced396031ab82b",
     "mameCommit": "b67e5bcb0b895c0e451e342068b6651af1307d0d",
     "romHash": "be6ad4887cccb75ec6ebd6d696154bace41a23488a37ef01cec17ad46c51a8e7",
@@ -163,6 +185,8 @@
   {
     "driver": "tigerh",
     "title": "Tiger-Heli",
+    "genre": "Vertical shooter",
+    "art": "helicopter",
     "coreVersion": "7021cb103c1546755ec6c932c7d3243cf26041ff2eed90f47292dd15d982834e",
     "mameCommit": "b67e5bcb0b895c0e451e342068b6651af1307d0d",
     "romHash": "259fb2b8b09b5308653a8b8d618d8e678cfbb6bcf6735ea3956d815bd627650f",

@@ -26,6 +26,7 @@ same game. Viewers follow a match by replaying those same inputs a few seconds l
 
 - **Play in the browser.** The emulator and the game run on the player's own machine, with keyboard
   and gamepad support and remappable controls.
+- **Lobby.** One page with every game, the open rooms, a player or watcher choice, and scoreboards.
 - **Play online.** Inputs travel directly between browsers over WebRTC. Matches run in lockstep, or
   with rollback on selected games, and recover from a detected desync.
 - **Watch live.** Viewers replay the match from the relay's input stream. The host can also share
@@ -78,7 +79,7 @@ game will run.
 
 - Node.js 24 and pnpm 11.5.2
 - emsdk 6.0.2, to build the WebAssembly cores
-- Docker with Docker Compose, for online play
+- Docker with Docker Compose, for accounts, online play and scores
 
 ### 1. Install
 
@@ -104,47 +105,23 @@ core/publish-web.sh gridlee    # copies the core into the web app and updates th
 ### 4. Play
 
 ```sh
-pnpm --filter @wma/web dev
+pnpm arcade
 ```
 
-Open <http://localhost:5173> and choose Gridlee.
+This starts the database in Docker, the API, the relay and the web app. Open <http://localhost:5173>,
+create an account and choose a game. On the game's page you choose to be a player or a watcher, and open
+or join a room. Your best scores appear on the home page.
 
-### Play online locally
+- **Another computer:** open `http://<this computer's address>:5173` there. Every open room is listed on
+  the page, so there is no link to send.
+- **Two players on one computer:** use two browser windows. Each window keeps its own account: sign out
+  in one of them and sign in as the other player.
+- **Your own PostgreSQL:** set `WMA_PG_URL` and Docker is not needed.
 
-Online play also needs the database, the API and the relay. The API and the relay must share the same
-secret.
+Scores come from each player's browser and are not verified yet. A game needs a
+[score map](core/scoremap/README.md) before its score can be read; Gridlee, TwinBee and Twin Cobra have one.
 
-```sh
-cp deploy/.env.example deploy/.env    # then change the passwords and secrets
-docker compose -f deploy/docker-compose.yml up -d postgres
-
-export WMA_PG_URL=postgres://wma:<POSTGRES_PASSWORD>@localhost:5432/wma
-export WMA_RELAY_SECRET=<a long random string>
-
-pnpm --filter @wma/api migrate
-pnpm --filter @wma/api seed
-pnpm --filter @wma/api start          # http://localhost:8080
-```
-
-In a second terminal, set the same `WMA_RELAY_SECRET` and start the relay:
-
-```sh
-pnpm --filter @wma/relay start        # ws://localhost:8787/ws
-```
-
-Register one account per player, with a password of at least 8 characters. Each response contains a `token`:
-
-```sh
-curl -X POST http://localhost:8080/api/auth/register \
-  -H 'content-type: application/json' \
-  -d '{"name":"player1","password":"<password>"}'
-```
-
-With the web app running, open the same room in two browser windows, each with its own token:
-
-```text
-http://localhost:5173/?token=<token>#/game/gridlee/room/demo
-```
+To play alone without an account, `pnpm --filter @wma/web dev` is enough.
 
 ## Architecture
 

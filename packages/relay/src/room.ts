@@ -129,6 +129,16 @@ export interface Departure {
   videoStopped: boolean;
 }
 
+/** A room as the lobby page lists it (T59). */
+export interface RoomSummary {
+  room: string;
+  /** Null until the host has loaded the game, and always for stream play. */
+  driver: string | null;
+  status: RoomStatus;
+  players: { slot: number; name: string }[];
+  viewers: number;
+}
+
 /** The lowest occupied player slot in a room (its host), or null if none. */
 function lowestSlot(room: Room): number | null {
   const slots = [...room.members.values()]
@@ -673,6 +683,22 @@ export class RoomManager {
       );
     }
     return { roomId: room.id, from: sender.slot };
+  }
+
+  /** Every room somebody is seated in, for the lobby page (T59). */
+  list(): RoomSummary[] {
+    return [...this.rooms.values()]
+      .map((room) => {
+        const players = seatedPlayers(room);
+        return {
+          room: room.id,
+          driver: room.game?.driver ?? null,
+          status: room.status,
+          players,
+          viewers: room.members.size - players.length,
+        };
+      })
+      .filter((room) => room.players.length > 0);
   }
 
   /** A `room.state` snapshot for the connection's room. */

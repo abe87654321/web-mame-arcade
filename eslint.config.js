@@ -26,11 +26,11 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   { languageOptions: { ecmaVersion: 2022, sourceType: "module" } },
   {
-    // Node tooling under core/ (build/spike scripts and their node:test suites)
+    // Node tooling under core/ and scripts/ (build/spike scripts and their node:test suites)
     // runs on Node, so the Node globals are available there.
-    files: ["core/**/*.mjs"],
+    files: ["core/**/*.mjs", "scripts/**/*.mjs"],
     languageOptions: {
-      globals: { console: "readonly", process: "readonly", Buffer: "readonly" },
+      globals: { console: "readonly", process: "readonly", Buffer: "readonly", URL: "readonly" },
     },
   },
 );

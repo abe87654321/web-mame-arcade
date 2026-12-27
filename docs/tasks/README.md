@@ -208,6 +208,12 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   only for the canvas; now the page does it (`app/fullscreen.ts`), and F11 enters and leaves every time.
   The panel and the scoreboard stay in the dark strips beside the picture, or above and
   below it (`screen` in `games.json`), and hide when those are too small. Depends: T28.
+- [x] **T59 Lobby page** – the home page lists every game; each game has a page to choose player or watcher,
+  open, join or watch a room, and see its scoreboard. People sign in on the page, so no token or room link is
+  typed. Adds the relay's `GET /rooms`, the `plays` table and `pnpm arcade`. Docs: 05, contracts/ws-messages,
+  contracts/db-schema. Depends: T13, T31, T34, T56. Test: `pnpm --filter @wma/e2e test:lobby`.
+  Note: scores need a scoremap, so Raiden, Raiden II and most other games show "Score not readable yet"
+  until T47; tested with a stand-in core only.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

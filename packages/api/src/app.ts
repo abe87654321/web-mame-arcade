@@ -13,16 +13,20 @@ import {
   getMatch,
   listBoard,
   listGames,
+  listPlayBoard,
+  listPlayedGames,
+  recordPlay,
+  type PlayMode,
 } from "./db.ts";
 import { hashPassword, verifyPassword } from "./password.ts";
-import { issueSessionToken, type SessionClaims } from "./jwt.ts";
+import { issueSessionToken, verifySessionToken, type SessionClaims } from "./jwt.ts";
 import { ReplayNotFound, readReplay } from "./replays.ts";
 
 export interface AppOptions {
   pool: PgPool;
   /** HS256 secret shared with the relay (WMA_RELAY_SECRET). */
   secret: string;
-  /** Session token lifetime in seconds; default 12h. */
+  /** Session token lifetime in seconds; default 30 days. */
   tokenTtlSec?: number;
   /** Public base URL for replay artifacts; default `/api/replays`. */
   replayBaseUrl?: string;
@@ -33,7 +37,8 @@ export interface AppOptions {
 }
 
 const MIN_PASSWORD_LENGTH = 8;
-const DEFAULT_TTL_SEC = 12 * 60 * 60;
+/** Long enough that a regular player rarely has to sign in again (T59). */
+const DEFAULT_TTL_SEC = 30 * 24 * 60 * 60;
 
 function isUniqueViolation(error: unknown): boolean {
   return (
@@ -41,6 +46,29 @@ function isUniqueViolation(error: unknown): boolean {
     error !== null &&
     (error as { code?: unknown }).code === "23505"
   );
+}
+
+function isForeignKeyViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "23503"
+  );
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const PLAY_MODES: readonly unknown[] = ["solo", "online", "stream"];
+
+function parsePlay(
+  body: unknown,
+): { driver: string; mode: PlayMode; score: number | null } | null {
+  if (typeof body !== "object" || body === null) return null;
+  const { driver, mode, score } = body as Record<string, unknown>;
+  if (typeof driver !== "string" || !PLAY_MODES.includes(mode)) return null;
+  if (score !== null && !(Number.isSafeInteger(score) && (score as number) >= 0)) {
+    return null;
+  }
+  return { driver, mode: mode as PlayMode, score: score as number | null };
 }
 
 function parseCredentials(
@@ -83,6 +111,13 @@ export function buildApp(options: AppOptions): FastifyInstance {
         ? { sub: String(id), name, secret, ttlSec, now: options.now() }
         : { sub: String(id), name, secret, ttlSec },
     );
+
+  /** The signed-in user of a request, from its `Authorization: Bearer` header. */
+  const userOf = (header: string | undefined): bigint | null => {
+    const token = /^Bearer (.+)$/.exec(header ?? "")?.[1];
+    const claims = token ? verifySessionToken(token, secret, options.now?.()) : null;
+    return claims && /^\d{1,18}$/.test(claims.sub) ? BigInt(claims.sub) : null;
+  };
 
   app.get("/healthz", async () => ({ ok: true }));
 
@@ -229,6 +264,69 @@ export function buildApp(options: AppOptions): FastifyInstance {
         achievedAt: row.achievedAt,
       }));
       return { driver: game.driver, period, entries };
+    },
+  );
+
+  // The lobby's scoreboards (T59). Scores here come from the players' browsers
+  // and are not verified; `/api/leaderboards` stays the verified board.
+  app.put<{ Params: { id: string } }>("/api/plays/:id", async (request, reply) => {
+    const userId = userOf(request.headers.authorization);
+    if (userId === null) return reply.code(401).send({ error: "invalid_token" });
+    const play = parsePlay(request.body);
+    if (!play || !UUID.test(request.params.id)) {
+      return reply.code(400).send({ error: "invalid_play" });
+    }
+    const game = await findGameByDriver(pool, play.driver);
+    if (!game) return reply.code(404).send({ error: "unknown_game" });
+    try {
+      await recordPlay(pool, {
+        id: request.params.id,
+        userId,
+        gameId: game.id,
+        mode: play.mode,
+        score: play.score,
+      });
+    } catch (error) {
+      // A token from before the database was recreated: the account is gone.
+      if (isForeignKeyViolation(error)) {
+        return reply.code(401).send({ error: "unknown_user" });
+      }
+      throw error;
+    }
+    return reply.code(204).send();
+  });
+
+  app.get("/api/me/games", async (request, reply) => {
+    const userId = userOf(request.headers.authorization);
+    if (userId === null) return reply.code(401).send({ error: "invalid_token" });
+    const games = await listPlayedGames(pool, userId);
+    return {
+      games: games.map((game) => ({
+        driver: game.driver,
+        plays: game.plays,
+        bestScore: game.bestScore === null ? null : Number(game.bestScore),
+        rank: game.rank,
+        lastPlayedAt: game.lastPlayedAt,
+      })),
+    };
+  });
+
+  app.get<{ Params: { driver: string } }>(
+    "/api/games/:driver/scores",
+    async (request, reply) => {
+      const game = await findGameByDriver(pool, request.params.driver);
+      if (!game) return reply.code(404).send({ error: "unknown_game" });
+      const rows = await listPlayBoard(pool, game.id);
+      return {
+        driver: game.driver,
+        verified: false,
+        entries: rows.map((row, index) => ({
+          rank: index + 1,
+          name: row.name,
+          score: Number(row.score),
+          achievedAt: row.achievedAt,
+        })),
+      };
     },
   );
 

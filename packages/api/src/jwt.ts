@@ -4,7 +4,7 @@
  * contract in docs/contracts/ws-messages.md ("Auth"): `sub` (the `users.id`),
  * optional `name`, and `exp` in unix seconds.
  */
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 export interface SessionClaims {
   /** User id, as a string; also the relay's `sub`. */
@@ -49,4 +49,27 @@ export function issueSessionToken(options: IssueOptions): {
   const claims: SessionClaims = { sub: options.sub, exp: now + options.ttlSec };
   if (options.name !== undefined) claims.name = options.name;
   return { token: signHs256(claims, options.secret), claims };
+}
+
+/** The claims of a token this API signed, or null if it is invalid or expired. */
+export function verifySessionToken(
+  token: string,
+  secret: string,
+  now: number = Math.floor(Date.now() / 1000),
+): SessionClaims | null {
+  const [header, payload, signature, extra] = token.split(".");
+  if (!header || !payload || !signature || extra !== undefined) return null;
+  const expected = createHmac("sha256", secret).update(`${header}.${payload}`).digest();
+  const actual = Buffer.from(signature, "base64url");
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+  try {
+    const claims = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8"),
+    ) as Partial<SessionClaims> | null;
+    if (typeof claims?.sub !== "string" || typeof claims.exp !== "number") return null;
+    if (claims.exp <= now) return null;
+    return claims as SessionClaims;
+  } catch {
+    return null;
+  }
 }

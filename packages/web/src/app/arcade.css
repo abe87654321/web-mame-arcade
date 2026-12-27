@@ -1,0 +1,423 @@
+/* The lobby page (T59): home and one page per game. Colours and fonts are the
+   tokens in index.html. */
+.arcade {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.5 var(--font-body);
+}
+.arcade h1,
+.arcade h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.arcade h1 {
+  font-size: clamp(28px, 4vw, 40px);
+}
+.arcade h2 {
+  font-size: 20px;
+}
+.arcade p,
+.arcade ul,
+.arcade ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.arcade .slot:empty {
+  display: none;
+}
+.arcade a:focus-visible,
+.arcade button:focus-visible,
+.arcade input:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 12px clamp(16px, 4vw, 48px);
+  background-color: var(--surface-warm);
+  background-image: var(--dither-dots);
+  background-size: var(--dither-size);
+  border-bottom: 1px solid var(--border);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--fg);
+  font: 700 18px/1.2 var(--font-display);
+  text-decoration: none;
+}
+.brand img {
+  width: 36px;
+  height: 36px;
+}
+.account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.account-name {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.notice {
+  padding: 12px clamp(16px, 4vw, 48px) !important;
+  background: var(--accent-press);
+  color: var(--accent-on);
+  font-weight: 600;
+}
+
+.arcade-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  align-items: start;
+  gap: 32px;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 32px clamp(16px, 4vw, 48px) 64px;
+}
+.arcade-main,
+.arcade-side,
+.game-lobby {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+.panel {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.note {
+  color: var(--fg-2);
+  font-size: 15px;
+}
+
+.arcade .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 18px;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font: 700 15px/1.2 var(--font-body);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.arcade .button:hover:not(:disabled) {
+  background: var(--surface-warm);
+}
+.arcade .button.primary {
+  color: var(--accent-on);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.arcade .button.primary:hover:not(:disabled) {
+  background: var(--accent-press);
+}
+.arcade .button.quiet {
+  padding: 8px;
+  color: var(--accent-press);
+  background: none;
+  border-color: transparent;
+  text-decoration: underline;
+}
+.arcade .button:disabled {
+  color: var(--fg-2);
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  cursor: not-allowed;
+}
+
+/* A cabinet's screen: upright or wide, like the real game's. */
+.screen-art {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  background: #15100d;
+  border: 4px solid var(--fg);
+  border-radius: 8px;
+}
+.screen-art img {
+  width: 62%;
+  image-rendering: pixelated;
+}
+.screen-art.horizontal img {
+  width: 48%;
+}
+.screen-art.small {
+  height: 128px;
+}
+.screen-art.large {
+  height: 136px;
+  flex-shrink: 0;
+}
+.screen-art.vertical {
+  aspect-ratio: 3 / 4;
+}
+.screen-art.horizontal {
+  aspect-ratio: 4 / 3;
+}
+
+.games {
+  display: grid;
+  gap: 16px;
+}
+.game-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+}
+.game-card {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 20px 12px 16px;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  text-align: center;
+  text-decoration: none;
+}
+.game-card:hover {
+  background: var(--surface-warm);
+  border-color: var(--accent);
+}
+.game-title {
+  margin-top: 12px;
+  font: 700 18px/1.25 var(--font-display);
+}
+.game-genre {
+  color: var(--fg-2);
+  font-size: 14px;
+}
+.badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 2px 8px;
+  color: #ffffff;
+  background: var(--success-edge);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.game-head {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.game-head p {
+  color: var(--fg-2);
+}
+.back {
+  display: inline-block;
+  padding: 6px 0;
+  color: var(--accent-press);
+}
+.roles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface-warm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.role {
+  min-height: 48px;
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font: 700 17px/1.2 var(--font-body);
+  cursor: pointer;
+}
+.role:hover:not(.selected) {
+  background: var(--border-soft);
+}
+.role.selected {
+  color: var(--accent-on);
+  background: var(--accent-hover);
+}
+.arcade .choices {
+  gap: 0;
+  padding: 4px 20px;
+}
+.choice,
+.room,
+.score-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  padding: 14px 0;
+}
+.choice + .choice,
+.room + .room,
+.score-list li + li {
+  border-top: 1px solid var(--border-soft);
+}
+.choice-text,
+.room-text {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.choice-text span,
+.room-text span,
+.score-list span {
+  color: var(--fg-2);
+  font-size: 14px;
+}
+.choice .button {
+  min-width: 150px;
+}
+.room,
+.score-list li {
+  padding: 10px 0;
+}
+.room-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+.lamp::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+.lamp.on::before {
+  background: var(--success);
+}
+
+.sign-in form {
+  display: grid;
+  gap: 14px;
+}
+.field {
+  display: grid;
+  gap: 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.field input {
+  min-height: 44px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 12px;
+  color: var(--fg);
+  background: #ffffff;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius-sm);
+  font: 16px/1.3 var(--font-body);
+}
+.error {
+  color: var(--accent-press);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.score-list li > div:first-child {
+  display: grid;
+}
+.score-game {
+  color: var(--fg);
+  font-weight: 700;
+}
+.score {
+  display: grid;
+  justify-items: end;
+}
+.score strong,
+.board-list strong {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.no-score {
+  max-width: 9em;
+  text-align: right;
+}
+.board-list li {
+  display: grid;
+  grid-template-columns: 2em minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+}
+.board-list li + li {
+  border-top: 1px solid var(--border-soft);
+}
+.board-list .me {
+  background: var(--surface-warm);
+}
+.board-list .rank {
+  color: var(--fg-2);
+}
+.board-list .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 900px) {
+  .arcade-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    padding-top: 20px;
+  }
+  /* Signing in comes before the long list of games. */
+  .arcade-side:has(.sign-in) {
+    order: -1;
+  }
+}
+@media (max-width: 520px) {
+  .game-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .screen-art.small {
+    height: 100px;
+  }
+  .game-head {
+    gap: 16px;
+  }
+  .screen-art.large {
+    height: 104px;
+  }
+  .choice {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

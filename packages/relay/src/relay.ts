@@ -10,7 +10,7 @@ import {
 } from "@wma/protocol";
 import { gzipInputLog, inputLogKey } from "./input-log.ts";
 import { mintLivekitToken, type LivekitConfig } from "./livekit.ts";
-import { RelayError, RoomManager, type LivekitGrant } from "./room.ts";
+import { RelayError, RoomManager, type LivekitGrant, type RoomSummary } from "./room.ts";
 import { TokenError, type TokenVerifier } from "./token.ts";
 
 export interface Outbound {
@@ -59,6 +59,8 @@ export interface Relay {
   input(connectionId: string, bytes: Uint8Array): BinaryOutbound[];
   /** Handle a disconnect; returns the resulting room.state broadcasts. */
   leave(connectionId: string): Outbound[];
+  /** The rooms people are in right now, for the lobby page (T59). */
+  rooms(): RoomSummary[];
 }
 
 function errorOut(connectionId: string, code: string, message: string): Outbound[] {
@@ -133,6 +135,7 @@ export function createRelay({
   }
 
   return {
+    rooms: () => rooms.list(),
     handle(connectionId: string, value: unknown): Outbound[] {
       const parsed = clientMessage.safeParse(value);
       if (!parsed.success) {

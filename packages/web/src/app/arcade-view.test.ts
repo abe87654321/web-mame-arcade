@@ -1,0 +1,100 @@
+import { describe, expect, it, vi } from "vitest";
+import type { GameEntry } from "../catalogue";
+import type { ViewNode } from "../ui/view";
+import type { LobbyRoom } from "./arcade-client";
+import {
+  buildBoard,
+  buildGameLobby,
+  buildGames,
+  buildMyScores,
+  dayText,
+  type GameLobbyState,
+} from "./arcade-view";
+
+const game = {
+  driver: "raiden",
+  title: "Raiden",
+  netplayMode: "rollback",
+  maxPlayers: 2,
+  screen: "vertical",
+} as GameEntry;
+const room: LobbyRoom = {
+  id: "raiden-1",
+  driver: "raiden",
+  stream: false,
+  playing: false,
+  players: ["alice"],
+  viewers: 0,
+  canJoin: true,
+  canWatch: true,
+  mine: false,
+};
+
+function all(node: ViewNode, className: string): ViewNode[] {
+  return [
+    ...(node.className?.split(" ").includes(className) ? [node] : []),
+    ...(node.children ?? []).flatMap((child) => all(child, className)),
+  ];
+}
+const text = (node: ViewNode): string =>
+  [node.text ?? "", ...(node.children ?? []).map(text)].join(" ");
+
+const lobby = (over: Partial<GameLobbyState> = {}) =>
+  buildGameLobby(
+    { game, role: "player", signedIn: true, roomsState: "ok", rooms: [room], ...over },
+    { onRole: vi.fn(), onOpenRoom: vi.fn(), onOpenStream: vi.fn() },
+  );
+
+describe("lobby views (T59)", () => {
+  it("links every game to its page and counts its open rooms", () => {
+    const tree = buildGames([game, { ...game, driver: "raiden2", title: "Raiden II" }], [room]);
+    const cards = all(tree, "game-card");
+    expect(cards.map((card) => card.attrs?.href)).toEqual(["#/lobby/raiden", "#/lobby/raiden2"]);
+    expect(all(cards[0]!, "badge")[0]?.text).toBe("1 room open");
+    expect(all(cards[1]!, "badge")).toHaveLength(0);
+  });
+
+  it("gives a player rooms to join and a watcher rooms to watch", () => {
+    expect(all(lobby(), "join")[0]?.attrs?.href).toBe("#/game/raiden/room/raiden-1");
+    expect(all(lobby(), "watch")).toHaveLength(0);
+    const watcher = lobby({ role: "watcher" });
+    expect(all(watcher, "watch")[0]?.attrs?.href).toBe("#/game/raiden/room/raiden-1/watch");
+    expect(all(watcher, "join")).toHaveLength(0);
+    expect(all(watcher, "open-room")).toHaveLength(0);
+  });
+
+  it("keeps solo play open but online play closed while signed out", () => {
+    const tree = lobby({ signedIn: false });
+    expect(all(tree, "open-room")[0]?.disabled).toBe(true);
+    expect(all(tree, "play-alone")[0]?.attrs?.href).toBe("#/game/raiden");
+    expect(text(tree)).toContain("Sign in to see who is playing");
+  });
+
+  it("offers no online match for a game without one, but still a stream", () => {
+    const tree = lobby({ game: { ...game, netplayMode: "none" }, rooms: [] });
+    expect(all(tree, "open-room")).toHaveLength(0);
+    expect(all(tree, "open-stream")).toHaveLength(1);
+  });
+
+  it("shows best scores, and says when a game's score cannot be read", () => {
+    const now = new Date(2026, 11, 27, 12);
+    const row = { driver: "raiden", plays: 1, rank: 1, lastPlayedAt: now.toISOString() };
+    const seen = (bestScore: number | null) =>
+      text(buildMyScores([{ ...row, bestScore }], [game], now));
+    expect(seen(12500)).toContain("12,500");
+    expect(seen(12500)).toContain("Played 1 time, last today");
+    expect(seen(null)).toContain("Score not readable yet");
+    expect(text(buildBoard([], "alice", { ...row, bestScore: null }))).toContain("cannot be read");
+  });
+
+  it("marks my own line and calls the board not verified", () => {
+    const tree = buildBoard([{ rank: 1, name: "alice", score: 5 }], "alice", undefined);
+    expect(all(tree, "me")).toHaveLength(1);
+    expect(text(tree)).toContain("Not verified");
+  });
+
+  it("counts days by the calendar, not by 24 hours", () => {
+    const now = new Date(2026, 11, 27, 0, 30);
+    expect(dayText(new Date(2026, 11, 26, 23, 50).toISOString(), now)).toBe("yesterday");
+  });
+});

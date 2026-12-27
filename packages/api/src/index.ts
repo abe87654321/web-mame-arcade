@@ -32,6 +32,9 @@ export {
   getMatch,
   listBoard,
   listGames,
+  listPlayBoard,
+  listPlayedGames,
+  recordPlay,
   upsertGame,
   type BoardEntry,
   type GameRow,
@@ -40,8 +43,12 @@ export {
   type MatchRow,
   type MatchScoreRow,
   type NewGame,
+  type PlayBoardEntry,
+  type PlayedGame,
+  type PlayMode,
+  type PlayReport,
   type UserRow,
 } from "./db.ts";
 export { hashPassword, verifyPassword } from "./password.ts";
-export { issueSessionToken, signHs256, type SessionClaims } from "./jwt.ts";
+export { issueSessionToken, signHs256, verifySessionToken, type SessionClaims } from "./jwt.ts";
 export { readReplay, ReplayNotFound } from "./replays.ts";

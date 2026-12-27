@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Web MAME Arcade">
+  <title>Web MAME Arcade</title>
+  <!-- Two joysticks, joined as a W. -->
+  <rect width="128" height="128" rx="28" fill="#d24b1f"/>
+  <path d="M31 43L46 96L64 58L82 96L97 43" fill="none" stroke="#fffaf0" stroke-width="13" stroke-linejoin="round"/>
+  <circle cx="31" cy="39" r="16" fill="#fffaf0"/>
+  <circle cx="97" cy="39" r="16" fill="#fffaf0"/>
+</svg>

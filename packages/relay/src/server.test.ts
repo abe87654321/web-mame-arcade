@@ -230,6 +230,53 @@ describe("createRelayServer", () => {
     expect(code).toBe(1001);
   });
 
+  describe("room list (T59)", () => {
+    const rooms = (token: string) =>
+      fetch(`http://127.0.0.1:${server.port}/rooms`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+
+    it("lists rooms with their game, players and watchers", async () => {
+      expect(await (await rooms("eve")).json()).toEqual({ rooms: [] });
+      const [alice, viewer] = [await client(), await client()];
+      alice.send(join("alice"));
+      await alice.next();
+      alice.send({
+        t: "game.set",
+        driver: "raiden",
+        coreHash: "a".repeat(64),
+        mameCommit: "b".repeat(40),
+        romHash: "c".repeat(64),
+        dips: {},
+      });
+      await alice.next();
+      viewer.send({ ...join("carol"), role: "viewer" });
+      await viewer.next();
+      const response = await rooms("eve");
+      expect(response.headers.get("access-control-allow-origin")).toBe("*");
+      expect(await response.json()).toEqual({
+        rooms: [
+          {
+            room: "r",
+            driver: "raiden",
+            status: "waiting",
+            players: [{ slot: 0, name: "player" }],
+            viewers: 1,
+          },
+        ],
+      });
+    });
+
+    it("needs a valid token, and answers the browser's preflight", async () => {
+      expect((await rooms("bad")).status).toBe(401);
+      const preflight = await fetch(`http://127.0.0.1:${server.port}/rooms`, {
+        method: "OPTIONS",
+      });
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers.get("access-control-allow-headers")).toBe("authorization");
+    });
+  });
+
   describe("snapshot blobs (T25)", () => {
     const base = () => `http://127.0.0.1:${server.port}`;
 

@@ -9,12 +9,17 @@ export interface UiEvent {
   preventDefault(): void;
 }
 
+export type UiEventType = "click" | "input" | "submit";
+
 export interface UiElement {
   className: string;
   textContent: string | null;
   disabled?: boolean;
+  /** Current text of an input field. */
+  value?: string;
+  setAttribute?(name: string, value: string): void;
   append(child: UiElement): void;
-  addEventListener(type: "click", listener: (event: UiEvent) => void): void;
+  addEventListener(type: UiEventType, listener: (event: UiEvent) => void): void;
 }
 
 export interface UiDocument {
@@ -26,8 +31,16 @@ export interface ViewNode {
   className?: string;
   text?: string;
   disabled?: boolean;
+  /** HTML attributes, such as a link's `href`. */
+  attrs?: Record<string, string>;
+  /** Initial text of an input field. */
+  value?: string;
   children?: ViewNode[];
   onClick?: () => void;
+  /** Called with an input field's text on every change. */
+  onInput?: (value: string) => void;
+  /** Called when a form is submitted; the page itself never navigates. */
+  onSubmit?: () => void;
 }
 
 export function renderTree(doc: UiDocument, node: ViewNode): UiElement {
@@ -35,6 +48,21 @@ export function renderTree(doc: UiDocument, node: ViewNode): UiElement {
   if (node.className) el.className = node.className;
   if (node.text !== undefined) el.textContent = node.text;
   if (node.disabled !== undefined) el.disabled = node.disabled;
+  for (const [name, value] of Object.entries(node.attrs ?? {})) {
+    el.setAttribute?.(name, value);
+  }
+  if (node.value !== undefined) el.value = node.value;
+  if (node.onInput) {
+    const handler = node.onInput;
+    el.addEventListener("input", () => handler(el.value ?? ""));
+  }
+  if (node.onSubmit) {
+    const handler = node.onSubmit;
+    el.addEventListener("submit", (event) => {
+      event.preventDefault();
+      handler();
+    });
+  }
   if (node.onClick) {
     const handler = node.onClick;
     el.addEventListener("click", (event) => {
@@ -72,10 +100,19 @@ export function wrapElement(el: Element): UiElement {
     set disabled(value: boolean | undefined) {
       (el as unknown as { disabled?: boolean }).disabled = value;
     },
+    get value() {
+      return (el as unknown as { value?: string }).value;
+    },
+    set value(value: string | undefined) {
+      (el as unknown as { value?: string }).value = value;
+    },
+    setAttribute(name: string, value: string): void {
+      el.setAttribute(name, value);
+    },
     append(child: UiElement): void {
       el.append((child as unknown as { el: Element }).el);
     },
-    addEventListener(type: "click", listener: (event: UiEvent) => void): void {
+    addEventListener(type: UiEventType, listener: (event: UiEvent) => void): void {
       el.addEventListener(type, listener as unknown as EventListener);
     },
   } as UiElement & { el: Element };

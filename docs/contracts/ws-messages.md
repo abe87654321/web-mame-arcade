@@ -221,6 +221,15 @@ an invalid/expired token before adding the member. Issuance is the API's job (T3
 /api/auth/register` and `/api/auth/login` mint the token with `sub` = the `users.id`, so the roster in a
 verification job can be written to `match_players.user_id` directly.
 
+## Room list (HTTP)
+`GET /rooms` on the relay's port lists the rooms with at least one seated player, for the lobby page (T59).
+It needs a join token in `Authorization: Bearer <token>`, or answers 401 `{ "error": "invalid_token" }`.
+
+`{ "rooms": [ { "room", "driver", "status", "players": [ { "slot", "name" } ], "viewers" } ] }`
+
+`driver` is null until the host has loaded the game, and always for stream play (room ids ending in
+`~stream`). Rooms opened from the lobby have ids starting with `<driver>-`, so the lobby knows the game anyway.
+
 ## Relay error codes
 Relay replies to a client problem with `error { code, message }`. Codes used in T22:
 `invalid_token`, `room_full`, `already_joined`, `not_joined`, `unknown_peer`, `bad_message`,

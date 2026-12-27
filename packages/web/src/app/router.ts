@@ -1,5 +1,5 @@
 /**
- * Tiny hash router (T13). Two views only, so no dependency is justified: the
+ * Tiny hash router (T13). A handful of views, so no dependency is justified: the
  * pure `parseRoute` is unit-tested and `startRouter` wires the browser
  * `hashchange` event. Play state lives in the URL (`#/game/<driver>`) so a
  * refresh or a shared link returns to the same game.
@@ -7,6 +7,7 @@
 
 export type Route =
   | { kind: "list" }
+  | { kind: "lobby"; driver: string }
   | { kind: "play"; driver: string; room: string | null }
   | { kind: "watch"; driver: string; room: string }
   | { kind: "stream"; driver: string; room: string }
@@ -22,6 +23,8 @@ export interface RouterTarget {
 export function parseRoute(hash: string): Route {
   const path = (hash.startsWith("#") ? hash.slice(1) : hash) || "/";
   if (path === "/") return { kind: "list" };
+  const lobby = /^\/lobby\/([^/]+)$/.exec(path)?.[1];
+  if (lobby) return { kind: "lobby", driver: lobby };
   const match =
     /^\/game\/([^/]+)(?:\/room\/([^/]+)(\/watch|\/stream)?|\/replay\/([^/]+))?$/.exec(path);
   if (match?.[1]) {
@@ -49,6 +52,11 @@ function decodeReplayKey(segment: string): string {
   } catch {
     return segment;
   }
+}
+
+/** One game's lobby page: choose a role and a room, see the scores (T59). */
+export function lobbyHref(driver: string): string {
+  return `#/lobby/${driver}`;
 }
 
 /** Play link; with a room it joins netplay, without it is solo (T24). */

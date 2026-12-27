@@ -163,13 +163,13 @@ test("after leaving, Bob can watch Alice's game", async ({ browser }) => {
 test("after leaving, both can play again alone", async ({ browser }) => {
   const [alice, bob] = await startMatch(browser, "drop-then-alone");
   await leave(bob);
-  await bob.getByRole("button", { name: "Play", exact: true }).click();
+  await bob.getByRole("link", { name: "Play alone" }).click();
   // Alone, MAME runs by itself and nobody steps the stand-in; a core that never
   // starts leaves this at "loading".
   await expect(bob.locator(".status:not(:empty)")).toHaveText("running Pattern");
 
   await leave(alice);
-  await alice.getByRole("button", { name: "Play online" }).click();
+  await alice.getByRole("button", { name: "Open a room" }).click();
   await alice.locator(".start-game").click();
   await expect.poll(async () => (await game(alice)).next).toBeGreaterThan(60);
   for (const context of browser.contexts()) await context.close();

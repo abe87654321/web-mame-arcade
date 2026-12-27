@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   gameHref,
+  lobbyHref,
   parseRoute,
   replayHref,
   startRouter,
@@ -149,5 +150,12 @@ describe("startRouter", () => {
     expect(t.listening).toBe(false);
     t.fire();
     expect(onChange).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("lobby routes (T59)", () => {
+  it("round-trips a game's lobby page", () => {
+    expect(parseRoute(lobbyHref("raiden2"))).toEqual({ kind: "lobby", driver: "raiden2" });
+    expect(parseRoute("#/lobby/").kind).toBe("not-found");
   });
 });
