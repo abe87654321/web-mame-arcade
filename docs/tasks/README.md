@@ -133,30 +133,49 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   and it calls the wrong APIs (`m:input()`, `m:step()`). Implement a Lua JSON decode of the closed log,
   correct ioport input injection, and frame-accurate stepping, then un-`fixme` the `e2e/verify.e2e.ts`
   golden (two-slot fixture ready). Docs: 05, contracts/input-log, contracts/scoremap. Depends: T33.
-- [ ] **T62 Netplay for the TOAPLAN twincobr family: add `MACHINE_SUPPORTS_SAVE` (gap)** – `twincobr`
-  (and catalogue sibling `gwar`/Gulf War II, same `twincobr` machine) is catalogued
-  `supportsSave:false` / `netplayMode:"none"` because MAME reports `savestate="unsupported"`: every
-  `GAME(...)` line in `src/mame/toaplan/twincobr.cpp` (twincobr/twincobru/ktiger/ktigera, the fshark
-  family, gulfwar2) ends with flag `0` instead of `MACHINE_SUPPORTS_SAVE`. Audited at the pinned
-  commit `b67e5bcb`: the hardware is already save-capable — the TMS320C1x core registers all 14
-  register save items (`src/devices/cpu/tms320c1x/tms320c1x.cpp`), `toaplan_dsp_device` saves its 5
-  host-side flags, `buffered_spriteram16_device` saves its buffer, and `toaplan_scu_device` holds only
-  three config-time members (`m_xoffs`, `m_xoffs_flipped`, `m_colbase`; no runtime writes) — so the
-  missing piece is the flag itself plus the empirical proof. The newest upstream master we can fetch
-  (one unrelated commit ahead of our pin) still ships `0` for twincobr, so we patch it ourselves
-  (re-verify upstream at task start). Plan: (1) confirm the SCU never writes its members after
-  machine config (add save items if it does); (2) `core/patches/` patch setting
-  `MACHINE_SUPPORTS_SAVE` on the family's GAME lines (C++ — human review, golden rule 1); (3) rebuild
-  native + WASM (`core/build-wasm.sh` + `core/publish-web.sh` for twincobr and gwar); (4)
-  `pnpm onboard --check <driver>` must report `savestate="supported"`; (5) `e2e/save-integrity.e2e.ts`
-  must report `verdict=PASS` (forward == reload) for twincobr and gwar — a FAIL names the device with
-  the missing state; return to (1); (6) flip the catalogue to `supportsSave:true` /
-  `netplayMode:"lockstep"`; (7) add input fixtures (`e2e/fixtures/inputs/twincobr.e2e.json`,
-  `gwar.e2e.json`) and pass the two-tab lockstep e2e; (8) optionally `pnpm --filter @wma/e2e
-  test:rollback-budget` (rollback promotion stays gated as for every driver). One patch unblocks the
-  whole board family; twincobr already has a scoremap (T47), so its live scoreboard works as soon as
-  the catalogue flips (verified-leaderboard scoring stays blocked on T48). Docs: 01, 02.
-  Runbook: T51 above. Depends: T46 (save-integrity gate), T49 (correct ROM sets), T51.
+- [ ] **T62 Netplay for Twin Cobra: make its save state complete, then add `MACHINE_SUPPORTS_SAVE` (gap)** –
+  `twincobr` is catalogued `supportsSave:false` / `netplayMode:"none"`: MAME reports
+  `savestate="unsupported"` (flag `0` on the `GAME(...)` lines of `src/mame/toaplan/twincobr.cpp`), and
+  the T49 follow-up (`fcc0d1c`, after the T46 fixes) records that its save/load continuation "genuinely
+  FAILs". The flag only declares support: the core already returns ~293 KB from `Core.save()` without it.
+  So **find the state that is not restored first; do not start with the flag**.
+  Earlier source reading at the pinned `b67e5bcb`, to be re-checked: the TMS320C1x core registers its
+  registers, `toaplan_dsp_device` its 5 host-side flags, `buffered_spriteram16_device` its buffer, and
+  `toaplan_scu_device` has only config-time members. That does not explain the FAIL, so also check the
+  DSP/main-CPU handshake, memory banks, video registers and anything derived that needs a postload.
+  Plan: (1) run `e2e/save-integrity.e2e.ts` for `twincobr` on the currently published core (it reports
+  solo-only drivers without asserting) and record the verdict; (2) on FAIL, narrow it with
+  `WMA_SI_SPAN=1` and `WMA_SI_MASK=0` and map `fwdReloadDiffOffsets` to save entries (`WMA_SI_ENTRY` log,
+  patch `0005`) to name the device; (3) re-check whether upstream has fixed it, then add one patch under
+  `core/patches/netplay/`, listed in `PATCHES` in `core/patches/apply.sh`, with the missing save items /
+  postload **and** the flag (C++: human review, golden rule 1). Flag only drivers whose ROM set we can
+  run through the gate; the fshark family and `gulfwar2` are not in the catalogue; (4) rebuild native and
+  WASM (`core/build-native.sh`, `core/build-wasm.sh`, `core/publish-web.sh`); `pnpm onboard --check
+  twincobr` must report save state supported; (5) `save-integrity` must report `verdict=PASS` at several
+  `WMA_SI_BOOT` / `WMA_SI_SPAN` values, including during real play with the DSP active; else back to (2);
+  (6) add `e2e/fixtures/inputs/twincobr.e2e.json` and pass
+  `WMA_E2E_DRIVERS=twincobr pnpm --filter @wma/e2e test:e2e -g "netplay lockstep"`; (7) only then set
+  `supportsSave:true` / `netplayMode:"lockstep"` and update what says solo-only: `catalogue.test.ts`,
+  `core/drivers.sh`, `README.md`, docs/07.
+  Out of scope: rollback (T40 measured 17.06 ms per tick against the 16 ms gate); player 2's live score
+  (the scoremap has slot 0 only); verified scores (T48).
+  Docs: 01, 02, 03. Runbook: T51 below. Depends: T46, T49, T51.
+- [ ] **T63 Netplay for Guerrilla War (gap)** – `gwar` is an **SNK** game (`src/mame/snk/snk.cpp`, see
+  `core/drivers.sh`), not Toaplan's Gulf War II (`gulfwar2`), so T62 does not cover it. It is catalogued
+  `supportsSave:false` / `netplayMode:"none"` because MAME omits `MACHINE_SUPPORTS_SAVE`. It may need less
+  work than T62: the T53 entry says save-integrity PASSes for the drivers it lists, `gwar` included, and
+  `e2e/fixtures/inputs/gwar.e2e.json` exists. Its recorded two-tab run desynced at frames 60/120/180/240,
+  and no rerun is recorded since the T53 start fix.
+  Plan: (1) run `e2e/save-integrity.e2e.ts` for `gwar` on the published core, at several `WMA_SI_BOOT` /
+  `WMA_SI_SPAN` values and during real play; on FAIL find the missing state as in T62 step 2; (2) audit
+  the save registration of `snk.cpp` and the devices `gwar` uses at the pinned commit; (3) add a patch
+  under `core/patches/netplay/`, listed in `core/patches/apply.sh`, with the flag for `gwar` and any
+  missing save items (C++: human review, golden rule 1); (4) rebuild native and WASM, publish, and repeat
+  the gate: `verdict=PASS`, and `pnpm onboard --check gwar` reports save state supported; (5) pass
+  `WMA_E2E_DRIVERS=gwar pnpm --filter @wma/e2e test:e2e -g "netplay lockstep"`; (6) only then set
+  `supportsSave:true` / `netplayMode:"lockstep"` and update `catalogue.test.ts` and `README.md`.
+  Out of scope: rollback (T40 measured 20.07 ms per tick against the 16 ms gate).
+  Docs: 01, 02, 03. Runbook: T51 below. Depends: T46, T49, T51, T53.
 
 ## Phase 4 · Scale and polish
 - [x] **T40 Rollback** (per game flag) – Docs: 03. Depends: T25.
