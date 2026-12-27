@@ -52,14 +52,22 @@ describe("lobbyRooms (T59)", () => {
     });
   });
 
-  it("lists a stream under its own id, to join but not to watch", () => {
+  it("lists a stream under its own id, to join and to watch", () => {
     const stream = room({ room: "raiden-1~stream" });
     expect(lobbyRooms([stream], games, null)[0]).toMatchObject({
       id: "raiden-1",
       stream: true,
       canJoin: true,
-      canWatch: false,
+      canWatch: true,
     });
+  });
+
+  it("keeps the second seat free while a third person sits outside the game (T61)", () => {
+    const players = [
+      { slot: 0, name: "alice" },
+      { slot: 2, name: "carol" },
+    ];
+    expect(lobbyRooms([room({ players })], games, "bob")[0]).toMatchObject({ canJoin: true });
   });
 });
 

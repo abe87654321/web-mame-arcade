@@ -13,11 +13,21 @@
  * channel: far more bandwidth, but no video pipeline to wait for. The guest
  * opening that channel is the request; closing it returns to video.
  *
+ * A watcher gets the same picture without a seat (T61). It joins the relay room as
+ * a viewer, so any number can watch, and whoever finds no free seat watches too.
+ *
  * The room is separate from the netplay room, so the relay is used only for
  * signalling. There is no input log, so stream games never reach the
  * leaderboard.
  */
-import { MAX_FRAMES, decodeInput, type RoomState, type RtcSignal } from "@wma/protocol";
+import {
+  MAX_FRAMES,
+  PLAYER_SLOTS,
+  decodeInput,
+  streamRoomId,
+  type RoomState,
+  type RtcSignal,
+} from "@wma/protocol";
 import type { Core, FrameInputs } from "../core/types";
 import { buildInputPacket } from "./inputs";
 import { createPacer, GAME_FRAME_MS, type Pacer } from "./pacer";
@@ -30,11 +40,6 @@ import type {
   PeerConnectionLike,
   WebSocketFactory,
 } from "./types";
-
-/** Relay room for stream play; never the lockstep room of the same name. */
-export function streamRoomId(room: string): string {
-  return `${room}~stream`;
-}
 
 /** The media members stream play needs beyond the data-channel netplay. */
 export interface StreamPeerConnection extends PeerConnectionLike {
@@ -69,13 +74,13 @@ export interface StreamPicture {
   stop(): void;
 }
 
-export type StreamRole = "host" | "guest";
+export type StreamRole = "host" | "guest" | "watcher";
 
 export type StreamStatus =
   | "connecting"
   /** Host: running, nobody has joined yet. */
   | "waiting-for-guests"
-  /** Guest: no video from the host yet (or it went away). */
+  /** Guest or watcher: no video from the host yet (or it went away). */
   | "waiting-for-host"
   | "playing"
   | "disconnected";
@@ -84,14 +89,20 @@ export interface StreamState {
   role: StreamRole | null;
   status: StreamStatus;
   players: { slot: number; name: string; self: boolean; host: boolean }[];
-  /** Guest only: how the picture arrives; null when it cannot be switched. */
+  /** Watching because no seat was free. */
+  full: boolean;
+  /** Not for the host: how the picture arrives; null when it cannot be switched. */
   picture: PictureMode | null;
-  /** Guest only: live network round trip and video buffer + decode time, ms. */
+  /** Not for the host: live network round trip and video buffer + decode time, ms. */
   delay: { rttMs: number | null; videoMs: number | null } | null;
 }
 
 export interface StreamDeps {
   config: Pick<NetplayConfig, "relayUrl" | "token" | "room" | "iceServers">;
+  /** Only watch; otherwise take a seat if the game has one left. */
+  watch: boolean;
+  /** Players the game supports; the relay seats up to four. */
+  seats: number;
   socketFactory: WebSocketFactory;
   createPeerConnection: (config: {
     iceServers: NetplayConfig["iceServers"];
@@ -127,6 +138,8 @@ export interface Stream {
 const GUEST_SILENCE_MS = 500;
 /** How often the host looks for late media tracks and a guest reads stats. */
 const HOUSEKEEPING_MS = 1000;
+/** How long to wait for the host's offer before asking again. */
+const ASK_AGAIN_MS = 5000;
 /** Enough for sharp 60 fps arcade video; the host uploads this per guest. */
 const MAX_VIDEO_BITRATE = 6_000_000;
 const MAX_HOST_BACKLOG = 2;
@@ -210,6 +223,8 @@ export function createStream(deps: StreamDeps): Stream {
   let role: StreamRole | null = null;
   let self: number | null = null;
   let hostSlot: number | null = null;
+  let full = false;
+  let askedAt = 0;
   let roster: RoomState["players"] = [];
   let closed = false;
   let disconnected = false;
@@ -253,7 +268,8 @@ export function createStream(deps: StreamDeps): Stream {
         self: player.slot === self,
         host: player.slot === hostSlot,
       })),
-      picture: role === "guest" && deps.picture ? wanted : null,
+      full,
+      picture: role !== null && role !== "host" && deps.picture ? wanted : null,
       delay,
     };
   }
@@ -271,6 +287,24 @@ export function createStream(deps: StreamDeps): Stream {
 
   function ignore(event: string): (error: unknown) => void {
     return (error) => log?.(event, { error: String(error) });
+  }
+
+  /** Guest: ask the host for a fresh offer. */
+  function ask(): void {
+    if (hostSlot === null) return;
+    askedAt = now();
+    signal(hostSlot, {});
+  }
+
+  /** No seat is left: join the relay room again, only to watch. */
+  function joinAsWatcher(): void {
+    full = true;
+    client.send({
+      t: "room.join",
+      room: streamRoomId(deps.config.room),
+      role: "viewer",
+      token: deps.config.token,
+    });
   }
 
   /** Host: attach media as soon as it exists; audio opens after the boot. */
@@ -401,6 +435,7 @@ export function createStream(deps: StreamDeps): Stream {
         },
         onClose: () => {
           guest.open = false;
+          dropWatcher();
           emit();
         },
       }),
@@ -412,6 +447,13 @@ export function createStream(deps: StreamDeps): Stream {
       hasAudio: false,
       open: false,
       pictures: null,
+    };
+    // The room list tells when a player leaves; a watcher is not on it.
+    const dropWatcher = (): void => {
+      if (slot >= PLAYER_SLOTS && guests.get(slot) === guest) dropGuest(slot);
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed") dropWatcher();
     };
     // The input channel is ours; the only channel a guest opens is for pictures.
     pc.ondatachannel = (event) => sendPictures(guest, event.channel);
@@ -479,13 +521,20 @@ export function createStream(deps: StreamDeps): Stream {
       if (upstream !== link || pc.connectionState !== "failed") return;
       link.live = false;
       emit();
-      signal(from, {}); // ask the host for a fresh offer
+      ask();
     };
     await link.peer.acceptRemote(sdp);
   }
 
   function onRoomState(message: RoomState): void {
-    if (message.self === null) return;
+    if (message.self === null) {
+      watchRoom(message);
+      return;
+    }
+    if (role === null && message.self >= deps.seats) {
+      joinAsWatcher();
+      return;
+    }
     const known = new Set(roster.map((player) => player.slot));
     roster = message.players;
     self = message.self;
@@ -498,12 +547,30 @@ export function createStream(deps: StreamDeps): Stream {
       // offer itself, which also covers a reload that never left the roster.
       if (role === "host") {
         for (const slot of present) if (slot !== self) offerTo(slot);
-      } else signal(hostSlot, {});
+      } else ask();
     } else if (role === "host") {
-      for (const slot of [...guests.keys()]) if (!present.has(slot)) dropGuest(slot);
+      for (const slot of [...guests.keys()]) {
+        if (slot < PLAYER_SLOTS && !present.has(slot)) dropGuest(slot);
+      }
     } else if (hostSlot !== null) {
       if (!present.has(hostSlot)) dropUpstream();
-      else if (!known.has(hostSlot)) signal(hostSlot, {});
+      else if (!known.has(hostSlot)) ask();
+    }
+    emit();
+  }
+
+  /** Watcher: follow the host, which is always the lowest seated player. */
+  function watchRoom(message: RoomState): void {
+    roster = message.players;
+    if (role === null) {
+      role = "watcher";
+      deps.onRole(role);
+    }
+    const host = roster.length > 0 ? Math.min(...roster.map((player) => player.slot)) : null;
+    if (host !== hostSlot) {
+      dropUpstream();
+      hostSlot = host;
+      ask();
     }
     emit();
   }
@@ -511,7 +578,7 @@ export function createStream(deps: StreamDeps): Stream {
   async function onSignal(message: RtcSignal): Promise<void> {
     const { from, sdp, candidate } = message;
     if (from === undefined || role === null) return;
-    if (role === "guest") {
+    if (role !== "host") {
       if (from !== hostSlot) return;
       if (sdp?.type === "offer") await answer(from, sdp);
       if (candidate) await upstream?.peer.acceptCandidate(candidate);
@@ -536,7 +603,7 @@ export function createStream(deps: StreamDeps): Stream {
     url: deps.config.relayUrl,
     join: {
       room: streamRoomId(deps.config.room),
-      role: "player",
+      role: deps.watch ? "viewer" : "player",
       token: deps.config.token,
     },
     socketFactory: deps.socketFactory,
@@ -546,7 +613,8 @@ export function createStream(deps: StreamDeps): Stream {
       else if (message.t === "rtc.signal") {
         onSignal(message).catch(ignore("stream-signal-error"));
       } else if (message.t === "error") {
-        log?.("stream-relay-error", { code: message.code });
+        if (message.code === "room_full" && role === null) joinAsWatcher();
+        else log?.("stream-relay-error", { code: message.code });
       }
     },
     onClose: () => {
@@ -583,7 +651,14 @@ export function createStream(deps: StreamDeps): Stream {
     if (housekeptAt !== null && at - housekeptAt < HOUSEKEEPING_MS) return;
     housekeptAt = at;
     if (role === "host") for (const guest of guests.values()) attachMedia(guest);
-    else void readDelay().catch(ignore("stream-stats-error"));
+    else {
+      // The request or the offer can get lost while either side reconnects.
+      const waiting = hostSlot !== null && !upstream?.live;
+      if (waiting && roster.some(({ slot }) => slot === hostSlot) && at - askedAt >= ASK_AGAIN_MS) {
+        ask();
+      }
+      void readDelay().catch(ignore("stream-stats-error"));
+    }
   }
 
   function hostTick(localMask: number): void {
@@ -596,7 +671,9 @@ export function createStream(deps: StreamDeps): Stream {
       if (done > 0 && now() - startedAt > GAME_FRAME_MS / 2) break;
       const inputs: [number, number, number, number] = [0, 0, 0, 0];
       if (self !== null) inputs[self] = localMask & 0xffff;
-      for (const [slot, guest] of guests) inputs[slot] = guest.input.take();
+      for (const [slot, guest] of guests) {
+        if (slot < PLAYER_SLOTS) inputs[slot] = guest.input.take();
+      }
       core.step(frame, inputs as FrameInputs);
       frame += 1;
       pacer.consume(1);
@@ -632,7 +709,7 @@ export function createStream(deps: StreamDeps): Stream {
       housekeep();
     },
     setPicture(mode) {
-      if (role !== "guest" || !deps.picture || mode === wanted) return;
+      if (role === null || role === "host" || !deps.picture || mode === wanted) return;
       wanted = mode;
       delay = null;
       applyPicture();

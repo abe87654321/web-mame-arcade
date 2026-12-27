@@ -1,3 +1,4 @@
+import { streamRoomName } from "@wma/protocol";
 import type { GameEntry } from "../catalogue";
 
 /**
@@ -135,8 +136,6 @@ export interface LobbyRoom {
   mine: boolean;
 }
 
-const STREAM_SUFFIX = "~stream";
-
 /**
  * Sort out the relay's rooms per game. Room ids made by the lobby start with the
  * driver, which tells the game before the host has loaded it (and for stream
@@ -148,25 +147,27 @@ export function lobbyRooms(
   myName: string | null,
 ): LobbyRoom[] {
   return rooms.flatMap((room): LobbyRoom[] => {
-    const stream = room.room.endsWith(STREAM_SUFFIX);
-    const id = stream ? room.room.slice(0, -STREAM_SUFFIX.length) : room.room;
+    const streamName = streamRoomName(room.room);
+    const id = streamName ?? room.room;
     const game = games.find(({ driver }) =>
       room.driver === null ? id.startsWith(`${driver}-`) : driver === room.driver,
     );
     if (!game || room.status === "ended") return [];
+    // A room has more seats than a two-player game: someone who came by link can
+    // sit in one the game does not use, which leaves a playable one free.
+    const seated = room.players.filter((player) => player.slot < game.maxPlayers);
     const mine = room.players.some((player) => player.name === myName);
     return [
       {
         id,
         driver: game.driver,
-        stream,
+        stream: streamName !== null,
         // The relay does not know when a stream starts.
         playing: room.status === "playing",
         players: room.players.map((player) => player.name),
         viewers: room.viewers,
-        canJoin:
-          !mine && room.status === "waiting" && room.players.length < game.maxPlayers,
-        canWatch: !mine && !stream,
+        canJoin: !mine && room.status === "waiting" && seated.length < game.maxPlayers,
+        canWatch: !mine,
         mine,
       },
     ];

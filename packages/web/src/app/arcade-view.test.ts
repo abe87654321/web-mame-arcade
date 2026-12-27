@@ -63,6 +63,16 @@ describe("lobby views (T59)", () => {
     expect(all(watcher, "open-room")).toHaveLength(0);
   });
 
+  it("lets a player watch a room that has no free seat (T61)", () => {
+    const full = { ...room, stream: true, canJoin: false, players: ["alice", "bob"] };
+    const tree = lobby({ rooms: [full] });
+    expect(all(tree, "join")).toHaveLength(0);
+    expect(all(tree, "watch")[0]?.attrs?.href).toBe(
+      "#/game/raiden/room/raiden-1/stream/watch",
+    );
+    expect(text(tree)).toContain("No free seat");
+  });
+
   it("keeps solo play open but online play closed while signed out", () => {
     const tree = lobby({ signedIn: false });
     expect(all(tree, "open-room")[0]?.disabled).toBe(true);

@@ -79,7 +79,9 @@ test("two players and a watcher meet through the lobby alone", async ({ browser 
 
   // Carol chooses to watch it on the game's page.
   await carol.getByRole("link", { name: /TwinBee/ }).click();
-  await expect(carol.locator(".room")).toHaveCount(0);
+  // As a player she cannot join a running match, only watch it (T61).
+  await expect(carol.locator(".room")).toHaveCount(1);
+  await expect(carol.getByRole("link", { name: "Join" })).toHaveCount(0);
   await carol.getByRole("button", { name: "Watcher" }).click();
   await expect(carol.locator(".room")).toContainText("Playing now");
   await shot(carol, "watcher");

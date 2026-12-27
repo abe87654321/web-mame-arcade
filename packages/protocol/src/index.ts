@@ -38,6 +38,8 @@ export {
   videoSet,
   viewerSnapshot,
   viewerState,
+  streamRoomId,
+  streamRoomName,
 } from "./messages.ts";
 export type {
   AnyMessage,

@@ -85,7 +85,7 @@ export type {
 export { createPacer, GAME_FRAME_MS } from "./pacer";
 export type { Pacer } from "./pacer";
 export { createPicture } from "./picture";
-export { createStream, streamRoomId } from "./stream";
+export { createStream } from "./stream";
 export type {
   Stream,
   StreamDeps,

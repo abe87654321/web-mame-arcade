@@ -7,6 +7,7 @@ import {
   PLAYER_SLOTS,
   decodeInput,
   encodeInput,
+  streamRoomName,
   type GameEnd,
   type GameSet,
   type GameStart,
@@ -36,6 +37,8 @@ export interface RoomMember {
   role: Role;
   /** Player slot 0-3, or null for viewers. */
   slot: number | null;
+  /** Address for `rtc.signal`: the slot, or a viewer's own number above them. */
+  peer: number;
   /** Lobby ready flag; false until the player toggles it (T27). */
   ready: boolean;
 }
@@ -79,6 +82,8 @@ export interface LivekitGrant {
 interface Room {
   id: string;
   members: Map<string, RoomMember>;
+  /** Number for the next viewer; never reused, so late signals reach nobody. */
+  nextViewer: number;
   status: RoomStatus;
   start: { startFrame: number; inputDelay: number } | null;
   /** Host-set game identity, or null until `game.set` (T30). */
@@ -248,6 +253,7 @@ export class RoomManager {
       sameConnection.name = name;
       sameConnection.role = request.role;
       sameConnection.slot = slot;
+      sameConnection.peer = slot ?? room.nextViewer++;
       sameConnection.ready = false;
       this.vacate(room, vacated);
       return sameConnection;
@@ -268,6 +274,7 @@ export class RoomManager {
         name,
         role: request.role,
         slot,
+        peer: slot ?? room.nextViewer++,
         ready: reconnect.ready,
       };
       room.members.set(connectionId, member);
@@ -283,6 +290,7 @@ export class RoomManager {
       name,
       role: request.role,
       slot,
+      peer: slot ?? room.nextViewer++,
       ready: false,
     };
     room.members.set(connectionId, member);
@@ -350,23 +358,30 @@ export class RoomManager {
     return this.rooms.get(roomId)?.log?.departed() ?? [];
   }
 
-  /** Route `message` to the slot it names; returns the target and sender slots. */
+  /**
+   * Route `message` to the slot it names; returns the target and sender slots.
+   * In a stream room the host also signals with viewers, by their own numbers.
+   */
   signal(
     connectionId: string,
     message: RtcSignal,
   ): { target: string; from: number } {
     const room = this.roomOf(connectionId, "signal");
     const sender = room.members.get(connectionId);
-    if (!sender || sender.slot === null) {
+    const stream = streamRoomName(room.id) !== null;
+    if (!sender || (sender.slot === null && !stream)) {
       throw new RelayError("not_joined", "only seated players can signal");
     }
+    if (sender.slot === null && message.to !== lowestSlot(room)) {
+      throw new RelayError("not_host", "a viewer can only signal the host");
+    }
     const target = [...room.members.values()].find(
-      (m) => m.slot !== null && m.slot === message.to,
+      (m) => m.peer === message.to && (m.slot !== null || stream),
     );
     if (!target) {
       throw new RelayError("unknown_peer", `no player in slot ${message.to}`);
     }
-    return { target: target.connectionId, from: sender.slot };
+    return { target: target.connectionId, from: sender.peer };
   }
 
   /**
@@ -906,6 +921,7 @@ export class RoomManager {
       room = {
         id: roomId,
         members: new Map(),
+        nextViewer: PLAYER_SLOTS,
         status: "waiting",
         start: null,
         game: null,

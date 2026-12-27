@@ -183,6 +183,29 @@ describe("RoomManager.signal", () => {
     }
   });
 
+  it("connects a stream's viewers with its host only (T61)", () => {
+    const rooms = manager();
+    const room = "r~stream";
+    rooms.join("host", { room, role: "player", token: "alice" });
+    rooms.join("guest", { room, role: "player", token: "bob" });
+    rooms.join("v1", { room, role: "viewer", token: "carol" });
+    rooms.join("v2", { room, role: "viewer", token: "dave" });
+    const first = rooms.signal("v1", { t: "rtc.signal", to: 0 });
+    const second = rooms.signal("v2", { t: "rtc.signal", to: 0 });
+    expect(first).toEqual({ target: "host", from: PLAYER_SLOTS });
+    expect(second).toEqual({ target: "host", from: PLAYER_SLOTS + 1 });
+    expect(rooms.signal("host", { t: "rtc.signal", to: second.from })).toEqual({
+      target: "v2",
+      from: 0,
+    });
+    expect(() => rooms.signal("v1", { t: "rtc.signal", to: 1 })).toThrow(RelayError);
+    // A number is never used twice: a late signal cannot reach somebody else.
+    rooms.leave("v2");
+    rooms.join("v3", { room, role: "viewer", token: "dave" });
+    expect(() => rooms.signal("host", { t: "rtc.signal", to: second.from })).toThrow(RelayError);
+    expect(rooms.signal("v3", { t: "rtc.signal", to: 0 }).from).toBe(PLAYER_SLOTS + 2);
+  });
+
   it("keeps rooms isolated", () => {
     const rooms = seated();
     rooms.join("x1", { room: "other", role: "player", token: "dave" });

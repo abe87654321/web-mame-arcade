@@ -35,6 +35,7 @@ import {
   type Stream,
   type StreamPeerConnection,
   type StreamPicture,
+  type StreamRole,
   type Viewer,
   type WebSocketFactory,
 } from "../netplay";
@@ -486,24 +487,37 @@ export function createApp(deps: AppDeps): AppController {
 
   /**
    * Mount stream play (T56): join the stream room; the first player there boots
-   * the core and hosts, everyone else gets its picture and sends buttons.
+   * the core and hosts, everyone else gets its picture. Guests also send buttons;
+   * watchers have no seat.
    */
-  const startStream = (entry: GameEntry, room: string, netplay: NetplayEnv): void => {
+  const startStream = (
+    entry: GameEntry,
+    room: string,
+    watch: boolean,
+    netplay: NetplayEnv,
+  ): void => {
     const myToken = token;
     const host = deps.env.doc.createElement("div");
     host.className = "viewer-host";
     const inputSetup = deps.env.inputSetup;
     let booted = false;
     /** The input loop; `core` is a no-op for a guest, which runs no game. */
-    const startInput = (core: Pick<Core, "load" | "destroy">, hosted?: Core): void => {
-      startRecorder(entry, "stream", {
-        // Only the host runs the game, so a guest's score is not known here.
-        readScore: () => {
-          if (!hosted) throw new Error("no core");
-          return hosted.readScore(0);
-        },
-        active: () => stream?.state().status === "playing",
-      });
+    const startInput = (
+      core: Pick<Core, "load" | "destroy">,
+      role: StreamRole,
+      hosted?: Core,
+    ): void => {
+      // Watching is not playing: it leaves no score behind.
+      if (role !== "watcher") {
+        startRecorder(entry, "stream", {
+          // Only the host runs the game, so a guest's score is not known here.
+          readScore: () => {
+            if (!hosted) throw new Error("no core");
+            return hosted.readScore(0);
+          },
+          active: () => stream?.state().status === "playing",
+        });
+      }
       play = createPlayController({
         core,
         entry,
@@ -524,6 +538,8 @@ export function createApp(deps: AppDeps): AppController {
         room,
         iceServers: netplay.iceServers,
       },
+      watch,
+      seats: entry.maxPlayers,
       socketFactory: netplay.socketFactory,
       createPeerConnection: (config) =>
         netplay.factory.createPeerConnection(config) as StreamPeerConnection,
@@ -538,11 +554,11 @@ export function createApp(deps: AppDeps): AppController {
       getAudioTrack: () => deps.env.getAudioStream?.()?.getAudioTracks()[0] ?? null,
       onRole: (role) => {
         if (myToken !== token) return;
-        if (role === "guest") {
-          startInput({ load: () => Promise.resolve(), destroy: () => {} } as Pick<
-            Core,
-            "load" | "destroy"
-          >);
+        if (role !== "host") {
+          startInput(
+            { load: () => Promise.resolve(), destroy: () => {} } as Pick<Core, "load" | "destroy">,
+            role,
+          );
           return;
         }
         if (deps.env.screen) deps.env.root.append(wrapElement(deps.env.screen));
@@ -554,7 +570,7 @@ export function createApp(deps: AppDeps): AppController {
               return;
             }
             booted = true;
-            startInput(core, core);
+            startInput(core, role, core);
             active.setCore(core);
           })
           .catch((error: unknown) => {
@@ -722,7 +738,7 @@ export function createApp(deps: AppDeps): AppController {
     }
 
     if (route.kind === "stream") {
-      if (netplay) startStream(entry, route.room, netplay);
+      if (netplay) startStream(entry, route.room, route.watch, netplay);
       return;
     }
 
