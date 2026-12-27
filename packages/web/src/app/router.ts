@@ -10,7 +10,7 @@ export type Route =
   | { kind: "lobby"; driver: string }
   | { kind: "play"; driver: string; room: string | null }
   | { kind: "watch"; driver: string; room: string }
-  | { kind: "stream"; driver: string; room: string }
+  | { kind: "stream"; driver: string; room: string; watch: boolean }
   | { kind: "replay"; driver: string; key: string }
   | { kind: "not-found"; path: string };
 
@@ -26,12 +26,14 @@ export function parseRoute(hash: string): Route {
   const lobby = /^\/lobby\/([^/]+)$/.exec(path)?.[1];
   if (lobby) return { kind: "lobby", driver: lobby };
   const match =
-    /^\/game\/([^/]+)(?:\/room\/([^/]+)(\/watch|\/stream)?|\/replay\/([^/]+))?$/.exec(path);
+    /^\/game\/([^/]+)(?:\/room\/([^/]+)(\/watch|\/stream|\/stream\/watch)?|\/replay\/([^/]+))?$/.exec(path);
   if (match?.[1]) {
     if (match[2]) {
-      const kind =
-        match[3] === "/watch" ? "watch" : match[3] === "/stream" ? "stream" : "play";
-      return { kind, driver: match[1], room: match[2] };
+      const [, driver, room, mode] = match;
+      if (mode?.startsWith("/stream")) {
+        return { kind: "stream", driver, room, watch: mode === "/stream/watch" };
+      }
+      return { kind: mode === "/watch" ? "watch" : "play", driver, room };
     }
     if (match[4]) {
       return { kind: "replay", driver: match[1], key: decodeReplayKey(match[4]) };
@@ -72,6 +74,11 @@ export function watchHref(driver: string, room: string): string {
 /** Stream-play link (T56): `#/game/<driver>/room/<room>/stream`. */
 export function streamHref(driver: string, room: string): string {
   return `#/game/${driver}/room/${room}/stream`;
+}
+
+/** Link to watch a stream without taking a seat (T61). */
+export function streamWatchHref(driver: string, room: string): string {
+  return `${streamHref(driver, room)}/watch`;
 }
 
 /** Replay link for a closed match (T35): `#/game/<driver>/replay/<key>`. */

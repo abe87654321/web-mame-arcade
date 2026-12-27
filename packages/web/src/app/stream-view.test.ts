@@ -14,6 +14,7 @@ const guest: StreamState = {
     { slot: 0, name: "alice", self: false, host: true },
     { slot: 1, name: "bob", self: true, host: false },
   ],
+  full: false,
   picture: "video",
   delay: { rttMs: 20.4, videoMs: null },
 };
@@ -25,6 +26,13 @@ describe("buildStream", () => {
     expect(shown).toContain("alice · host");
     expect(shown).toContain("bob · you");
     expect(shown).toContain("ping 20 ms · video —");
+  });
+
+  it("tells someone without a seat why they only watch", () => {
+    const watcher = { ...guest, role: "watcher" as const, full: true };
+    const shown = texts(buildStream(watcher, { onLeave: vi.fn(), onPicture: vi.fn() }));
+    expect(shown).toContain("watching");
+    expect(shown).toContain("Every seat is taken, so you are watching.");
   });
 
   it("tells a waiting host to share the link and keep the tab visible", () => {

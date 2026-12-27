@@ -16,6 +16,8 @@ import { PLAYER_SLOTS } from "./input.ts";
 export const INPUT_TYPE = "input";
 
 const slot = z.number().int().min(0).max(PLAYER_SLOTS - 1);
+/** A player's slot, or in a stream room a watcher's own number from PLAYER_SLOTS up. */
+const peer = z.number().int().min(0).max(0xffffffff);
 const frame = z.number().int().min(0).max(0xffffffff);
 const hash = z.string().regex(/^[0-9a-f]{64}$/, "lowercase sha256 hex");
 
@@ -30,6 +32,18 @@ const iceCandidate = z.strictObject({
   sdpMLineIndex: z.number().int().nullable().optional(),
   usernameFragment: z.string().nullable().optional(),
 });
+
+const STREAM_SUFFIX = "~stream";
+
+/** Relay room for stream play (T56); never the lockstep room of the same name. */
+export function streamRoomId(room: string): string {
+  return `${room}${STREAM_SUFFIX}`;
+}
+
+/** The name behind a stream room's id, or null for any other room. */
+export function streamRoomName(id: string): string | null {
+  return id.endsWith(STREAM_SUFFIX) ? id.slice(0, -STREAM_SUFFIX.length) : null;
+}
 
 export const roomJoin = z.strictObject({
   t: z.literal("room.join"),
@@ -58,8 +72,8 @@ export const rtcSignal = z.strictObject({
   t: z.literal("rtc.signal"),
   // Sender slot, stamped by the relay on the forwarded message. Optional on the
   // client→relay direction; the relay always overwrites it (docs/03, T23).
-  from: slot.optional(),
-  to: slot,
+  from: peer.optional(),
+  to: peer,
   sdp: sessionDescription.optional(),
   candidate: iceCandidate.optional(),
 });

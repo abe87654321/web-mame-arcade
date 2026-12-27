@@ -219,6 +219,11 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   which stopped the page between closing the match and showing the next view. Stopping a core can no longer
   block the page, and every route after a game starts on a new page, which also ends its sound. The e2e
   stand-ins now throw there like the real core. Depends: T57, T59.
+- [x] **T61 Watch a stream, and come back to one (bug)** – the lobby hid a stream once both seats were taken
+  and never offered to watch one, so a third person could not find it. If a third person came by link, they
+  took a seat the game does not use, and a player who left could not find the room again. Streams now have
+  watchers without a seat. Docs: 04, contracts/ws-messages. Depends: T56, T59.
+  Note: tested with a stand-in core; a run with a real core on several machines is still to do.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

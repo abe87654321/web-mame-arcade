@@ -55,6 +55,10 @@ rejected. `input` is binary and deliberately **not** in the JSON union — tag i
   neither `sdp` nor `candidate` asks the host for a fresh offer: a guest sends it when it joins, when
   the host returns, and when its connection fails. The guest's answer carries the offer's session id
   in an `a=x-wma-offer:` SDP line, so the host can ignore an answer to an offer it has replaced.
+- A stream room's viewers watch over the same signalling (T61). The relay gives each viewer its own
+  number, from 4 (`PLAYER_SLOTS`) up and never reused in that room, and uses it as `from`/`to`. A viewer
+  may only signal the host (the lowest occupied slot), otherwise `not_host`. In every other room viewers
+  still cannot signal (`not_joined`).
 
 ## Pinned in T24
 - `game.start` is sent host → relay; the relay verifies the sender is the **lowest occupied

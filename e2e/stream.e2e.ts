@@ -55,7 +55,11 @@ await startApp({
 });
 `;
 
-async function open(context: BrowserContext, name: string): Promise<Page> {
+async function open(
+  context: BrowserContext,
+  name: string,
+  path = "/game/pattern/room/stream-e2e/stream",
+): Promise<Page> {
   const page = await context.newPage();
   page.on("pageerror", (error) => console.log(`[${name}] ${String(error)}`));
   page.on("console", (message) => {
@@ -64,9 +68,7 @@ async function open(context: BrowserContext, name: string): Promise<Page> {
   await page.route("**/src/main.ts*", (route) =>
     route.fulfill({ contentType: "text/javascript", body: TEST_APP }),
   );
-  await page.goto(
-    `/?token=${mintToken("dev", name)}#/game/pattern/room/stream-e2e/stream`,
-  );
+  await page.goto(`/?token=${mintToken("dev", name)}#${path}`);
   return page;
 }
 
@@ -191,5 +193,66 @@ test("a guest plays the host's only copy of the game over video", async ({ brows
   await expect
     .poll(() => measureDelay(guest, 1).then(() => true, () => false), { timeout: 60_000 })
     .toBe(true);
+  await context.close();
+});
+
+/** New frames keep arriving, not just a first or frozen picture. */
+async function expectMoving(page: Page): Promise<void> {
+  await expectVideo(page);
+  const frames = () =>
+    page.evaluate(
+      () => document.querySelector("video")?.getVideoPlaybackQuality().totalVideoFrames ?? 0,
+    );
+  const before = await frames();
+  await expect.poll(frames).toBeGreaterThan(before + 20);
+}
+
+/** The panel is drawn again with every delay reading, so do not wait for it to rest. */
+const leave = (page: Page): Promise<void> => page.locator(".leave").dispatchEvent("click");
+
+test("others watch a full stream, and a player who left comes back (T61)", async ({ browser }) => {
+  const context = await browser.newContext();
+  const stream = "/game/pattern/room/pattern-full/stream";
+  const lobby = "/lobby/pattern";
+  const host = await open(context, "alice", stream);
+  await expect(host.locator(".viewer-status")).toContainText("hosting");
+
+  const bob = await open(context, "bob", lobby);
+  await bob.getByRole("link", { name: "Join" }).click();
+  await expectMoving(bob);
+
+  // Both seats are taken: the lobby offers to watch instead of an empty list.
+  const carol = await open(context, "carol", lobby);
+  await expect(carol.locator(".room")).toContainText("No free seat");
+  await carol.getByRole("link", { name: "Watch" }).click();
+  await expectMoving(carol);
+  await expect(carol.locator(".viewer-status")).toHaveText("watching");
+
+  // So does the host's own link.
+  const dave = await open(context, "dave", stream);
+  await expectMoving(dave);
+  await expect(dave.locator(".stream-hint")).toContainText("Every seat is taken");
+  await expect(host.locator(".viewer-slot")).toHaveCount(2);
+
+  // Bob leaves while others watch, then comes back to his seat, twice.
+  for (let i = 0; i < 2; i++) {
+    await leave(bob);
+    await expect(host.locator(".viewer-slot")).toHaveCount(1);
+    await bob.getByRole("link", { name: "Join" }).click();
+    await expectMoving(bob);
+    await measureDelay(bob, 1);
+  }
+
+  // A watcher can leave and come back too.
+  await leave(carol);
+  await carol.getByRole("button", { name: "Watcher" }).click();
+  await carol.getByRole("link", { name: "Watch" }).click();
+  await expectMoving(carol);
+  await carol.locator(".picture").dispatchEvent("click");
+  await expect(carol.locator("canvas.stream-picture")).toBeVisible();
+
+  // Everyone finds the picture again after the host reloads.
+  await host.reload();
+  for (const page of [bob, dave]) await expectMoving(page);
   await context.close();
 });

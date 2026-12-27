@@ -36,6 +36,10 @@
   - It is capped at about 20 Mbit/s per guest and shrinks frames when the channel backs up. Pictures are
     reduced by a whole number to at most 100,000 pixels (640x480 becomes 320x240), which softens games
     that draw more than that. Detailed scenes still get visibly softer than the original at this rate.
+- **Watching (T61):** `#/game/<driver>/room/<room>/stream/watch`, or "Watch" in the lobby. A watcher joins
+  the relay room as a viewer and gets the same picture, without a seat or buttons. Someone who opens the
+  stream's normal link when every seat of the game is taken watches too. The host uploads the picture once
+  per guest and per watcher, at up to 6 Mbit/s each as video.
 - The host must keep its tab visible. There is no input log, so these games never reach the
   leaderboard.
 

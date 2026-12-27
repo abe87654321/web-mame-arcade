@@ -246,8 +246,12 @@ describe("message schemas", () => {
     expect(safeParseMessage(forwarded).success).toBe(true);
     expect(serverMessage.safeParse(forwarded).success).toBe(true);
     expect(
-      safeParseMessage({ t: "rtc.signal", from: PLAYER_SLOTS, to: 1 }).success,
+      safeParseMessage({ t: "rtc.signal", from: -1, to: 1 }).success,
     ).toBe(false);
+    // A stream's watchers are numbered above the player slots (T61).
+    expect(
+      safeParseMessage({ t: "rtc.signal", from: PLAYER_SLOTS, to: 1 }).success,
+    ).toBe(true);
   });
 
   it("keeps the binary input packet out of the JSON union", () => {

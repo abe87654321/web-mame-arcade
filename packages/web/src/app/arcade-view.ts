@@ -2,7 +2,7 @@ import type { GameEntry } from "../catalogue";
 import type { ViewNode } from "../ui/view";
 import type { BoardEntry, LobbyRoom, MyGame } from "./arcade-client";
 import { pixelArt } from "./pixel-art";
-import { gameHref, lobbyHref, streamHref, watchHref } from "./router";
+import { gameHref, lobbyHref, streamHref, streamWatchHref, watchHref } from "./router";
 
 /**
  * The lobby page's views (T59): plain `ViewNode` trees, like the other views, so
@@ -208,12 +208,15 @@ function roomRow(room: LobbyRoom, title: string | null, role: LobbyRole | null):
       : gameHref(room.driver, room.id);
     actions.push(link("button primary join", href, "Join"));
   }
-  if (room.canWatch && role !== "player") {
-    actions.push(link("button watch", watchHref(room.driver, room.id), "Watch"));
+  // A player who finds no free seat can still watch.
+  if (room.canWatch && (role !== "player" || !room.canJoin)) {
+    const href = (room.stream ? streamWatchHref : watchHref)(room.driver, room.id);
+    actions.push(link("button watch", href, "Watch"));
   }
   const status = room.playing ? "Playing now" : room.stream ? "Stream play" : "Waiting to start";
   const details = [
     status,
+    ...(!room.playing && !room.canJoin && !room.mine ? ["No free seat"] : []),
     ...(room.viewers > 0 ? [plural(room.viewers, "watcher", "watchers")] : []),
     ...(room.mine ? ["You are in this room in another window"] : []),
   ].join(" · ");
@@ -318,7 +321,7 @@ export function buildGameLobby(state: GameLobbyState, options: GameLobbyOptions)
     attrs: { "aria-pressed": String(role === value) },
     onClick: () => options.onRole(value),
   });
-  const joinable = state.rooms.filter((room) => room.canJoin);
+  const open = state.rooms.filter((room) => room.canJoin || room.canWatch);
   const watchable = state.rooms.filter((room) => room.canWatch);
 
   const list = (rooms: readonly LobbyRoom[], empty: string): ViewNode => {
@@ -409,8 +412,8 @@ export function buildGameLobby(state: GameLobbyState, options: GameLobbyOptions)
               tag: "section",
               className: "panel rooms",
               children: [
-                heading("Rooms with a free seat"),
-                list(joinable, "No room is waiting for a player right now."),
+                heading("Open rooms"),
+                list(open, "No room is open right now."),
               ],
             },
           ]
@@ -420,7 +423,7 @@ export function buildGameLobby(state: GameLobbyState, options: GameLobbyOptions)
               className: "panel rooms",
               children: [
                 heading("Rooms you can watch"),
-                game.netplayMode === "none"
+                game.maxPlayers < 2 && game.netplayMode === "none"
                   ? note("This game has no online matches, so there is nothing to watch.")
                   : list(
                       watchable,

@@ -6,6 +6,7 @@ import {
   replayHref,
   startRouter,
   streamHref,
+  streamWatchHref,
   watchHref,
   type RouterTarget,
 } from "./router";
@@ -16,6 +17,12 @@ describe("parseRoute", () => {
       kind: "stream",
       driver: "gridlee",
       room: "abc123",
+      watch: false,
+    });
+    expect(parseRoute(streamWatchHref("gridlee", "abc123"))).toMatchObject({
+      kind: "stream",
+      room: "abc123",
+      watch: true,
     });
   });
 

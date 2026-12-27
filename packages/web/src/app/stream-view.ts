@@ -21,7 +21,7 @@ function statusText(state: StreamState): string {
     case "waiting-for-host":
       return "waiting for the host's video";
     case "playing":
-      return state.role === "host" ? "hosting" : "streaming";
+      return state.role === "host" ? "hosting" : state.role === "watcher" ? "watching" : "streaming";
     case "disconnected":
       return "disconnected";
   }
@@ -67,6 +67,17 @@ export function buildStream(state: StreamState, options: StreamViewOptions): Vie
       },
       ...(state.delay
         ? [{ tag: "p", className: "stream-delay", text: delayText(state.delay) }]
+        : []),
+      ...(state.role === "watcher"
+        ? [
+            {
+              tag: "p",
+              className: "stream-hint",
+              text: state.full
+                ? "Every seat is taken, so you are watching."
+                : "You are watching. Your buttons do nothing here.",
+            },
+          ]
         : []),
       ...(state.role === "host"
         ? [

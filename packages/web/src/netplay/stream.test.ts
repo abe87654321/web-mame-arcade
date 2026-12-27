@@ -67,6 +67,8 @@ function harness(overrides: Partial<StreamDeps> = {}) {
   let time = 0;
   const stream = createStream({
     config: { relayUrl: "ws://relay.test/ws", token: "jwt", room: "r", iceServers: [] },
+    watch: false,
+    seats: 2,
     socketFactory: fakeSocketFactory(socket),
     createPeerConnection: () => {
       const pc = new FakeStreamPc();
@@ -92,7 +94,7 @@ function harness(overrides: Partial<StreamDeps> = {}) {
     states,
     stream,
     receive,
-    room: (self: number, slots: number[]) =>
+    room: (self: number | null, slots: number[]) =>
       receive({
         t: "room.state",
         room: "r~stream",
@@ -266,6 +268,87 @@ describe("createStream guest", () => {
     expect(h.pcs).toHaveLength(2);
     // The guest never turns into a host while it waits.
     expect(h.roles).toEqual(["guest"]);
+  });
+});
+
+describe("createStream watchers (T61)", () => {
+  const offer = (from: number) => ({
+    t: "rtc.signal",
+    from,
+    to: 4,
+    sdp: { type: "offer", sdp: "v=0\r\no=- 777 2 IN IP4 127.0.0.1\r\n" },
+  });
+  const asks = (h: ReturnType<typeof harness>) =>
+    h.signals().filter((s) => !s.sdp).map((s) => s.to);
+  const joins = (h: ReturnType<typeof harness>) =>
+    h.socket.sent
+      .map((m) => JSON.parse(m as string) as { t: string; role?: string })
+      .filter((m) => m.t === "room.join")
+      .map((m) => m.role);
+
+  it("sends a watcher the picture but takes no buttons from it", async () => {
+    const h = harness();
+    await h.room(0, [0, 1]);
+    const core = recorder();
+    h.stream.setCore(core);
+    await h.receive({ t: "rtc.signal", from: 4, to: 0 });
+    await h.receive({ t: "rtc.signal", from: 5, to: 0 });
+    expect(h.signals().map((s) => s.to)).toEqual([1, 4, 5]);
+    expect(h.pcs[2]!.senders.video!.track).not.toBeNull();
+    h.pcs[1]!.dataChannels[0]!.emitMessage(buttons(0, [0x20]));
+    h.stream.tick(0x01);
+    expect(core.steps[0]?.inputs).toEqual([0x01, 0, 0, 0]);
+
+    // A player leaving does not cut off the watchers; a watcher's end is noticed.
+    await h.room(0, [0]);
+    expect(h.pcs.map((pc) => pc.closes)).toEqual([1, 0, 0]);
+    h.pcs[1]!.dataChannels[0]!.open();
+    h.pcs[1]!.dataChannels[0]!.remoteClose();
+    expect(h.pcs.map((pc) => pc.closes)).toEqual([1, 1, 0]);
+  });
+
+  it("joins as a viewer and follows the host as it leaves and returns", async () => {
+    const h = harness({ watch: true });
+    expect(joins(h)).toEqual(["viewer"]);
+    await h.room(null, [0, 1]);
+    expect(h.roles).toEqual(["watcher"]);
+    expect(asks(h)).toEqual([0]);
+    await h.receive(offer(0));
+    h.pcs[0]!.ontrack?.({ track: { kind: "video" } as MediaStreamTrack, receiver: {} });
+    expect(h.stream.state()).toMatchObject({ role: "watcher", status: "playing", full: false });
+
+    await h.room(null, []);
+    expect(h.stream.state().status).toBe("waiting-for-host");
+    await h.room(null, [0]);
+    expect(asks(h)).toEqual([0, 0]);
+  });
+
+  it("watches when the game has no seat left", async () => {
+    const h = harness();
+    await h.room(2, [0, 1, 2]);
+    expect(joins(h)).toEqual(["player", "viewer"]);
+    expect(h.roles).toEqual([]);
+    await h.room(null, [0, 1]);
+    expect(h.stream.state()).toMatchObject({ role: "watcher", full: true });
+
+    const crowded = harness({ seats: 4 });
+    await crowded.receive({ t: "error", code: "room_full", message: "full" });
+    expect(joins(crowded)).toEqual(["player", "viewer"]);
+  });
+
+  it("asks again when no offer arrives", async () => {
+    const h = harness();
+    await h.room(1, [0, 1]);
+    h.stream.tick(0);
+    expect(asks(h)).toEqual([0]);
+    h.advance(5000);
+    h.stream.tick(0);
+    expect(asks(h)).toEqual([0, 0]);
+    await h.receive(offer(0));
+    h.pcs[0]!.ontrack?.({ track: { kind: "video" } as MediaStreamTrack, receiver: {} });
+    h.advance(5000);
+    h.stream.tick(0);
+    expect(asks(h)).toEqual([0, 0]);
   });
 });
 
