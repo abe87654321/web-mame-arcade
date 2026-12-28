@@ -121,6 +121,10 @@ or join a room. Your best scores appear on the home page.
 Scores come from each player's browser and are not verified yet. A game needs a
 [score map](core/scoremap/README.md) before its score can be read; Gridlee, TwinBee and Twin Cobra have one.
 
+The lobby shows a drawn picture for each game. To show the real game instead, put a PNG of its screen in
+`packages/web/public/static/faces/<driver>.png`, which Git ignores
+([how to take one](docs/07-roms-licensing-security.md)).
+
 To play alone without an account, `pnpm --filter @wma/web dev` is enough.
 
 ## Architecture

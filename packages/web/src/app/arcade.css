@@ -153,6 +153,7 @@
 
 /* A cabinet's screen: upright or wide, like the real game's. */
 .screen-art {
+  position: relative;
   display: grid;
   place-items: center;
   box-sizing: border-box;
@@ -167,11 +168,18 @@
 .screen-art.horizontal img {
   width: 48%;
 }
+/* Fills the screen like the monitor did, whatever shape the game's pixels are. */
+.screen-art .face {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  background-size: 100% 100%;
+}
 .screen-art.small {
-  height: 128px;
+  height: 160px;
 }
 .screen-art.large {
-  height: 136px;
+  height: 176px;
   flex-shrink: 0;
 }
 .screen-art.vertical {
@@ -187,7 +195,7 @@
 }
 .game-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 16px;
 }
 .game-card {

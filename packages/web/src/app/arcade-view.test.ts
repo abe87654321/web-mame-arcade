@@ -54,6 +54,14 @@ describe("lobby views (T59)", () => {
     expect(all(cards[1]!, "badge")).toHaveLength(0);
   });
 
+  it("shows the real game's picture over the drawn one (T68)", () => {
+    for (const tree of [buildGames([game], []), lobby()]) {
+      const [drawn, face] = all(tree, "screen-art")[0]!.children!;
+      expect(drawn?.attrs?.src).toMatch(/^data:/);
+      expect(face?.attrs?.style).toContain('url("/static/faces/raiden.png")');
+    }
+  });
+
   it("gives a player rooms to join and a watcher rooms to watch", () => {
     expect(all(lobby(), "join")[0]?.attrs?.href).toBe("#/game/raiden/room/raiden-1");
     expect(all(lobby(), "watch")).toHaveLength(0);

@@ -38,11 +38,24 @@ const link = (className: string, href: string, text: string): ViewNode => ({
 const heading = (text: string): ViewNode => ({ tag: "h2", text });
 const note = (text: string): ViewNode => ({ tag: "p", className: "note", text });
 
+/**
+ * The game's face: a picture of the real game, taken from its ROM (T68). Those
+ * are the makers' artwork, so like the ROMs they are only on the arcade's own
+ * computer and not in the repo. The drawn one lies underneath and shows when
+ * there is none: a missing background is see-through, a missing `img` is not.
+ */
 function screen(game: GameEntry, size: string): ViewNode {
   return {
     tag: "span",
     className: `screen-art ${size} ${game.screen ?? "horizontal"}`,
-    children: [{ tag: "img", attrs: { src: pixelArt(game.art), alt: "" } }],
+    children: [
+      { tag: "img", attrs: { src: pixelArt(game.art), alt: "" } },
+      {
+        tag: "span",
+        className: "face",
+        attrs: { style: `background-image: url("/static/faces/${game.driver}.png")` },
+      },
+    ],
   };
 }
 
