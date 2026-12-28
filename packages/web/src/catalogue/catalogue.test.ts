@@ -189,6 +189,8 @@ describe("committed catalogue (packages/web/public/games.json)", () => {
   it("runs Raiden Touch on Raiden's own core and ROM (T76)", () => {
     const raiden = findGame(games, "raiden")!;
     const touch = findGame(games, "raidentouch")!;
+    // Raiden itself has them too, when it is played alone on a phone (T77).
+    expect(raiden).toMatchObject({ controls: "phone", maxPlayers: 2, netplayMode: "rollback" });
     expect(touch).toMatchObject({
       machine: "raiden",
       controls: "touch",

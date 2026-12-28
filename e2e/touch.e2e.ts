@@ -35,8 +35,8 @@ test.beforeEach(() => {
 });
 
 /** Start a game from the Config menu. */
-async function start(page: Page) {
-  await page.goto("/#/game/raidentouch");
+async function start(page: Page, driver = "raidentouch") {
+  await page.goto(`/#/game/${driver}`);
   await page.locator(".touch-layer").waitFor({ state: "attached", timeout: 120_000 });
 
   const cdp = await page.context().newCDPSession(page);
@@ -179,4 +179,19 @@ test("raidentouch: a lost game continues by itself", async ({ page }) => {
   await expect(game).not.toHaveClass(/playing/, { timeout: 90_000 });
   await expect(page.locator(".touch-hint strong")).toHaveText("Continuing…");
   await expect(game).toHaveClass(/playing/, { timeout: 30_000 });
+});
+
+test("raiden: played alone on a phone it has the touch controls (T77)", async ({ page }) => {
+  await start(page, "raiden");
+});
+
+test.describe("on a computer", () => {
+  test.use({ viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false });
+
+  test("raiden: keeps its usual controls (T77)", async ({ page }) => {
+    await page.goto("/#/game/raiden");
+    await page.locator("#canvas.screen").waitFor({ state: "attached", timeout: 60_000 });
+    await expect(page.getByRole("button", { name: "Controls" })).toBeVisible();
+    await expect(page.locator(".touch-layer")).toHaveCount(0);
+  });
 });

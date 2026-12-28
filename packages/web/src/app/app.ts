@@ -177,6 +177,8 @@ export interface AppEnv {
   screen?: HTMLCanvasElement;
   /** Shows the touch controls over the game (T76); set by `startApp`. */
   touchScreen?: TouchScreen;
+  /** The device is worked with fingers: a phone or tablet (T77). */
+  touchDevice?: () => boolean;
   /** LiveKit room factory for the A/V fallback (T41); set by `startApp`. */
   liveKit?: LiveKitFactory;
   /** Tapped MAME audio for the host publisher (T41); set by `startApp`. */
@@ -766,8 +768,11 @@ export function createApp(deps: AppDeps): AppController {
     // Controls panel (T12): assign a keyboard/gamepad per player and rebind
     // keys. Present on every play route; re-rendered after any in-panel action.
     const inputSetup = deps.env.inputSetup;
+    const byTouch =
+      entry.controls === "touch" ||
+      (entry.controls === "phone" && deps.env.touchDevice?.() === true);
     const touchMap =
-      entry.controls === "touch" && route.kind === "play" && !route.room
+      byTouch && route.kind === "play" && !route.room
         ? TOUCH_GAMES[entry.machine ?? entry.driver]
         : undefined;
     const touchScreen = touchMap ? deps.env.touchScreen : undefined;
@@ -1471,6 +1476,7 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
       },
       screen: screenEl,
       touchScreen: createTouchScreen(appEl, screenEl, sharedStorage),
+      touchDevice: () => win.matchMedia("(pointer: coarse)").matches,
       liveKit,
       getAudioStream: () => capture.getAudioStream(),
       attachVideo: createVideoAttacher(appEl, doc),

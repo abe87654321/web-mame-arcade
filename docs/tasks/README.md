@@ -365,6 +365,9 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   top speed and auto continue. A tap never starts a game.
   The existing Raiden is unchanged, and no core was rebuilt. Docs: 02 ("Touch controls"). Depends: T13, T59.
   Test: `pnpm --filter @wma/e2e test:e2e touch.e2e.ts` (real core and ROM, emulated phone). Not run: a real phone.
+- [x] **T77 Touch controls in Raiden itself** – Raiden, played alone on a phone or tablet, has the controls and the Config
+  menu of Raiden Touch (`controls: "phone"` in the catalogue). On a computer and online it is unchanged. No core was
+  rebuilt. Docs: 02 ("Touch controls"). Depends: T76.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

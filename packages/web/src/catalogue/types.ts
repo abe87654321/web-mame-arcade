@@ -26,8 +26,12 @@ export interface GameEntry {
    * game with other controls shares its core, ROM and lobby picture (T76).
    */
   machine?: string;
-  /** "touch": a one-player game steered with fingers on the screen (T76). */
-  controls?: "touch";
+  /**
+   * "touch": a one-player game steered with fingers on the screen (T76).
+   * "phone": the same when it is played alone on a phone or tablet; on a
+   * computer and online it has the usual controls (T77).
+   */
+  controls?: "touch" | "phone";
   title: string;
   /** Short description for the lobby, e.g. "Vertical shooter" (T59). */
   genre?: string;

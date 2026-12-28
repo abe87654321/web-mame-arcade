@@ -283,6 +283,30 @@ describe("createApp", () => {
     app.destroy();
   });
 
+  it("gives a phone game the touch controls only alone and on a phone (T77)", async () => {
+    const phoneGame: GameEntry = { ...entry, driver: "raiden", controls: "phone" };
+    const open = async (phone: boolean, route: string) => {
+      const h = harness();
+      const view = {
+        settings: { enemySpeed: 1, sensitivity: 1, speed: 1, autoContinue: true },
+        show: vi.fn(),
+        destroy: vi.fn(),
+      };
+      h.env.touchScreen = { prepare: vi.fn(), mount: vi.fn(() => view) };
+      h.env.touchDevice = () => phone;
+      const app = createApp({ env: h.env, games: [phoneGame], loadCore: h.loadCore });
+      h.hash.value = route;
+      h.fire();
+      await flush();
+      const mounted = vi.mocked(h.env.touchScreen.mount).mock.calls.length;
+      app.destroy();
+      return mounted;
+    };
+    expect(await open(true, "#/game/raiden")).toBe(1);
+    expect(await open(false, "#/game/raiden")).toBe(0);
+    expect(await open(true, "#/game/raiden/room/abc")).toBe(0);
+  });
+
   it("loads the core and mounts the screen on a play route", async () => {
     const h = harness();
     const app = createApp({ env: h.env, games: [entry], loadCore: h.loadCore });

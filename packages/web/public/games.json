@@ -33,6 +33,7 @@
   },
   {
     "driver": "raiden",
+    "controls": "phone",
     "title": "Raiden",
     "genre": "Vertical shooter",
     "art": "jet",
