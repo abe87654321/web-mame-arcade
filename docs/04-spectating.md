@@ -41,12 +41,14 @@
   the relay room as a viewer and gets the same picture, without a seat or buttons. Someone who opens the
   stream's normal link when every seat of the game is taken watches too. The host uploads the picture once
   per guest and per watcher, at up to 6 Mbit/s each as video.
-- **Sound (T69):** `audio/mame-sound.ts` plays MAME's samples instead of MAME's own browser backend, which kept
-  no reserve: a game running a little slow chopped the sound for the host, and so for everyone on the stream.
-  `audio/sound-buffer.ts` keeps about 70 ms and slows the music with the game, down to about 80% speed. It runs on the
-  audio thread, or on the main thread when the page is not served over HTTPS or from localhost. Guests ask for
-  stereo Opus at 128 kbit/s, keep 80 ms of sound in reserve, and get every packet's sound twice (RED) where the
-  browser can, about 260 kbit/s in all. Netplay uses the same output and does not replay rolled-back sound.
+- **Sound (T69):** `audio/mame-sound.ts` plays MAME's samples instead of MAME's own browser backend, which
+  kept no reserve: a game running a little slow chopped the sound for the host, and so for everyone on the
+  stream. `audio/sound-buffer.ts` keeps about 90 ms. When a game makes too much or too little sound it leaves
+  out or repeats a few ms where the wave matches, so the pitch never changes (T70). It runs on the audio
+  thread, or on the main thread when the page is not served over HTTPS or from localhost. Guests ask for
+  stereo Opus at 128 kbit/s, keep 80 ms of sound in reserve, and get every packet's sound twice (RED) where
+  the browser can, about 260 kbit/s in all. Netplay uses the same output and does not replay rolled-back
+  sound.
 - **Picture shape (T64):** the host sends its canvas, and MAME fills a canvas with black around the game. So
   the host's canvas takes the game's shape (`screen` in `games.json`), not the window's, and every guest and
   watcher fits just the game to its own screen. A game without `screen` still sends the whole window.

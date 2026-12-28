@@ -42,6 +42,16 @@ function dropouts(heard: Float32Array, fromMs: number, rate = RATE): number {
   return count;
 }
 
+/** The tone's pitch over the whole recording from `fromMs` on, Hz. */
+function pitch(heard: Float32Array, fromMs: number, rate = RATE): number {
+  const from = (rate * fromMs) / 1000 + 1;
+  let crossings = 0;
+  for (let i = from; i < heard.length; i++) {
+    if (heard[i - 1]! < 0 && heard[i]! >= 0) crossings += 1;
+  }
+  return (crossings * rate) / (heard.length - from);
+}
+
 const biggestStep = (heard: Float32Array): number =>
   heard.reduce((most, value, i) => Math.max(most, i > 0 ? Math.abs(value - heard[i - 1]!) : 0), 0);
 
@@ -53,9 +63,19 @@ describe("createSoundBuffer", () => {
     expect(dropouts(listen(5000, steady), TARGET_MS + 20)).toBe(0);
   });
 
-  it.each([0.95, 0.9, 0.8, 1.1])("never chops when the game runs at %f speed", (speed) => {
+  it.each([1, 0.95, 0.8, 0.7, 1.1, 1.2])("stays whole and in tune at %f speed", (speed) => {
     const heard = listen(10_000, (at) => steady(at) * speed);
     expect(dropouts(heard, 200)).toBe(0);
+    expect(biggestStep(heard)).toBeLessThan(0.05);
+    // Two hertz is a twelfth of a semitone, too little to hear in a game.
+    expect(Math.abs(pitch(heard, 200) - 440)).toBeLessThan(2);
+  });
+
+  it("stays in tune while the game keeps waiting for the other player", () => {
+    // 60 ms without a frame, four times a second, and nothing made up for it.
+    const heard = listen(10_000, (at) => (at % 250 < 60 ? 0 : steady(at) * 1.1));
+    expect(dropouts(heard, 500)).toBe(0);
+    expect(Math.abs(pitch(heard, 500) - 440)).toBeLessThan(2);
   });
 
   it("hides late frames", () => {
@@ -89,10 +109,6 @@ describe("createSoundBuffer", () => {
   it("keeps the pitch on a sound card with another rate", () => {
     const heard = listen(6000, steady, 44_100);
     expect(dropouts(heard, 200, 44_100)).toBe(0);
-    let crossings = 0;
-    for (let i = 44_100 * 2 + 1; i < heard.length; i++) {
-      if (heard[i - 1]! < 0 && heard[i]! >= 0) crossings += 1;
-    }
-    expect(crossings / (heard.length / 44_100 - 2)).toBeCloseTo(440, -1);
+    expect(Math.abs(pitch(heard, 200, 44_100) - 440)).toBeLessThan(2);
   });
 });
