@@ -3,8 +3,10 @@ import type { FrameInputs } from "../core/types";
 import { buildInputPacket } from "./inputs";
 import { createEncoder } from "./pyrowave";
 import {
+  askForMusic,
   createGuestInput,
   createStream,
+  repeatSound,
   type StreamDeps,
   type StreamPeerConnection,
   type StreamRole,
@@ -300,6 +302,37 @@ describe("createStream host", () => {
   });
 });
 
+describe("stream sound", () => {
+  it("asks for stereo music and keeps the browser's other settings", () => {
+    const sdp = [
+      "m=audio 9 UDP/TLS/RTP/SAVPF 63 111",
+      "a=rtpmap:63 red/48000/2",
+      "a=fmtp:63 111/111",
+      "a=rtpmap:111 opus/48000/2",
+      "a=fmtp:111 minptime=10;useinbandfec=1",
+      "",
+    ].join("\r\n");
+    expect(askForMusic(sdp)).toBe(
+      sdp.replace(
+        "minptime=10;useinbandfec=1",
+        "minptime=10;stereo=1;sprop-stereo=1;maxaveragebitrate=128000;useinbandfec=1",
+      ),
+    );
+    expect(askForMusic("v=0\r\n")).toBe("v=0\r\n");
+  });
+
+  it("prefers sending sound twice where the browser can", () => {
+    const codec = (mimeType: string) => ({ mimeType, clockRate: 48_000 });
+    const names = (types: string[]) => repeatSound(types.map(codec)).map((c) => c.mimeType);
+    expect(names(["audio/opus", "audio/red", "audio/PCMU"])).toEqual([
+      "audio/red",
+      "audio/opus",
+      "audio/PCMU",
+    ]);
+    expect(names(["audio/opus"])).toEqual(["audio/opus"]);
+  });
+});
+
 describe("createStream guest", () => {
   async function connected() {
     const onTrack = vi.fn();
@@ -322,7 +355,14 @@ describe("createStream guest", () => {
     expect(h.signals()[1]?.sdp?.sdp).toContain("a=x-wma-offer:777\r\n");
   });
 
-  it("shows the host's tracks unbuffered and sends its buttons", async () => {
+  it("keeps a reserve of sound, so late packets leave no hole", async () => {
+    const { h } = await connected();
+    const receiver = { jitterBufferTarget: null, playoutDelayHint: null };
+    h.pcs[0]!.ontrack?.({ track: { kind: "audio" } as MediaStreamTrack, receiver });
+    expect(receiver).toEqual({ jitterBufferTarget: 80, playoutDelayHint: 0.08 });
+  });
+
+  it("shows the host's picture unbuffered and sends its buttons", async () => {
     const { h, onTrack } = await connected();
     const receiver = { jitterBufferTarget: null, playoutDelayHint: null };
     const track = videoTrack(640, 480);

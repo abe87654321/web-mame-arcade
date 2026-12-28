@@ -32,6 +32,8 @@ export interface CoreOptions {
    * `Core.readScore`.
    */
   readonly score?: ScoreMap | null;
+  /** Told while rollback replays frames, so they are not heard twice. */
+  readonly sound?: { setSilent(on: boolean): void } | null;
 }
 
 export interface Core {

@@ -11,6 +11,7 @@ import { signedToken } from "./test-session";
 import {
   createApp,
   coreDirUrl,
+  createStreamPlayer,
   installAudioUnlock,
   matchStatusText,
   netplayFromEnv,
@@ -965,5 +966,52 @@ describe("live scoreboard overlay (T32)", () => {
     expect(findByClass(h.root, "replay-error")).toBeDefined();
     expect(h.loadCore).not.toHaveBeenCalled();
     app.destroy();
+  });
+});
+
+describe("createStreamPlayer", () => {
+  class FakeStream {
+    constructor(private readonly tracks: unknown[]) {}
+    getTracks(): unknown[] {
+      return this.tracks;
+    }
+  }
+  const track = (kind: string) => ({ kind }) as MediaStreamTrack;
+
+  function setup(refusal: string) {
+    vi.stubGlobal("MediaStream", FakeStream);
+    const video = {
+      muted: false,
+      srcObject: null,
+      play: vi.fn(() => Promise.reject(Object.assign(new Error("no"), { name: refusal }))),
+      remove: vi.fn(),
+    };
+    const doc = new EventTarget();
+    Object.assign(doc, { createElement: () => video });
+    const play = createStreamPlayer(
+      { prepend: () => {} } as unknown as HTMLElement,
+      doc as unknown as Document,
+    );
+    return { video, doc, play };
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the sound on when the second track interrupts the first", async () => {
+    const { video, play } = setup("AbortError");
+    play(track("video"));
+    play(track("audio"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(video.muted).toBe(false);
+  });
+
+  it("mutes until a key when the browser blocks sound", async () => {
+    const { video, doc, play } = setup("NotAllowedError");
+    play(track("video"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(video.muted).toBe(true);
+    doc.dispatchEvent(new Event("keydown"));
+    expect(video.muted).toBe(false);
   });
 });

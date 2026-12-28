@@ -1,3 +1,9 @@
+import {
+  createSoundOutput,
+  takeOverMameSound,
+  type MameSound,
+  type MameSoundScope,
+} from "../audio/mame-sound";
 import { loadCoreBundle } from "./loader";
 import { MameCore } from "./mame-core";
 import { mountRom } from "./rom";
@@ -126,6 +132,7 @@ export async function loadBrowserCore(
     console.warn(`[core] ignoring malformed scoremap: ${String(error)}`);
   }
 
+  let sound: MameSound | null = null;
   const source = {
     manifestJson,
     fetchArtifact: async (name: string): Promise<Uint8Array> =>
@@ -187,6 +194,10 @@ export async function loadBrowserCore(
             abort(error instanceof Error ? error : new Error(String(error)));
             return;
           }
+          const output = typeof window === "undefined" ? null : createSoundOutput(window);
+          if (output) {
+            sound = takeOverMameSound(window as MameSoundScope, config as unknown as CoreModule, output);
+          }
           // T53: arm netplay *during* runtime init, before the generated glue
           // calls callMain(). callMain constructs MAME and calls
           // emscripten_set_main_loop(), so arming after loadCoreBundle resolves
@@ -220,5 +231,6 @@ export async function loadBrowserCore(
     romPath: init.romPath,
     romZipName: init.romZipName,
     score,
+    sound,
   });
 }

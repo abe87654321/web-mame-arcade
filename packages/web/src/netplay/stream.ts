@@ -47,7 +47,10 @@ export interface StreamPeerConnection extends PeerConnectionLike {
   addTransceiver(
     kind: "video" | "audio",
     init: { direction: "sendonly" | "recvonly" },
-  ): { sender: StreamSender };
+  ): {
+    sender: StreamSender;
+    setCodecPreferences?(codecs: RTCRtpCodec[]): void;
+  };
   ontrack:
     | ((event: { track: MediaStreamTrack; receiver: object }) => void)
     | null;
@@ -114,6 +117,8 @@ export interface StreamDeps {
   getVideoTrack: () => MediaStreamTrack | null;
   /** Host: MAME's audio track; null until the emulator opened its audio. */
   getAudioTrack: () => MediaStreamTrack | null;
+  /** Host: the sound codecs this browser can send, in its own order. */
+  audioCodecs?: () => RTCRtpCodec[];
   /** Enables PyroWave; without it the picture is always WebRTC video. */
   picture?: StreamPicture;
   /** Our role is known; the host now boots its core and calls `setCore`. */
@@ -149,6 +154,13 @@ const MAX_VIDEO_BITRATE = 6_000_000;
  * show nothing more while every guest and watcher costs the host an encode.
  */
 const VIDEO_SHORT_SIDE = 480;
+/**
+ * Sound a guest keeps in reserve, ms. Packets that arrive later than this leave
+ * a hole, and a hole in music is heard far more than this delay is.
+ */
+const AUDIO_RESERVE_MS = 80;
+/** Opus stereo music; browsers otherwise send mono speech at 32 kbit/s. */
+const AUDIO_BITRATE = 128_000;
 const MAX_HOST_BACKLOG = 2;
 const PICTURE_CHANNEL = "stream-picture";
 /** PyroWave frame size limits at 60 fps: about 20 Mbit/s down to 3. */
@@ -160,6 +172,24 @@ const OFFER_TAG = "a=x-wma-offer:";
 /** The session id of an SDP `o=` line: unique per peer connection. */
 function sessionId(sdp: string | undefined): string {
   return /^o=\S+ (\S+)/m.exec(sdp ?? "")?.[1] ?? "";
+}
+
+/** Ask the host for music rather than speech, through the Opus settings of an SDP. */
+export function askForMusic(sdp: string): string {
+  const opus = /^a=rtpmap:(\d+) opus\/48000/im.exec(sdp)?.[1];
+  if (!opus) return sdp;
+  const wanted = `stereo=1;sprop-stereo=1;maxaveragebitrate=${AUDIO_BITRATE};useinbandfec=1`;
+  const names = /^(stereo|sprop-stereo|maxaveragebitrate|useinbandfec)=/;
+  return sdp.replace(new RegExp(`^(a=fmtp:${opus} )(.*?)(\r?)$`, "m"), (_, head, old, end) => {
+    const kept = String(old).split(";").filter((part) => !names.test(part.trim()));
+    return `${head}${[...kept, wanted].join(";")}${end}`;
+  });
+}
+
+/** Send each piece of sound twice (RED), where possible, so a lost packet is not heard. */
+export function repeatSound(codecs: RTCRtpCodec[]): RTCRtpCodec[] {
+  const isRed = (codec: RTCRtpCodec): boolean => codec.mimeType.toLowerCase() === "audio/red";
+  return [...codecs.filter(isRed), ...codecs.filter((codec) => !isRed(codec))];
 }
 
 /**
@@ -486,7 +516,16 @@ export function createStream(deps: StreamDeps): Stream {
     // No shared stream id: the browser would otherwise hold the picture back to
     // keep it in step with later audio.
     const video = pc.addTransceiver("video", { direction: "sendonly" }).sender;
-    const audio = pc.addTransceiver("audio", { direction: "sendonly" }).sender;
+    const sound = pc.addTransceiver("audio", { direction: "sendonly" });
+    const audio = sound.sender;
+    const codecs = repeatSound(deps.audioCodecs?.() ?? []);
+    if (codecs.length > 0) {
+      try {
+        sound.setCodecPreferences?.(codecs);
+      } catch (error) {
+        ignore("stream-audio-error")(error);
+      }
+    }
     const input = createGuestInput(now);
     const guest: GuestLink = {
       peer: createPeer({
@@ -559,6 +598,7 @@ export function createStream(deps: StreamDeps): Stream {
       peer: createPeer({
         pc,
         initiator: false,
+        tuneAnswer: askForMusic,
         onSignalling: (message) => {
           if (upstream !== link) return;
           if (message.sdp) {
@@ -584,12 +624,14 @@ export function createStream(deps: StreamDeps): Stream {
     pc.ontrack = (event) => {
       if (upstream !== link) return;
       // Show frames as they arrive: a smoothing buffer is pure button delay.
+      // Sound does need one, or every late packet is a hole in the music.
+      const reserveMs = event.track.kind === "audio" ? AUDIO_RESERVE_MS : 0;
       const receiver = event.receiver as {
         jitterBufferTarget?: number | null;
         playoutDelayHint?: number;
       };
-      if ("jitterBufferTarget" in receiver) receiver.jitterBufferTarget = 0;
-      if ("playoutDelayHint" in receiver) receiver.playoutDelayHint = 0;
+      if ("jitterBufferTarget" in receiver) receiver.jitterBufferTarget = reserveMs;
+      if ("playoutDelayHint" in receiver) receiver.playoutDelayHint = reserveMs / 1000;
       link.live = true;
       deps.onTrack?.(event.track);
       emit();

@@ -311,6 +311,10 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
 - [x] **T68 Real game faces in the lobby** – the lobby shows a picture taken from each game's own ROM, from the
   gitignored `packages/web/public/static/faces/<driver>.png`, over the drawn one, which stays as the
   fallback. Docs: 07 (how to take one). Depends: T59.
+- [x] **T69 Music cutting out for player 2 and watchers (bug)** – a stream guest or watcher was muted on every
+  (re)connect until they pressed a key, the sound had no reserve against a slow game or late and lost packets,
+  and rollback played the replayed frames again. Docs: 04. Depends: T40, T41, T56.
+  Note: measured with a stand-in core; a run with a real core on several machines is still to do.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

@@ -552,6 +552,8 @@ export function createApp(deps: AppDeps): AppController {
         return streamVideo;
       },
       getAudioTrack: () => deps.env.getAudioStream?.()?.getAudioTracks()[0] ?? null,
+      audioCodecs: () =>
+        globalThis.RTCRtpSender?.getCapabilities?.("audio")?.codecs ?? [],
       onRole: (role) => {
         if (myToken !== token) return;
         if (role !== "host") {
@@ -1154,9 +1156,10 @@ function createVideoAttacher(container: HTMLElement, doc: Document) {
  * Play a stream host's tracks in a full-screen `<video>` (T56). Unlike a
  * viewer, a stream guest runs no core, so this element is also its sound. If
  * the browser blocks sound before a gesture, start muted and unmute on the
- * first key or click.
+ * first key or click. Only that refusal mutes: the second track also ends the
+ * first one's `play()`, with an AbortError, and must not silence the game.
  */
-function createStreamPlayer(container: HTMLElement, doc: Document) {
+export function createStreamPlayer(container: HTMLElement, doc: Document) {
   let el: HTMLVideoElement | null = null;
   const unmute = (): void => {
     if (el) el.muted = false;
@@ -1183,7 +1186,8 @@ function createStreamPlayer(container: HTMLElement, doc: Document) {
     );
     el.srcObject = new MediaStream([...kept, track]);
     const video = el;
-    void video.play().catch(() => {
+    void video.play().catch((error: unknown) => {
+      if ((error as { name?: unknown } | null)?.name !== "NotAllowedError") return;
       video.muted = true;
       doc.addEventListener("keydown", unmute);
       doc.addEventListener("pointerdown", unmute);
