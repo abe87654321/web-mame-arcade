@@ -29,6 +29,7 @@ import {
   type RtcSignal,
 } from "@wma/protocol";
 import type { Core, FrameInputs } from "../core/types";
+import { createEncoderChoice, type EncoderChoice } from "./encoder-choice";
 import { buildInputPacket } from "./inputs";
 import { createPacer, GAME_FRAME_MS, type Pacer } from "./pacer";
 import { createPeer, UNRELIABLE_CHANNEL, type PeerSignalling, type RtcPeer } from "./peer";
@@ -142,6 +143,12 @@ const HOUSEKEEPING_MS = 1000;
 const ASK_AGAIN_MS = 5000;
 /** Enough for sharp 60 fps arcade video; the host uploads this per guest. */
 const MAX_VIDEO_BITRATE = 6_000_000;
+/**
+ * Shorter side of the picture sent as video, in pixels: about twice what arcade
+ * games draw. The host's canvas is as large as its window, and the extra pixels
+ * show nothing more while every guest and watcher costs the host an encode.
+ */
+const VIDEO_SHORT_SIDE = 480;
 const MAX_HOST_BACKLOG = 2;
 const PICTURE_CHANNEL = "stream-picture";
 /** PyroWave frame size limits at 60 fps: about 20 Mbit/s down to 3. */
@@ -197,15 +204,28 @@ export function createGuestInput(now: () => number): {
   };
 }
 
+/** The negotiated codec of a type; H.264 split over packets, as all browsers do. */
+function findCodec(codecs: RTCRtpCodec[], mimeType: string): RTCRtpCodec | undefined {
+  const matches = codecs.filter((codec) => codec.mimeType.toLowerCase() === mimeType.toLowerCase());
+  return (
+    matches.find((codec) => codec.sdpFmtpLine?.includes("packetization-mode=1")) ?? matches[0]
+  );
+}
+
 interface GuestLink {
   peer: RtcPeer;
   offerId: string;
   input: ReturnType<typeof createGuestInput>;
   video: StreamSender;
   audio: StreamSender;
-  hasVideo: boolean;
+  /** The video track being sent, unless this guest gets PyroWave. */
+  videoTrack: MediaStreamTrack | null;
   hasAudio: boolean;
   open: boolean;
+  encoder: EncoderChoice;
+  /** The video settings last asked for; null while nothing was set yet. */
+  tuned: string | null;
+  tuning: boolean;
   /** Open while this guest wants PyroWave instead of video. */
   pictures: DataChannelLike | null;
 }
@@ -309,10 +329,10 @@ export function createStream(deps: StreamDeps): Stream {
 
   /** Host: attach media as soon as it exists; audio opens after the boot. */
   function attachMedia(guest: GuestLink): void {
-    if (!guest.hasVideo && !guest.pictures) {
+    if (!guest.videoTrack && !guest.pictures) {
       const track = deps.getVideoTrack();
       if (track) {
-        guest.hasVideo = true;
+        guest.videoTrack = track;
         track.contentHint = "motion";
         void guest.video.replaceTrack(track).catch(ignore("stream-video-error"));
       }
@@ -326,23 +346,77 @@ export function createStream(deps: StreamDeps): Stream {
     }
   }
 
-  function tuneVideo(sender: StreamSender): void {
-    const parameters = sender.getParameters();
-    for (const encoding of parameters.encodings ?? []) {
+  /**
+   * Host: bring a guest's video settings up to date: the picture's size follows
+   * the window, and the codec follows the timing in `encoder-choice.ts`.
+   */
+  async function tuneVideo(guest: GuestLink): Promise<void> {
+    if (!guest.open || !guest.videoTrack || guest.tuning) return;
+    const { width = 0, height = 0 } = guest.videoTrack.getSettings();
+    const scale = Math.max(1, Math.min(width, height) / VIDEO_SHORT_SIDE);
+    const mimeType = guest.encoder.codec();
+    const wantedSettings = `${scale} ${mimeType}`;
+    if (guest.tuned === wantedSettings) return;
+    const parameters = guest.video.getParameters();
+    const codec = mimeType && findCodec(parameters.codecs ?? [], mimeType);
+    if (mimeType && !codec) {
+      guest.encoder.giveUp();
+      return tuneVideo(guest);
+    }
+    // TypeScript's DOM types do not know `codec` yet.
+    const encodings: (RTCRtpEncodingParameters & { codec?: RTCRtpCodec })[] =
+      parameters.encodings ?? [];
+    for (const encoding of encodings) {
       encoding.maxBitrate = MAX_VIDEO_BITRATE;
       encoding.priority = "high";
       encoding.networkPriority = "high";
+      encoding.scaleResolutionDownBy = scale;
+      if (codec) encoding.codec = codec;
+      else delete encoding.codec;
     }
     // When bandwidth or CPU is short, lose sharpness rather than time.
     parameters.degradationPreference = "maintain-framerate";
-    void sender.setParameters(parameters).catch(ignore("stream-tune-error"));
+    guest.tuning = true;
+    guest.tuned = wantedSettings;
+    try {
+      await guest.video.setParameters(parameters);
+    } catch (error) {
+      ignore("stream-tune-error")(error);
+      if (codec) guest.encoder.giveUp();
+    } finally {
+      guest.tuning = false;
+    }
+  }
+
+  /** Host: time a guest's encoder until its codec is decided. */
+  async function timeEncoder(guest: GuestLink): Promise<void> {
+    const { pc } = guest.peer;
+    if (!guest.open || !guest.videoTrack || !guest.encoder.deciding() || !pc.getStats) return;
+    const report = await pc.getStats();
+    const codecs = new Map<unknown, string>();
+    let sent: Record<string, number | string | undefined> | null = null;
+    report.forEach((entry) => {
+      const stat = entry as Record<string, number | string | undefined>;
+      if (stat.type === "codec") codecs.set(stat.id, String(stat.mimeType));
+      if (stat.type === "outbound-rtp" && stat.kind === "video") sent = stat;
+    });
+    if (!sent) return;
+    const { codecId, framesEncoded, totalEncodeTime } = sent as Record<string, number | string>;
+    guest.encoder.sample({
+      mimeType: codecs.get(codecId) ?? null,
+      frames: Number(framesEncoded ?? 0),
+      seconds: Number(totalEncodeTime ?? 0),
+    });
+    if (!guest.encoder.deciding()) {
+      log?.("stream-codec", { codec: guest.encoder.codec() ?? codecs.get(codecId) });
+    }
   }
 
   /** Host: a guest opened its PyroWave channel. */
   function sendPictures(guest: GuestLink, channel: DataChannelLike): void {
     if (channel.label !== PICTURE_CHANNEL || !deps.picture) return;
     guest.pictures = channel;
-    guest.hasVideo = false;
+    guest.videoTrack = null;
     void guest.video.replaceTrack(null).catch(ignore("stream-video-error"));
     channel.onclose = () => {
       if (guest.pictures !== channel) return;
@@ -430,7 +504,7 @@ export function createStream(deps: StreamDeps): Stream {
         },
         onOpen: () => {
           guest.open = true;
-          tuneVideo(video);
+          void tuneVideo(guest);
           emit();
         },
         onClose: () => {
@@ -443,9 +517,12 @@ export function createStream(deps: StreamDeps): Stream {
       input,
       video,
       audio,
-      hasVideo: false,
+      videoTrack: null,
       hasAudio: false,
       open: false,
+      encoder: createEncoderChoice(),
+      tuned: null,
+      tuning: false,
       pictures: null,
     };
     // The room list tells when a player leaves; a watcher is not on it.
@@ -650,8 +727,14 @@ export function createStream(deps: StreamDeps): Stream {
     const at = now();
     if (housekeptAt !== null && at - housekeptAt < HOUSEKEEPING_MS) return;
     housekeptAt = at;
-    if (role === "host") for (const guest of guests.values()) attachMedia(guest);
-    else {
+    if (role === "host") {
+      for (const guest of guests.values()) {
+        attachMedia(guest);
+        timeEncoder(guest)
+          .then(() => tuneVideo(guest))
+          .catch(ignore("stream-encoder-error"));
+      }
+    } else {
       // The request or the offer can get lost while either side reconnects.
       const waiting = hostSlot !== null && !upstream?.live;
       if (waiting && roster.some(({ slot }) => slot === hostSlot) && at - askedAt >= ASK_AGAIN_MS) {

@@ -249,6 +249,8 @@ test("others watch a full stream, and a player who left comes back (T61)", async
     await leave(bob);
     await expect(host.locator(".viewer-slot")).toHaveCount(1);
     await bob.getByRole("link", { name: "Join" }).click();
+    // Chromium repaints a background tab about once a second, too rarely to time.
+    await bob.bringToFront();
     await expectMoving(bob);
     await measureDelay(bob, 1);
   }
@@ -297,6 +299,10 @@ test("a watcher's screen is filled by the game, not by the host's window (T64)",
     });
     expect(Math.abs(picture.width / picture.height - 3 / 4)).toBeLessThan(0.02);
     expect(picture[fill]).toBeGreaterThan(viewport[fill] - 4);
+    // The host's canvas is 540x720; only about twice the game's size is sent (T66).
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector("video")!.videoWidth))
+      .toBeLessThanOrEqual(480);
     expect(panel.right <= picture.left || panel.bottom <= picture.top).toBe(true);
     await expect(page.locator(".leave")).toBeInViewport();
     await context.close();
