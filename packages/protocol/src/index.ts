@@ -37,6 +37,7 @@ export {
   stateSnapshot,
   videoSet,
   viewerSnapshot,
+  viewerSnapshotRequest,
   viewerState,
   streamRoomId,
   streamRoomName,

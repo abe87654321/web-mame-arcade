@@ -9,7 +9,7 @@
  * animation frame, and only the inputs the relay recorded ever reach the core,
  * so the replay is deterministic (AGENTS.md determinism rule).
  */
-import type { RoomState, ServerMessage, ViewerSnapshot, ViewerState } from "@wma/protocol";
+import type { RoomState, ServerMessage, ViewerState } from "@wma/protocol";
 import type { Core } from "../core/types";
 import { createPlayback, type Playback } from "./playback";
 import { createRelayClient, type RelayClient } from "./relay-client";
@@ -76,6 +76,7 @@ export interface Viewer {
 
 const DEFAULT_BUFFER_MS = 100;
 const DEFAULT_FRAME_MS = 1000 / 60;
+const RETRY_MS = 1000;
 
 export function createViewer(deps: ViewerDeps): Viewer {
   const bufferMs = deps.bufferMs ?? DEFAULT_BUFFER_MS;
@@ -88,6 +89,8 @@ export function createViewer(deps: ViewerDeps): Viewer {
   let players: ViewerPlayer[] = [];
   let playback: Playback | null = null;
   let watching = false;
+  /** When to ask for another snapshot after one could not be loaded (T74). */
+  let retryAt: number | null = null;
   let closed = false;
   /** Live per-slot scores fanned out by the relay (T32); display only. */
   const scoreboard = createScoreboard();
@@ -140,21 +143,8 @@ export function createViewer(deps: ViewerDeps): Viewer {
         deps.log?.("viewer-snapshot", { frame: snapshot.frame });
       })
       .catch((error: unknown) => {
-        deps.log?.("viewer-snapshot-error", { error: String(error) });
-      });
-  }
-
-  function applyViewerSnapshot(message: ViewerSnapshot): void {
-    // A later snapshot only helps a viewer that has not started yet.
-    if (playback) return;
-    void fetchSnapshot(message.blobUrl)
-      .then((bytes) => {
-        if (closed || playback) return;
-        deps.core.load(bytes, message.frame);
-        startPlayback(message.frame + 1);
-        deps.log?.("viewer-snapshot", { frame: message.frame });
-      })
-      .catch((error: unknown) => {
+        // The host sends no snapshots on its own, so ask for another (T74).
+        retryAt = deps.now() + RETRY_MS;
         deps.log?.("viewer-snapshot-error", { error: String(error) });
       });
   }
@@ -172,9 +162,6 @@ export function createViewer(deps: ViewerDeps): Viewer {
       switch (message.t) {
         case "viewer.state":
           applyViewerState(message);
-          return;
-        case "viewer.snapshot":
-          applyViewerSnapshot(message);
           return;
         case "player.left":
           left.set(message.player, message.frame);
@@ -217,6 +204,11 @@ export function createViewer(deps: ViewerDeps): Viewer {
 
   return {
     tick(now: number): void {
+      if (retryAt !== null && now >= retryAt) {
+        retryAt = null;
+        watching = false;
+        client.send({ t: "viewer.snapshot.request" });
+      }
       if (!playback) return;
       const first = playback.frame();
       const frames = playback.tick(now);

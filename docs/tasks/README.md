@@ -350,6 +350,12 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   (600 frames) and during play (300-600 frames, compared every 10); the two-tab run agrees on every hash to
   frame 2400 (`WMA_E2E_HASHES=40`; raiden in rollback). The input fixtures now start a game and play it. Not run:
   the October builds for comparison, two separate machines. Docs: 02. Depends: T62, T71.
+- [x] **T74 No upload for watchers while nobody watches** – the host still uploaded a state every five seconds, watched
+  or not: 30-100 KB in Tank Force and 105-190 KB in TwinBee since T72 packs them, up to 0.3 Mbit/s. The relay now
+  asks for one when somebody starts to watch, and everyone who joins within five seconds shares it. With the real
+  games in three pages (`e2e/watch.e2e.ts`: tankfrce, twinbee, raiden) the host sent the start state, then exactly
+  one more for the watcher, who saw the same game (three hashes each) 2-3 s after opening the page. Not run: separate
+  machines. Docs: 03, 04, contracts/ws-messages. Depends: T31, T65, T72.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

@@ -435,6 +435,11 @@ describe("createRelayServer", () => {
 
       const v = await client();
       v.send({ t: "room.join", room: "r", role: "viewer", token: "watch" });
+      for (let i = 0; i < 20; i++) {
+        if ((await a.next()).t === "viewer.snapshot.request") break;
+      }
+      const blobUrl = "http://relay.test/rooms/r/snapshot/1";
+      a.send({ t: "viewer.snapshot", frame: 1, blobUrl });
       let handshake: Record<string, unknown> | undefined;
       for (let i = 0; i < 10 && !handshake; i++) {
         const message = await v.next();
@@ -449,14 +454,14 @@ describe("createRelayServer", () => {
           { slot: 0, name: "player" },
           { slot: 1, name: "player" },
         ],
-        snapshot: null,
+        snapshot: { frame: 1, blobUrl },
       });
       expect(decodeInput(await v.nextBinary())).toEqual({
         version: 1,
         player: 0,
         ackFrame: 0,
-        firstFrame: 0,
-        inputs: [0, 0, 1, 4],
+        firstFrame: 2,
+        inputs: [1, 4],
       });
     });
 

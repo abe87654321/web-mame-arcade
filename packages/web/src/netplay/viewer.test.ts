@@ -77,7 +77,7 @@ describe("createViewer", () => {
     );
   });
 
-  it("boots from the start when the host has no snapshot yet", async () => {
+  it("boots from the start when the match starts with it watching", async () => {
     const { socket, core, viewer } = harness();
     await flush();
     socket.emitMessage(JSON.stringify(viewerState(null)));
@@ -151,6 +151,27 @@ describe("createViewer", () => {
     viewer.tick(1000);
     expect(core.steps.length).toBeGreaterThan(0);
     expect(core.steps[0]?.frame).toBeGreaterThanOrEqual(121);
+  });
+
+  it("asks for another snapshot when one cannot be loaded (T74)", async () => {
+    const fetchSnapshot = vi
+      .fn(async () => new Uint8Array([7]))
+      .mockRejectedValueOnce(new Error("404"));
+    const { socket, core, viewer } = harness({ fetchSnapshot });
+    const handshake = JSON.stringify(viewerState({ frame: 120, blobUrl: "http://relay/s" }));
+    const asked = () => socket.sent.filter((m) => String(m).includes("viewer.snapshot.request"));
+    await flush();
+    socket.emitMessage(handshake);
+    await flush();
+    viewer.tick(500);
+    expect(asked()).toHaveLength(0);
+    viewer.tick(1000);
+    viewer.tick(2000);
+    expect(asked()).toHaveLength(1);
+    socket.emitMessage(handshake);
+    await flush();
+    expect(core.load).toHaveBeenCalledOnce();
+    expect(viewer.status()).toBe("buffering");
   });
 
   it("destroys the core on close", () => {

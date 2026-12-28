@@ -663,7 +663,30 @@ describe("createRelay (viewer fan-out, T31)", () => {
     expect(r.input("c1", bytes)).toEqual([]);
   });
 
-  it("hands a mid-match viewer state plus catch-up from the start", () => {
+  const snapshotAt = (frame: number) => ({
+    t: "viewer.snapshot" as const,
+    frame,
+    blobUrl: `http://relay/rooms/r/snapshot/${frame}`,
+  });
+  const requests = (out: RelayOut[]) =>
+    out.flatMap((o) =>
+      "message" in o && o.message.t === "viewer.snapshot.request" ? [o.connectionId] : [],
+    );
+  const starts = (out: RelayOut[]) =>
+    out.flatMap((o) =>
+      "message" in o && o.message.t === "viewer.state" ? [o.connectionId] : [],
+    );
+  /** Both players' inputs up to `last`. */
+  function play(r: ReturnType<typeof relay>, last: number): void {
+    for (const player of [0, 1]) {
+      r.input(
+        `c${player + 1}`,
+        encodeInput({ version: 1, player, ackFrame: 0, firstFrame: last, inputs: [1] }),
+      );
+    }
+  }
+
+  it("hands a mid-match viewer state plus catch-up after the host's snapshot", () => {
     const r = playing();
     r.input(
       "c1",
@@ -674,7 +697,10 @@ describe("createRelay (viewer fan-out, T31)", () => {
       encodeInput({ version: 1, player: 1, ackFrame: 0, firstFrame: 2, inputs: [0x10, 0] }),
     );
 
-    const out = r.handle("v1", viewerJoin("w1"));
+    const joined = r.handle("v1", viewerJoin("w1"));
+    expect(requests(joined)).toEqual(["c1"]);
+    expect(starts(joined)).toEqual([]);
+    const out = r.handle("c1", snapshotAt(1));
     const byId = out.filter((o) => o.connectionId === "v1");
     const state = byId.find((o) => o.message.t === "viewer.state");
     expect(state?.message).toMatchObject({
@@ -690,35 +716,71 @@ describe("createRelay (viewer fan-out, T31)", () => {
         { slot: 0, name: "player" },
         { slot: 1, name: "player" },
       ],
-      snapshot: null,
+      snapshot: { frame: 1, blobUrl: "http://relay/rooms/r/snapshot/1" },
     });
 
     const packets = (state?.frames ?? []).map((bytes) => decodeInput(bytes));
     expect(packets).toEqual([
-      { version: 1, player: 0, ackFrame: 0, firstFrame: 0, inputs: [0, 0, 1, 4] },
-      { version: 1, player: 1, ackFrame: 0, firstFrame: 0, inputs: [0, 0, 0x10, 0] },
+      { version: 1, player: 0, ackFrame: 0, firstFrame: 2, inputs: [1, 4] },
+      { version: 1, player: 1, ackFrame: 0, firstFrame: 2, inputs: [0x10, 0] },
     ]);
   });
 
-  it("forwards viewer.snapshot to viewers only and includes it in viewer.state", () => {
+  it("asks the host once for all viewers that wait, and starts them together (T74)", () => {
     const r = playing();
+    play(r, 500);
+    expect(requests(r.handle("v1", viewerJoin("w1")))).toEqual(["c1"]);
+    expect(requests(r.handle("v2", viewerJoin("w2")))).toEqual([]);
+    expect(starts(r.handle("c1", snapshotAt(500)))).toEqual(["v1", "v2"]);
+    // Nobody waits any more, so a further snapshot reaches nobody.
+    expect(r.handle("c1", snapshotAt(501))).toEqual([]);
+  });
+
+  it("reuses a recent snapshot and asks for a new one when it is old (T74)", () => {
+    const r = playing();
+    play(r, 500);
     r.handle("v1", viewerJoin("w1"));
-    r.handle("v2", viewerJoin("w2"));
+    r.handle("c1", snapshotAt(500));
 
-    const snapshot = {
-      t: "viewer.snapshot" as const,
-      frame: 120,
-      blobUrl: "http://relay/rooms/r/snapshot/1",
-    };
-    const out = r.handle("c1", snapshot);
-    expect(out.map((o) => o.connectionId).sort()).toEqual(["v1", "v2"]);
-    expect(out.every((o) => o.message.t === "viewer.snapshot")).toBe(true);
+    play(r, 800);
+    const soon = r.handle("v2", viewerJoin("w2"));
+    expect(starts(soon)).toEqual(["v2"]);
+    expect(requests(soon)).toEqual([]);
 
-    const late = r.handle("v3", viewerJoin("w3")).find((o) => o.message.t === "viewer.state");
-    expect(late?.message).toMatchObject({
-      t: "viewer.state",
-      snapshot: { frame: 120, blobUrl: "http://relay/rooms/r/snapshot/1" },
-    });
+    play(r, 801);
+    const later = r.handle("v3", viewerJoin("w3"));
+    expect(starts(later)).toEqual([]);
+    expect(requests(later)).toEqual(["c1"]);
+  });
+
+  it("asks the next host when the first leaves without answering (T74)", () => {
+    const r = playing();
+    play(r, 500);
+    r.handle("v1", viewerJoin("w1"));
+    expect(requests(r.leave("c1"))).toEqual(["c2"]);
+    const out = r.handle("c2", snapshotAt(500));
+    expect(starts(out)).toEqual(["v1"]);
+    expect(out.some((o) => o.message.t === "player.left")).toBe(true);
+  });
+
+  it("asks nobody when the waiting viewer has left (T74)", () => {
+    const r = playing();
+    play(r, 500);
+    r.handle("v1", viewerJoin("w1"));
+    r.leave("v1");
+    expect(requests(r.leave("c1"))).toEqual([]);
+  });
+
+  it("serves a viewer that could not load its snapshot, but no player (T74)", () => {
+    const r = playing();
+    play(r, 500);
+    r.handle("v1", viewerJoin("w1"));
+    r.handle("c1", snapshotAt(500));
+    const request = { t: "viewer.snapshot.request" as const };
+    expect(starts(r.handle("v1", request))).toEqual(["v1"]);
+    play(r, 900);
+    expect(requests(r.handle("v1", request))).toEqual(["c1"]);
+    expect(r.handle("c2", request)).toEqual([]);
   });
 
   it("gates viewer.snapshot on host and a playing room", () => {
@@ -885,7 +947,12 @@ describe("createRelay (LiveKit A/V, T41)", () => {
     const r = playing();
     r.handle("c1", { t: "video.set", enabled: true });
     const out = r.handle("v2", { t: "room.join", room: "r", role: "viewer", token: "late" });
-    const state = out.find(
+    const started = r.handle("c1", {
+      t: "viewer.snapshot",
+      frame: 1,
+      blobUrl: "http://relay/snap",
+    });
+    const state = started.find(
       (o) => o.connectionId === "v2" && o.message.t === "viewer.state",
     );
     expect(state?.message).toMatchObject({ t: "viewer.state", video: true });

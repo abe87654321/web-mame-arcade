@@ -94,6 +94,32 @@ describe.each([
     }
   });
 
+  it("uploads a state only when somebody starts to watch (T74)", async () => {
+    const sim = createRoomSim({ rollback });
+    const [alice, bob] = await sim.start("alice", "bob");
+    const uploads = () =>
+      [...alice!.events, ...bob!.events].filter((event) => event === "viewer-snapshot").length;
+    await sim.run(30_000);
+    expect(uploads()).toBe(0);
+    const watching = [sim.watch("carol"), sim.watch("dave")];
+    await sim.run(1000);
+    expect(uploads()).toBe(1);
+    await sim.run(30_000);
+    expect(uploads()).toBe(1);
+    for (const { viewer } of watching) {
+      expect(alice!.match.frame() - viewer.frame()).toBeLessThanOrEqual(12);
+    }
+    // The host disappears just as somebody joins: the next host answers.
+    const late = sim.watch("erin");
+    alice!.vanish();
+    await sim.run(3000);
+    expect(uploads()).toBe(2);
+    for (const watcher of [...watching, late]) {
+      expect(bob!.match.frame() - watcher.viewer.frame()).toBeLessThanOrEqual(12);
+      expect(firstDifference(bob!, watcher)).toBeNull();
+    }
+  });
+
   it("shows a viewer the game a fraction of a second behind the players (T65)", async () => {
     const sim = createRoomSim({ rollback });
     const [alice, bob] = await sim.start("alice", "bob");

@@ -92,6 +92,10 @@ interface Room {
   log: InputLogRecorder | null;
   /** Latest host live-join snapshot: the viewer's start point (T31). */
   snapshot: { frame: number; blobUrl: string } | null;
+  /** Viewers that get their `viewer.state` once the host sent a snapshot (T74). */
+  waiting: Set<string>;
+  /** The host that was asked for that snapshot, or null. */
+  askedHost: string | null;
   /** Whether the host is sharing A/V via LiveKit (T41). */
   video: boolean;
   /** Frame the hash comparison is currently on (T25), or -1 before any hash. */
@@ -144,6 +148,13 @@ export interface RoomSummary {
   viewers: number;
 }
 
+/** Forget the live-join snapshot and who waits for one: the match changed. */
+function dropSnapshot(room: Room): void {
+  room.snapshot = null;
+  room.waiting.clear();
+  room.askedHost = null;
+}
+
 /** The lowest occupied player slot in a room (its host), or null if none. */
 function lowestSlot(room: Room): number | null {
   const slots = [...room.members.values()]
@@ -188,6 +199,13 @@ export interface RosterPlayer {
  * not reporting; that is the verifier/anti-cheat's job (T33/T36), not the relay.
  */
 const MAX_HASH_FRAME_JUMP = 60 * 60 * 60;
+
+/**
+ * A viewer may start from a snapshot up to this many frames old (5 s) and play
+ * the inputs since then at high speed. For an older one the host is asked for a
+ * new one (T74).
+ */
+const MAX_SNAPSHOT_AGE = 300;
 
 export class RoomManager {
   private readonly rooms = new Map<string, Room>();
@@ -307,6 +325,7 @@ export class RoomManager {
     if (room) {
       const slot = room.members.get(connectionId)?.slot ?? null;
       room.members.delete(connectionId);
+      room.waiting.delete(connectionId);
       this.vacate(room, slot);
       if (room.members.size === 0) {
         this.rooms.delete(roomId);
@@ -330,7 +349,7 @@ export class RoomManager {
     if (host === null) {
       room.status = "ended";
       room.log = null;
-      room.snapshot = null;
+      dropSnapshot(room);
       room.video = false;
       return;
     }
@@ -441,7 +460,7 @@ export class RoomManager {
     // Match start time for the matches row (T34 metadata; not the emulation path).
     room.startedAt = this.now();
     // A new match invalidates any live-join snapshot from a previous one (T31).
-    room.snapshot = null;
+    dropSnapshot(room);
     // A new match starts with A/V sharing off; the host re-opts in (T41).
     room.video = false;
     room.hashFrame = -1;
@@ -535,7 +554,7 @@ export class RoomManager {
       );
     }
     room.status = "ended";
-    room.snapshot = null;
+    dropSnapshot(room);
     room.video = false;
     const recorder = room.log;
     room.log = null;
@@ -738,13 +757,13 @@ export class RoomManager {
 
   /**
    * Record the host's live-join snapshot (T31). Only the host (lowest occupied
-   * player slot) in a `playing` room may publish one; the relay stores it as the
-   * point a later viewer resumes from and forwards it to viewers only.
+   * player slot) in a `playing` room may publish one. Returns the viewers that
+   * waited for it and can start now (T74).
    */
   recordViewerSnapshot(
     connectionId: string,
     message: ViewerSnapshot,
-  ): { roomId: string; from: number } {
+  ): { roomId: string; waiting: string[] } {
     const room = this.roomOf(connectionId, "viewer.snapshot");
     const sender = room.members.get(connectionId);
     if (!sender || sender.slot === null) {
@@ -761,7 +780,39 @@ export class RoomManager {
       );
     }
     room.snapshot = { frame: message.frame, blobUrl: message.blobUrl };
-    return { roomId: room.id, from: sender.slot };
+    room.askedHost = null;
+    const waiting = [...room.waiting];
+    room.waiting.clear();
+    return { roomId: room.id, waiting };
+  }
+
+  /**
+   * A viewer needs a start point (T74). Returns its handshake when a recent
+   * snapshot is at hand; otherwise the viewer waits for the next one, which
+   * {@link snapshotRequest} asks for. Null as well when there is nothing to watch.
+   */
+  admitViewer(connectionId: string): ViewerState | null {
+    const state = this.viewerState(connectionId);
+    if (!state) return null;
+    const room = this.roomOf(connectionId, "viewer");
+    const last = room.log?.lastFrame() ?? state.startFrame;
+    if (state.snapshot && last - state.snapshot.frame <= MAX_SNAPSHOT_AGE) return state;
+    room.waiting.add(connectionId);
+    return null;
+  }
+
+  /**
+   * The host connection to ask for a snapshot, or null when no viewer waits or
+   * this host was asked already. A new host is asked again (T74).
+   */
+  snapshotRequest(roomId: string): string | null {
+    const room = this.rooms.get(roomId);
+    if (!room || room.status !== "playing" || room.waiting.size === 0) return null;
+    const hostSlot = lowestSlot(room);
+    const host = [...room.members.values()].find((m) => m.slot === hostSlot);
+    if (!host || host.connectionId === room.askedHost) return null;
+    room.askedHost = host.connectionId;
+    return host.connectionId;
   }
 
   /** Viewer connections in a room, optionally excluding one (T31). */
@@ -927,6 +978,8 @@ export class RoomManager {
         game: null,
         log: null,
         snapshot: null,
+        waiting: new Set(),
+        askedHost: null,
         video: false,
         hashFrame: -1,
         hashes: new Map(),

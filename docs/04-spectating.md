@@ -76,9 +76,13 @@ Player names, live score overlay, chat (same WS), viewer count, "watch from star
 - The viewer joins the relay as role `viewer` and receives `viewer.state`: the match
   identity (`driver`/`coreHash`/`mameCommit`/`romHash`/`dips`), the start
   (`startFrame`/`inputDelay`), the roster and the latest live-join snapshot.
-- The host publishes `viewer.snapshot {frame, blobUrl}` every ~5 s (host-only, wall-clock);
-  the relay stores it and forwards it to viewers only. A joining viewer fetches the blob,
-  `core.load(bytes, frame)`, then replays the relayed inputs since that frame.
+- **A state is uploaded only when somebody starts to watch (T74).** The relay asks the host with
+  `viewer.snapshot.request`, the host answers with `viewer.snapshot {frame, blobUrl}`, and only then the
+  viewer gets its `viewer.state`. Viewers that join within 5 s of game time share one upload. The viewer
+  fetches the blob, `core.load(bytes, frame)`, then replays the relayed inputs since that frame. If it
+  cannot load the blob it asks again; if the host leaves without answering, the relay asks the next host.
+  Until T74 the host uploaded a state every 5 s, watched or not. `e2e/watch.e2e.ts` checks this with real
+  games.
 - The relay fans every binary `input` frame to all members except the sender, so viewers
   get the stream (and players get it as redundancy). The viewer's pure playback buffer
   (docs/contracts/ws-messages.md, `netplay/playback.ts`) stays 100 ms behind live. Late

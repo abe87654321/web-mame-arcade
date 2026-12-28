@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import {
   clientMessage,
   type ServerMessage,
+  type ViewerState,
 } from "@wma/protocol";
 import { gzipInputLog, inputLogKey } from "./input-log.ts";
 import { mintLivekitToken, type LivekitConfig } from "./livekit.ts";
@@ -119,6 +120,31 @@ export function createRelay({
     return rooms.viewerStates(roomId);
   }
 
+  /**
+   * Start one viewer (T31): the handshake with the inputs since its snapshot, to
+   * fast-forward to live, then who has left the match.
+   */
+  function handshakeOut(connectionId: string, state: ViewerState, roomId: string): Outbound[] {
+    const fromFrame = state.snapshot ? state.snapshot.frame + 1 : state.startFrame;
+    return [
+      { connectionId, message: state, frames: rooms.catchUpPackets(roomId, fromFrame) },
+      ...rooms.departed(roomId).map(
+        (left): Outbound => ({
+          connectionId,
+          message: { t: "player.left", player: left.slot, frame: left.frame },
+        }),
+      ),
+    ];
+  }
+
+  /** Ask the host for a snapshot when a viewer waits for one (T74). */
+  function requestOut(roomId: string): Outbound[] {
+    const host = rooms.snapshotRequest(roomId);
+    if (host === null) return [];
+    log?.("viewer-snapshot-request", { room: roomId });
+    return [{ connectionId: host, message: { t: "viewer.snapshot.request" } }];
+  }
+
   /** A member's LiveKit join credentials (T41); requires `livekit` config. */
   function accessOut(grant: LivekitGrant, roomId: string): Outbound {
     const config = livekit!;
@@ -154,28 +180,13 @@ export function createRelay({
             const roomId = rooms.roomIdOf(member.connectionId);
             if (!roomId) return [];
             const out: Outbound[] = [...departuresOut(roomId), ...snapshotOut(roomId)];
-            // A viewer joining a playing match gets the match identity and the
-            // host's latest snapshot, then the inputs to fast-forward to live
-            // (T31): the catch-up is attached to the viewer.state reply.
+            // A viewer joining a playing match gets the match identity and a
+            // recent snapshot, or waits until the host has made one (T31, T74).
             if (member.role === "viewer") {
-              const state = rooms.viewerState(member.connectionId);
-              if (state) {
-                const fromFrame = state.snapshot
-                  ? state.snapshot.frame + 1
-                  : state.startFrame;
-                out.push({
-                  connectionId: member.connectionId,
-                  message: state,
-                  frames: rooms.catchUpPackets(roomId, fromFrame),
-                });
-                for (const left of rooms.departed(roomId)) {
-                  out.push({
-                    connectionId: member.connectionId,
-                    message: { t: "player.left", player: left.slot, frame: left.frame },
-                  });
-                }
-              }
+              const state = rooms.admitViewer(member.connectionId);
+              if (state) out.push(...handshakeOut(member.connectionId, state, roomId));
             }
+            out.push(...requestOut(roomId));
             // A member joining while the host is sharing A/V gets its LiveKit
             // credentials right after the handshake (T41).
             if (livekit && rooms.videoEnabled(roomId)) {
@@ -307,12 +318,20 @@ export function createRelay({
             ];
           }
           case "viewer.snapshot": {
-            // The host's live-join snapshot (T31): stored on the room and
-            // forwarded to viewers only (never a resync for players).
-            const { roomId } = rooms.recordViewerSnapshot(connectionId, message);
-            return rooms
-              .viewerTargets(roomId)
-              .map((target) => ({ connectionId: target, message }));
+            // The host's live-join snapshot (T31): the viewers that waited for
+            // it can start now. Those already watching need nothing (T74).
+            const { roomId, waiting } = rooms.recordViewerSnapshot(connectionId, message);
+            return waiting.flatMap((viewer) => {
+              const state = rooms.viewerState(viewer);
+              return state ? handshakeOut(viewer, state, roomId) : [];
+            });
+          }
+          case "viewer.snapshot.request": {
+            // A viewer could not load the snapshot it was given (T74).
+            const state = rooms.admitViewer(connectionId);
+            const roomId = rooms.roomIdOf(connectionId);
+            if (!roomId) return [];
+            return state ? handshakeOut(connectionId, state, roomId) : requestOut(roomId);
           }
           case "state.snapshot": {
             // The host's recovery snapshot is fanned out to everyone else so
@@ -369,7 +388,9 @@ export function createRelay({
 
     leave(connectionId: string): Outbound[] {
       const roomId = rooms.leave(connectionId);
-      return roomId ? [...departuresOut(roomId), ...snapshotOut(roomId)] : [];
+      if (!roomId) return [];
+      // Whoever is the host now still has to serve the waiting viewers.
+      return [...departuresOut(roomId), ...snapshotOut(roomId), ...requestOut(roomId)];
     },
   };
 }
