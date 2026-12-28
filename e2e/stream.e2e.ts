@@ -285,6 +285,8 @@ test("a watcher's screen is filled by the game, not by the host's window (T64)",
     const context = await browser.newContext({ viewport });
     const page = await open(context, name, `${path}/watch`);
     await expectVideo(page);
+    // The ping and video times stay in the panel, however small its strip is (T67).
+    await expect(page.locator(".stream-delay")).toBeVisible();
     const { picture, panel } = await page.evaluate(() => {
       const video = document.querySelector("video")!;
       const box = video.getBoundingClientRect();

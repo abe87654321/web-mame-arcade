@@ -1052,8 +1052,16 @@
         }
         .beside-picture .viewer-title,
         .beside-picture .viewer-players,
-        .beside-picture .stream-delay,
         .beside-picture .stream-hint {
+          display: none;
+        }
+        .beside-picture .stream-delay {
+          padding: 2px 6px;
+        }
+      }
+      /* The delay reading goes last: only where no line is left for it. */
+      @container (max-width: 459px) and (max-height: 109px) {
+        .beside-picture .stream-delay {
           display: none;
         }
       }
