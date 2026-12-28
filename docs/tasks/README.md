@@ -340,6 +340,16 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   watchers every five seconds, watched or not. Theirs are 14.5 and 18.9 MB, and sending that froze the host's
   page for 0.6-0.8 s; the other player waited too, and the sound ran dry. States are now gzipped and sent from a
   worker. Measured in two pages with the real games. Docs: 03. Depends: T31, T70, T71.
+- [x] **T73 The eight October cores rebuilt; Jackal and Gridlee drift after a load (bug)** – gridlee, raiden, raiden2,
+  commando, jackal, rygar, geminij and tigerh are rebuilt with T62's fix (c). Checking them with a load during
+  play found two more gaps, both sound data missing from the save: the YM2151's noise vibrato table
+  (`0018`, the same fix as upstream ymfm; also in raiden2 and tankfrce, so those are rebuilt too) and
+  Gridlee's tone generator, which saved nothing (`0019`). Either way a guest that joined late, or any repaired
+  match, split from the host again. Evidence (real ROM sets matching `romHash`): without the patches Jackal and
+  Gridlee differ within 10 frames of a load at frame 2400; with them every core matches after a load at boot
+  (600 frames) and during play (300-600 frames, compared every 10); the two-tab run agrees on every hash to
+  frame 2400 (`WMA_E2E_HASHES=40`; raiden in rollback). The input fixtures now start a game and play it. Not run:
+  the October builds for comparison, two separate machines. Docs: 02. Depends: T62, T71.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is
