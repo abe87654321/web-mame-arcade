@@ -296,6 +296,11 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
 - [x] **T64 Small picture for stream watchers (bug)** – the host sent its whole window, black bars included, so
   the game shrank again inside a watcher's screen, worst on a phone. The host's canvas now has the game's
   shape, and the stream and viewer panels stay off the picture. Docs: 04. Depends: T56, T58, T61.
+- [x] **T65 Watchers far behind the players** – someone watching an online match saw it a fixed 3 s (180 frames)
+  late, and never its last 3 s. The viewer now stays about 0.1 s behind, falls back only while inputs arrive
+  late, and plays a match to its end. In the room simulation (20 ms each way) it is 5-7 frames behind instead of
+  181-183. Stream watchers were measured too, at 2-3 frames; nothing there was worth changing. Docs: 04.
+  Depends: T31, T57, T61.
 - [x] **T66 Lighter stream video** – the host encoded its whole window for every guest and watcher, on the CPU.
   Video is now sent at about twice the game's size, and as H.264 where the host's machine encodes that
   faster. Docs: 04. Depends: T56, T64.

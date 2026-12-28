@@ -2,7 +2,8 @@
 
 ## Path 1 – input-replay (default, ~1 KB/s per viewer)
 - Viewer loads the same core version, gets the latest state from the relay, subscribes to the room's input stream.
-- Runs 2-5 s behind live (jitter buffer + anti-cheat: players can't watch the spectator feed).
+- Runs about 0.1 s behind live (jitter buffer, T65). It used to be a fixed 3 s, also so that players could not
+  gain from the spectator feed. They cannot anyway: everyone in an arcade game sees the same screen.
 - Pixel-perfect; replays come free (start state + input log).
 - Fan-out: relay on uWebSockets.js; Redis pub/sub between relay nodes to scale out.
 
@@ -43,6 +44,10 @@
 - **Picture shape (T64):** the host sends its canvas, and MAME fills a canvas with black around the game. So
   the host's canvas takes the game's shape (`screen` in `games.json`), not the window's, and every guest and
   watcher fits just the game to its own screen. A game without `screen` still sends the whole window.
+- **Watcher delay (T65):** `e2e/stream.e2e.ts` measures the time from the host's draw to the watcher's picture:
+  median 33 ms (2 frames), p95 50 ms, without a network. With 3-11 ms of simulated one-way delay plus a 25 ms
+  hold-up four times a second it was 50 ms. Building the track from single `VideoFrame`s instead of
+  `captureStream()` made no measurable difference, so the host does not.
 - **Picture size and codec (T66):** the host's canvas is as large as its window, so ordinary video is sent
   at no more than 480 pixels on its shorter side, about twice what arcade games draw. H.264 is what graphics
   cards encode, but browsers do not reveal which chip they use, so for each guest and watcher the host times
@@ -68,8 +73,10 @@ Player names, live score overlay, chat (same WS), viewer count, "watch from star
   `core.load(bytes, frame)`, then replays the relayed inputs since that frame.
 - The relay fans every binary `input` frame to all members except the sender, so viewers
   get the stream (and players get it as redundancy). The viewer's pure playback buffer
-  (docs/contracts/ws-messages.md, `netplay/playback.ts`) holds 3 s behind live and catches
-  up in bounded bursts after a stall. Live score overlay/chat/viewer count are later (T32/T36).
+  (docs/contracts/ws-messages.md, `netplay/playback.ts`) stays 100 ms behind live. Late
+  inputs push it back by as much as they were late (up to 3 s), and after 10 s without any it returns a frame
+  per second. It bends its speed by up to 10% to hold that distance, and catches up in bounded bursts when it is
+  more than 0.5 s off (T65). Live score overlay/chat/viewer count are later (T32/T36).
 - A collaborative pause (T29, `player.pause`) is fanned to viewers too: no fresh inputs arrive
   while the room is paused, so the viewer simply drains its buffer and waits — no separate
   pause handling is needed in the playback loop.

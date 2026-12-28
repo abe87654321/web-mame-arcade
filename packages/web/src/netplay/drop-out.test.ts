@@ -94,6 +94,24 @@ describe.each([
     }
   });
 
+  it("shows a viewer the game a fraction of a second behind the players (T65)", async () => {
+    const sim = createRoomSim({ rollback });
+    const [alice, bob] = await sim.start("alice", "bob");
+    const watching = sim.watch("carol");
+    await sim.run(8000);
+    for (let i = 0; i < 20; i++) {
+      await sim.run(100);
+      expect(alice!.match.frame() - watching.viewer.frame()).toBeLessThanOrEqual(12);
+    }
+    // The match ends: the viewer still sees all of it.
+    alice!.leave();
+    await sim.run(1000);
+    bob!.leave();
+    await sim.run(1000);
+    expect(bob!.match.frame() - watching.viewer.frame()).toBeLessThanOrEqual(3);
+    expectLogReplays(sim.logs[0]!.bytes, watching, Math.min(...watching.states.keys()));
+  });
+
   it("does not seat a page that opens the running match", async () => {
     const sim = createRoomSim({ rollback });
     const [alice, bob] = await sim.start("alice", "bob");

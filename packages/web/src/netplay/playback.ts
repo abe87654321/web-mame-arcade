@@ -1,8 +1,12 @@
 /**
- * Viewer playback buffer (T31). Pure and clock-injected: it turns the decoded
+ * Viewer playback buffer (T31, T65). Pure and clock-injected: it turns the decoded
  * input stream into the exact `FrameInputs` a viewer's frozen core must step,
- * holding a fixed buffer behind live (docs/04: 2-5 s) so jitter never stalls
- * the emulation, and catching up in bounded bursts after a stall.
+ * staying a few frames behind live so network jitter rarely stops the picture.
+ *
+ * The distance starts at `bufferMs`. When the inputs come late it grows by as much
+ * as they were late, and it shrinks again while the connection behaves. Small
+ * differences are closed by playing slightly faster or slower, large ones (joining
+ * from a snapshot, a hidden tab) in bounded bursts.
  *
  * Determinism: stepping is driven only by the inputs the relay recorded, and a
  * frame is emitted only when every required player's mask is present, so the
@@ -19,7 +23,7 @@ export interface PlaybackDeps {
   players: readonly number[];
   /** First frame to simulate; the boot frame, or a snapshot frame + 1. */
   startFrame: number;
-  /** How far behind live to play, in milliseconds (docs/04: 2000-5000). */
+  /** How far behind live to play while the inputs arrive in time, ms. */
   bufferMs: number;
   /** Emulated frame duration in milliseconds. */
   frameMs: number;
@@ -41,19 +45,66 @@ export interface Playback {
 }
 
 const DEFAULT_MAX_PER_TICK = 8;
+/** Longest distance behind live that late inputs can lead to. */
+const MAX_BUFFER_MS = 3000;
+/** Inputs missing for longer than this mean a paused game, not a slow network. */
+const PAUSE_MS = 1000;
+/** After this long without late inputs, give the extra distance back, */
+const SHRINK_AFTER_MS = 10_000;
+/** one frame per this many ms. */
+const SHRINK_EVERY_MS = 1000;
+/** Further behind than this (in ms, beyond the buffer) is caught up in bursts. */
+const BURST_MS = 500;
+/** Most the playback speed is bent to close a small difference. */
+const MAX_BEND = 0.1;
+/** How long the measured distance is averaged over, so jitter does not bend the speed. */
+const AVERAGE_MS = 500;
 
 export function createPlayback(deps: PlaybackDeps): Playback {
-  const bufferFrames = Math.max(1, Math.ceil(deps.bufferMs / deps.frameMs));
-  const maxPerTick = deps.maxPerTick ?? DEFAULT_MAX_PER_TICK;
   const { frameMs } = deps;
+  const minFrames = Math.max(1, Math.ceil(deps.bufferMs / frameMs));
+  const maxFrames = Math.max(minFrames, Math.ceil(MAX_BUFFER_MS / frameMs));
+  const burstFrames = Math.ceil(BURST_MS / frameMs);
+  const maxPerTick = deps.maxPerTick ?? DEFAULT_MAX_PER_TICK;
   const table: FrameTable = createFrameTable(deps.players);
-  // Reference frame the buffer is measured from (startFrame, or a snapshot + 1).
-  let resumeFrom = deps.startFrame;
-  // Highest frame any packet covered (completeness is checked per frame).
-  let liveFrame = deps.startFrame - 1;
   let playFrame = deps.startFrame;
-  let nextFrameTime = 0;
-  let started = false;
+  /** First frame some player's input is still missing for. */
+  let readyEnd = deps.startFrame;
+  /** Highest frame any packet covered; bounds the search for `readyEnd`. */
+  let liveFrame = deps.startFrame - 1;
+  let target = minFrames;
+  let average = 0;
+  let owed = 0;
+  let lastTick: number | null = null;
+  /** Filling the buffer: at the start and after running dry. */
+  let filling = true;
+  let fillingSince: number | null = null;
+  let dryAt: number | null = null;
+  let calmSince = 0;
+
+  function restart(frame: number): void {
+    playFrame = frame;
+    readyEnd = frame;
+    liveFrame = frame - 1;
+    filling = true;
+    fillingSince = null;
+    dryAt = null;
+  }
+
+  /** Whether the buffer may start to play. */
+  function filled(now: number, buffered: number): boolean {
+    if (buffered === 0) return false;
+    fillingSince ??= now;
+    if (dryAt !== null) {
+      const lateMs = now - dryAt;
+      dryAt = null;
+      if (lateMs < PAUSE_MS) {
+        target = Math.min(maxFrames, target + Math.ceil(lateMs / frameMs));
+      }
+    }
+    // The time limit plays the last frames of a match that ended meanwhile.
+    return buffered >= target || now - fillingSince >= target * frameMs;
+  }
 
   return {
     onBytes(bytes: Uint8Array): void {
@@ -75,41 +126,57 @@ export function createPlayback(deps: PlaybackDeps): Playback {
     leave: (player, frame) => table.leave(player, frame),
 
     tick(now: number): FrameInputs[] {
-      if (!started) {
-        // Wait until a full buffer is staged, then catch up to bufferFrames behind live.
-        if (liveFrame - resumeFrom < bufferFrames) return [];
-        // The machine is at `resumeFrom`. Skipping ahead would step later inputs
-        // on an older state, so owe the time instead and fast-forward (T57).
-        playFrame = resumeFrom;
-        nextFrameTime = now + frameMs - (liveFrame - bufferFrames - resumeFrom) * frameMs;
-        started = true;
+      // After a hidden tab the burst below catches up, to the buffer and not past it.
+      const elapsed =
+        lastTick === null ? 0 : Math.max(0, Math.min(now - lastTick, BURST_MS));
+      lastTick = now;
+      while (readyEnd <= liveFrame && table.ready(readyEnd)) readyEnd += 1;
+      const buffered = readyEnd - playFrame;
+
+      if (filling) {
+        if (!filled(now, buffered)) return [];
+        filling = false;
+        fillingSince = null;
+        average = Math.min(buffered, target);
+        owed = 1;
+        calmSince = now;
+      } else {
+        average += (buffered - average) * Math.min(1, elapsed / AVERAGE_MS);
+        const off = average - target;
+        const bend = Math.abs(off) < 1 ? 0 : off / target;
+        owed += (elapsed / frameMs) * (1 + Math.max(-MAX_BEND, Math.min(MAX_BEND, bend)));
       }
-      const edge = liveFrame - bufferFrames; // frames past this stay buffered
+      if (target > minFrames && now - calmSince >= SHRINK_AFTER_MS) {
+        target -= 1;
+        calmSince = now - SHRINK_AFTER_MS + SHRINK_EVERY_MS;
+      }
+
+      const behind = buffered - target;
+      if (behind > burstFrames) {
+        owed = Math.max(owed, behind);
+        average = target;
+      }
+      const due = Math.min(Math.floor(owed), buffered, maxPerTick);
       const stepped: FrameInputs[] = [];
-      while (
-        stepped.length < maxPerTick &&
-        playFrame <= edge &&
-        now >= nextFrameTime
-      ) {
-        if (!table.ready(playFrame)) break; // stall, never skip a frame's input
+      for (let i = 0; i < due; i++) {
         stepped.push(table.get(playFrame));
-        table.prune(playFrame + 1);
         playFrame += 1;
-        nextFrameTime += frameMs;
       }
-      // Idle at the buffer edge: reset the cadence so playback resumes promptly
-      // when live advances, instead of banking wall-clock debt.
-      if (stepped.length === 0) nextFrameTime = now + frameMs;
+      if (due > 0) table.prune(playFrame);
+      owed -= due;
+      if (owed >= 1 && playFrame === readyEnd) {
+        // Ran dry: wait for a full buffer again instead of stuttering along.
+        filling = true;
+        dryAt = now;
+        owed = 0;
+      }
       return stepped;
     },
 
     frame: () => playFrame,
 
     seek(frame: number): void {
-      resumeFrom = frame + 1;
-      liveFrame = frame;
-      playFrame = frame + 1;
-      started = false;
+      restart(frame + 1);
       table.clear(frame + 1);
     },
   };

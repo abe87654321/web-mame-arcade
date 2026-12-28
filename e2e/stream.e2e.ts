@@ -41,6 +41,7 @@ await startApp({
       gl.scissor(x, y, w, h); gl.clearColor(r, g, b, 1); gl.clear(gl.COLOR_BUFFER_BIT);
     };
     window.frames = 0;
+    window.drawnAt = [];
     return {
       load: async () => {}, destroy: () => { throw new TypeError("this.module.JSMAME.exit is not a function"); },
       step: (frame, inputs) => {
@@ -52,6 +53,12 @@ await startApp({
         }
         const lit = (inputs[1] & 16) !== 0 ? 1 : 0;
         box(0, 400, 200, 80, lit, lit, lit);
+        // The frame number, one bit per box, so a watcher can tell which frame it sees.
+        for (let bit = 0; bit < 8; bit++) {
+          const on = (frame >> bit) & 1;
+          box(240 + bit * 50, 400, 50, 80, on, on, on);
+        }
+        window.drawnAt[frame % 256] = performance.timeOrigin + performance.now();
       },
     };
   },
@@ -299,4 +306,67 @@ test("a watcher's screen is filled by the game, not by the host's window (T64)",
     await context.close();
   }
   await wide.close();
+});
+
+/** How long after the host drew each frame a watcher's picture showed it, ms. */
+async function measureLag(host: Page, watcher: Page, count: number): Promise<number[]> {
+  const seen = await watcher.evaluate(async (frames) => {
+    const video = document.querySelector("video")!;
+    const canvas = document.querySelector<HTMLCanvasElement>(".stream-picture");
+    const probe = document.createElement("canvas");
+    probe.width = 8;
+    probe.height = 1;
+    const context = probe.getContext("2d", { willReadFrequently: true })!;
+    const shown: { frame: number; at: number }[] = [];
+    for (let i = 0; i < frames; i++) {
+      await new Promise<unknown>((resolve) =>
+        canvas ? requestAnimationFrame(resolve) : video.requestVideoFrameCallback(resolve),
+      );
+      const at = performance.timeOrigin + performance.now();
+      const source = canvas ?? video;
+      const w = canvas?.width ?? video.videoWidth;
+      const h = canvas?.height ?? video.videoHeight;
+      let frame = 0;
+      for (let bit = 0; bit < 8; bit++) {
+        const x = (240 + bit * 50 + 20) / 640;
+        context.drawImage(source, w * x, h * 0.08, w * 0.015, h * 0.02, bit, 0, 1, 1);
+      }
+      const pixels = context.getImageData(0, 0, 8, 1).data;
+      for (let bit = 0; bit < 8; bit++) if (pixels[bit * 4]! > 128) frame |= 1 << bit;
+      if (shown.at(-1)?.frame !== frame) shown.push({ frame, at });
+    }
+    return shown;
+  }, count);
+  // Frame numbers repeat after 256 frames, so read the host's times right away.
+  const drawn = await host.evaluate(() => (window as unknown as { drawnAt: number[] }).drawnAt);
+  return seen
+    .slice(-150)
+    .map(({ frame, at }) => at - drawn[frame]!)
+    .filter((lag) => lag > 0 && lag < 2000)
+    .sort((a, b) => a - b);
+}
+
+test("a watcher sees the host's picture soon after it is drawn (T65)", async ({ browser }) => {
+  const context = await browser.newContext();
+  const path = "/game/pattern/room/lag/stream";
+  const host = await open(context, "alice", path);
+  await expect(host.locator(".viewer-status")).toContainText("hosting");
+  const watcher = await open(context, "carol", `${path}/watch`);
+  await expectMoving(watcher);
+  for (const mode of ["video", "PyroWave"]) {
+    if (mode === "PyroWave") {
+      await watcher.locator(".picture").dispatchEvent("click");
+      await expect(watcher.locator("canvas.stream-picture")).toBeVisible();
+    }
+    await measureLag(host, watcher, 300); // let the bitrate and buffers settle
+    const lags = await measureLag(host, watcher, 150);
+    const at = (q: number): number => Math.round(lags[Math.floor(q * (lags.length - 1))]!);
+    console.log(
+      `${mode}, host to watcher: median ${at(0.5)} ms, p95 ${at(0.95)} ms, ${lags.length} frames ` +
+        `(${await watcher.locator(".stream-delay").textContent()})`,
+    );
+    expect(lags.length).toBeGreaterThan(50);
+    expect(at(0.5)).toBeLessThan(150);
+  }
+  await context.close();
 });

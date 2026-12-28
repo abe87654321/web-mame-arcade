@@ -8,7 +8,7 @@ shared, cheat-proof leaderboard. Server runs on Ubuntu 24.04.
 - **Players**: MAME compiled to WebAssembly runs in each browser. Players exchange *inputs*
   (not video) peer-to-peer over WebRTC data channels; lockstep with 2-3 frames input delay,
   rollback later for selected games.
-- **Viewers**: run the same WASM core and replay the input stream from the relay, 2-5 s behind
+- **Viewers**: run the same WASM core and replay the input stream from the relay, about 0.1 s behind
   live. Optional video fallback via LiveKit.
 - **Server**: serves files, relays inputs, stores data, and re-checks every score by replaying
   the input log in headless native MAME built from the same commit.
@@ -22,7 +22,7 @@ flowchart TB
   P1[Player 1 browser<br/>MAME WASM + netplay] <-->|P2P inputs, WebRTC| P2[Player 2 browser<br/>MAME WASM + netplay]
   P1 -->|inputs + live scores, WS| R
   P2 -->|inputs + live scores, WS| R
-  R -->|input stream| V[Viewer browser<br/>same WASM core, 2-5 s late]
+  R -->|input stream| V[Viewer browser<br/>same WASM core, 0.1 s late]
   subgraph S[Ubuntu 24.04 server, Docker]
     N[Nginx: pages, cores, signed ROM URLs]
     A[API: accounts, rooms, boards]
