@@ -326,8 +326,16 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   (`WMA_MAX_SNAPSHOT_BYTES`), a refusal is answered and logged (`snapshot-rejected`), both players see
   "Out of sync" when a desync is not repaired, and a room's states are freed when it empties. The
   `test:drop-out` e2e plays matches with states of both sizes in two real pages, without a core or ROM.
-  Still to do where the ROMs are: `WMA_E2E_DRIVERS=tankfrce,twinbee pnpm --filter @wma/e2e test:e2e
-  netplay.e2e.ts`. Docs: 03, 06. Depends: T25, T53.
+  The first run with the real games still desynced, because the published cores were from October and lacked
+  T62's fix (c): the start snapshot dropped timers pending at power-on, so the guest's copy differed from
+  frame 0, and Tank Force split again after every repair. Both cores are rebuilt from the current patches; no
+  new C++. Evidence (real ROM sets matching `romHash`): a Tank Force core built from the October patches gives
+  the reported run exactly (desync at 60, 120 and 180, a repair after each); the new cores (`d108c602`,
+  `ceee3922`) stay byte-identical in two pages, also when loaded in mid-game; the two-tab lockstep run agrees
+  on every hash to frame 2400 (Tank Force, `WMA_E2E_HASHES=40`) and 3840 (TwinBee, `WMA_E2E_HASHES=64`), with
+  both players in play from about frames 1850 and 3500. The other cores
+  built in October (gridlee, raiden, raiden2, commando, jackal, rygar, geminij, tigerh) lack the same fix and
+  have not been rebuilt or tested again here. Not run: two separate machines. Docs: 03, 06. Depends: T25, T53.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is
