@@ -124,6 +124,13 @@ describe("parseCatalogue", () => {
     expect(parsed[0]?.extraRomZips).toEqual(extra);
   });
 
+  it("accepts another entry for the same machine, and rejects unknown controls", () => {
+    const parsed = parseCatalogue([valid({ machine: "raiden", controls: "touch" })]);
+    expect(parsed[0]).toMatchObject({ machine: "raiden", controls: "touch" });
+    expect(() => parseCatalogue([valid({ controls: "mouse" })])).toThrow(/controls/);
+    expect(() => parseCatalogue([valid({ machine: "" })])).toThrow(/machine/);
+  });
+
   it("rejects a malformed extraRomZips entry", () => {
     expect(() => parseCatalogue([valid({ extraRomZips: "gemini.zip" })])).toThrow(
       /extraRomZips/,
@@ -149,6 +156,7 @@ describe("committed catalogue (packages/web/public/games.json)", () => {
       "gridlee",
       "twinbee",
       "raiden",
+      "raidentouch",
       "raiden2",
       "twincobr",
       "commando",
@@ -176,6 +184,20 @@ describe("committed catalogue (packages/web/public/games.json)", () => {
       expect(findGame(games, driver)?.romLicensed).toBe(false);
     }
     expect(findGame(games, "gridlee")?.romLicensed).toBe(true);
+  });
+
+  it("runs Raiden Touch on Raiden's own core and ROM (T76)", () => {
+    const raiden = findGame(games, "raiden")!;
+    const touch = findGame(games, "raidentouch")!;
+    expect(touch).toMatchObject({
+      machine: "raiden",
+      controls: "touch",
+      maxPlayers: 1,
+      netplayMode: "none",
+    });
+    for (const field of ["coreVersion", "mameCommit", "romHash", "coreBaseUrl", "romZipUrl"] as const) {
+      expect(touch[field]).toBe(raiden[field]);
+    }
   });
 
   it("catalogues twincobr as lockstep (T62: DSP and CRTC reloads patched)", () => {

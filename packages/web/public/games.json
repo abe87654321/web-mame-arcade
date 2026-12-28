@@ -49,6 +49,24 @@
     "rollbackWindow": 8
   },
   {
+    "driver": "raidentouch",
+    "machine": "raiden",
+    "controls": "touch",
+    "title": "Raiden Touch",
+    "genre": "Vertical shooter for phones",
+    "art": "jet",
+    "coreVersion": "5820d851b17b62ea726a4056cafff46bbf0ae5f106fea3d54ec7d9acc42efd77",
+    "mameCommit": "b67e5bcb0b895c0e451e342068b6651af1307d0d",
+    "romHash": "88d477dd0cba42aa441b81c9b137926f145357d6c55ab73c3affa4db3d32e8a8",
+    "supportsSave": true,
+    "netplayMode": "none",
+    "maxPlayers": 1,
+    "screen": "vertical",
+    "romLicensed": false,
+    "coreBaseUrl": "/static/cores/raiden",
+    "romZipUrl": "/roms/raiden.zip"
+  },
+  {
     "driver": "raiden2",
     "title": "Raiden II",
     "genre": "Vertical shooter",

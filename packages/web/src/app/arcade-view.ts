@@ -53,7 +53,7 @@ function screen(game: GameEntry, size: string): ViewNode {
       {
         tag: "span",
         className: "face",
-        attrs: { style: `background-image: url("/static/faces/${game.driver}.png")` },
+        attrs: { style: `background-image: url("/static/faces/${game.machine ?? game.driver}.png")` },
       },
     ],
   };

@@ -134,6 +134,16 @@ otherwise makes `HEAPU8` a view over a *resizable* ArrayBuffer, which the embedd
 were assumed but only wired into the build here — the T11 tests use fakes, so a real browser boot is
 the check.
 
+## Touch controls (T76)
+Raiden Touch (`raidentouch`) is a second catalogue entry for the `raiden` machine: `machine` names the MAME driver,
+so both share one core, ROM and picture, and `controls: "touch"` selects the touch page. It is for one player, alone.
+- `input/touch.ts` turns fingers into directions and bombs: drag moves the ship by the distance the finger moves, a
+  tap sends it to that point, a second finger drops one bomb and holds the ship still. It has no DOM and no clock.
+- `app/touch-game.ts` arms the core like a match and steps it itself. Before every frame it reads the ship's place
+  from work RAM (`readMemory`) and holds the stick towards the target, so the ship cannot fly faster than the game
+  allows: about 60 pixels a second sideways, on a picture 224 wide. It also fires, and turns a tap into coin + Start.
+- Another game needs a `TouchGameMap`: the picture, where the ship can go, and how to read it from RAM.
+
 ## Browser wrapper (`web/src/core/`)
 - `loadBrowserCore` must be handed the render canvas; it sets `Module.canvas` and the canvas is
   already in the DOM (SDL creates the WebGL context in `initRuntime`, before `onRuntimeInitialized`).

@@ -59,6 +59,7 @@ Task numbers refer to the [task list](docs/tasks/README.md).
 | Guerrilla War | `gwar` | Lockstep |
 | Jackal | `jackal` | Lockstep |
 | Raiden | `raiden` | Rollback |
+| Raiden Touch | `raidentouch` (runs `raiden`) | None: one player, on a phone |
 | Raiden II | `raiden2` | Lockstep |
 | Rygar | `rygar` | Lockstep |
 | Tank Force | `tankfrce` | Lockstep |

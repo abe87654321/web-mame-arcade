@@ -63,6 +63,11 @@ export interface Core {
    * (T32b). Throws `CoreCapabilityError` on a core/driver with no scoremap.
    */
   readScore(slot: number): number;
+  /**
+   * Read `len` bytes of a CPU's memory. A pure read that never steps the machine;
+   * throws on a core without the hook. Optional: test stand-ins have no memory.
+   */
+  readMemory?(cpu: string, space: string, addr: number, len: number): Uint8Array;
   /** Soft-reset the machine. */
   reset(): void;
   /** Shut the core down and release its resources. */

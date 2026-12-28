@@ -243,6 +243,42 @@ describe("createApp", () => {
     app.destroy();
   });
 
+  it("runs a touch game frame by frame, with the touch controls over it (T76)", async () => {
+    const touchGame: GameEntry = {
+      ...entry,
+      driver: "raidentouch",
+      machine: "raiden",
+      controls: "touch",
+      netplayMode: "none",
+      maxPlayers: 1,
+    };
+    const h = harness();
+    const view = { settings: { sensitivity: 1, speed: 1 }, show: vi.fn(), destroy: vi.fn() };
+    const touchScreen = { prepare: vi.fn(), mount: vi.fn(() => view) };
+    h.env.touchScreen = touchScreen;
+    const app = createApp({ env: h.env, games: [entry, touchGame], loadCore: h.loadCore });
+
+    // Other games keep their keyboard and their own clock.
+    h.hash.value = "#/game/gridlee";
+    h.fire();
+    await flush();
+    expect(h.loadCore).toHaveBeenLastCalledWith(entry, { netplay: false });
+    expect(touchScreen.prepare).not.toHaveBeenCalled();
+
+    h.hash.value = "#/game/raidentouch";
+    h.fire();
+    expect(touchScreen.prepare).toHaveBeenCalledOnce();
+    await flush();
+    expect(h.loadCore).toHaveBeenLastCalledWith(touchGame, { netplay: true });
+    expect(touchScreen.mount).toHaveBeenCalledOnce();
+    expect(h.status.textContent).toBe("");
+
+    h.hash.value = "#/lobby/raidentouch";
+    h.fire();
+    expect(view.destroy).toHaveBeenCalledOnce();
+    app.destroy();
+  });
+
   it("loads the core and mounts the screen on a play route", async () => {
     const h = harness();
     const app = createApp({ env: h.env, games: [entry], loadCore: h.loadCore });
@@ -657,6 +693,11 @@ describe("installAudioUnlock", () => {
     expect(ctx.resume).not.toHaveBeenCalled();
     listeners.get("pointerdown")?.();
     expect(ctx.resume).toHaveBeenCalledOnce();
+
+    // On a phone only the lifted finger counts, so it has to try once more.
+    listeners.get("pointerup")?.();
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+    expect(listeners.size).toBe(0);
   });
 });
 

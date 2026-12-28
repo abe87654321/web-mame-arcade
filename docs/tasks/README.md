@@ -350,6 +350,10 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   (600 frames) and during play (300-600 frames, compared every 10); the two-tab run agrees on every hash to
   frame 2400 (`WMA_E2E_HASHES=40`; raiden in rollback). The input fixtures now start a game and play it. Not run:
   the October builds for comparison, two separate machines. Docs: 02. Depends: T62, T71.
+- [x] **T76 Raiden Touch: one player on a phone** – a separate lobby entry for Raiden, steered with fingers: drag or tap
+  to move, a second finger for a bomb, automatic fire, a small bomb button, and sensitivity and top speed settings.
+  The existing Raiden is unchanged, and no core was rebuilt. Docs: 02 ("Touch controls"). Depends: T13, T59.
+  Test: `pnpm --filter @wma/e2e test:e2e touch.e2e.ts` (real core and ROM, emulated phone). Not run: a real phone.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

@@ -96,6 +96,18 @@ test("publishes artifacts and points games.json at the new core hash", () => {
   assert.equal(games[0].mameCommit, COMMIT);
 });
 
+test("points every entry that runs the same machine at the new core", () => {
+  const root = fixture();
+  const file = join(root, "packages", "web", "public", "games.json");
+  const [game] = JSON.parse(readFileSync(file, "utf8"));
+  const other = { ...game, driver: "gridleetouch", machine: "gridlee" };
+  writeFileSync(file, JSON.stringify([game, other]));
+  const r = run(root, "gridlee");
+  assert.equal(r.status, 0, r.stderr);
+  const games = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual(games.map((entry) => entry.coreVersion), [HASH, HASH]);
+});
+
 test("copies the scoremap when one exists", () => {
   const root = fixture();
   const scoremapSrc = join(root, "core", "scoremap");

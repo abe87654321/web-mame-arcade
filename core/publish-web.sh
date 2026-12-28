@@ -101,13 +101,16 @@ node - "$GAMES" "$DRIVER" "$CORE_HASH" "$MAME_COMMIT" <<'NODE'
 const fs = require("fs");
 const [file, driver, coreVersion, mameCommit] = process.argv.slice(2);
 const games = JSON.parse(fs.readFileSync(file, "utf8"));
-const entry = games.find((game) => game.driver === driver);
-if (!entry) {
+// Every entry that runs this MAME driver: `machine` names it when it is not `driver`.
+const entries = games.filter((game) => (game.machine ?? game.driver) === driver);
+if (entries.length === 0) {
   console.error(`error: no '${driver}' entry in ${file}`);
   process.exit(4);
 }
-entry.coreVersion = coreVersion;
-if (mameCommit) entry.mameCommit = mameCommit;
+for (const entry of entries) {
+  entry.coreVersion = coreVersion;
+  if (mameCommit) entry.mameCommit = mameCommit;
+}
 fs.writeFileSync(file, JSON.stringify(games, null, 2) + "\n");
 NODE
 
