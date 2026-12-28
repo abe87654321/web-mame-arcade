@@ -130,7 +130,8 @@ describe("MameCore", () => {
       setSilent: vi.fn(),
       renderNow: vi.fn(),
     };
-    const core = new MameCore(fakeModule(netplay), options);
+    const sound = { setSilent: vi.fn() };
+    const core = new MameCore(fakeModule(netplay), { ...options, sound });
     core.step(7, [1, 2, 3, 4]);
     expect(netplay.step).toHaveBeenCalledWith(7);
     expect(netplay.setInputs).toHaveBeenCalledWith(7, 1, 2, 3, 4);
@@ -141,6 +142,7 @@ describe("MameCore", () => {
     expect(netplay.setFrame).toHaveBeenCalledWith(42);
     core.setSilent?.(true);
     expect(netplay.setSilent).toHaveBeenCalledWith(true);
+    expect(sound.setSilent).toHaveBeenCalledWith(true);
     core.renderNow?.();
     expect(netplay.renderNow).toHaveBeenCalled();
   });

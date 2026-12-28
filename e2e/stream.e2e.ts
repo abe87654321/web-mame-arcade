@@ -168,6 +168,8 @@ test("a guest plays the host's only copy of the game over video", async ({ brows
       ),
     )
     .toBe(1);
+  // Heard at once, without a click or key first (T69).
+  expect(await guest.evaluate(() => document.querySelector("video")!.muted)).toBe(false);
 
   await report(guest, "video");
 

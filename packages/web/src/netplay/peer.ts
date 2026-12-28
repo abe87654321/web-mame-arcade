@@ -32,6 +32,8 @@ export interface RtcPeerOptions {
   label?: string;
   onSignalling: (signal: PeerSignalling) => void;
   onMessage?: (data: unknown) => void;
+  /** Change our answer before it is used, e.g. to ask for better sound. */
+  tuneAnswer?: (sdp: string) => string;
   /** The data channel opened; the peer can now talk to this slot. */
   onOpen?: () => void;
   /** The data channel closed; the peer is no longer reachable (T27 lobby). */
@@ -102,7 +104,12 @@ export function createPeer(options: RtcPeerOptions): RtcPeer {
       remoteSet = true;
       await flushPending();
       if (description.type !== "offer") return;
-      await pc.setLocalDescription(await pc.createAnswer());
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(
+        options.tuneAnswer && answer.sdp
+          ? { type: answer.type, sdp: options.tuneAnswer(answer.sdp) }
+          : answer,
+      );
       if (pc.localDescription) onSignalling({ sdp: pc.localDescription });
     },
 
