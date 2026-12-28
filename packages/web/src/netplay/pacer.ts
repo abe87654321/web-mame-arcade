@@ -33,14 +33,12 @@ export interface Pacer {
 }
 
 export function createPacer(options: {
-  /** A function when the speed can change during a game. */
-  frameMs: number | (() => number);
+  frameMs: number;
   now: () => number;
   /** Most frames of backlog to keep after a hitch. */
   maxDebt: number;
 }): Pacer {
   const { frameMs, now, maxDebt } = options;
-  const length = typeof frameMs === "function" ? frameMs : () => frameMs;
   let last: number | null = null;
   let debt = 1;
 
@@ -48,7 +46,7 @@ export function createPacer(options: {
     due(): number {
       const at = now();
       if (last !== null) {
-        debt = Math.min(maxDebt, debt + Math.max(0, at - last) / length());
+        debt = Math.min(maxDebt, debt + Math.max(0, at - last) / frameMs);
       }
       last = at;
       return Math.max(0, Math.floor(debt + EARLY_FRAMES));

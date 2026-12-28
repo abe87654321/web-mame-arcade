@@ -2,7 +2,7 @@
  * Raiden Touch on an emulated phone (T76), with the real core and ROM: Coin and
  * Start in the Config menu start a game and a tap does not, a tap and a drag move
  * the ship to the right place on the screen, a second finger drops one bomb
- * without moving it, the game speed can be changed, and a lost game continues.
+ * without moving it, the enemies can be slowed without the player, and a lost game continues.
  *
  * Needs the built `raiden` core and its ROM (both gitignored), so it is skipped
  * in CI. Run: pnpm --filter @wma/e2e test:e2e touch.e2e.ts
@@ -136,33 +136,40 @@ test("raidentouch: a phone player starts, moves and bombs with fingers", async (
   await send("touchEnd", []);
 });
 
-test("raidentouch: the game speed can be halved", async ({ page }) => {
-  await start(page);
-  /** Frames run in three seconds of play. */
-  const frames = () =>
-    page.evaluate(async () => {
-      const core = (window as unknown as { __WMA_CORE__: { step(...args: unknown[]): void } })
-        .__WMA_CORE__;
-      const step = core.step;
-      let count = 0;
-      core.step = function (...args) {
-        count += 1;
-        step.apply(this, args);
-      };
-      await new Promise((done) => setTimeout(done, 3000));
-      core.step = step;
-      return count;
-    });
-  const full = await frames();
+test("raidentouch: slow enemies do not slow the player", async ({ page }) => {
+  const { send, px } = await play(page);
+  /** Drag up for two thirds of a second: how far the ship and the ground move. */
+  const drag = async (): Promise<{ ship: number; ground: number }> => {
+    const read = () =>
+      page.evaluate(() => {
+        const word = (addr: number): number => {
+          const bytes = (window as unknown as PlayWindow).__WMA_CORE__.readMemory(
+            ":maincpu", "program", addr, 2,
+          );
+          return bytes[0]! | (bytes[1]! << 8);
+        };
+        return { ground: word(0xd4e), ship: word(0x11be) - word(0xd4e), at: performance.now() };
+      });
+    const [, dy] = px(0, -150);
+    await send("touchStart", [[100, 620]]);
+    await page.waitForTimeout(80);
+    await send("touchMove", [[100, 620 + dy]]);
+    await page.waitForTimeout(100);
+    const from = await read();
+    await page.waitForTimeout(660);
+    const to = await read();
+    await send("touchEnd", []);
+    const seconds = (to.at - from.at) / 1000;
+    return { ship: (to.ship - from.ship) / seconds, ground: (to.ground - from.ground) / seconds };
+  };
   await page.getByRole("button", { name: "Config" }).tap();
-  expect(await frames()).toBe(0);
-  await page.getByLabel("Game speed").fill("50");
+  await page.getByLabel("Enemy speed").fill("50");
   await page.getByRole("button", { name: "Close" }).tap();
-  const half = await frames();
-  // A busy computer may miss some of the 180 frames, but not of the 90.
-  expect(full).toBeGreaterThan(140);
-  expect(half).toBeGreaterThan(83);
-  expect(half).toBeLessThan(97);
+  const slow = await drag();
+  // The arcade machine's speeds are about 90 and 22 game pixels a second.
+  expect(slow.ship).toBeGreaterThan(75);
+  expect(slow.ground).toBeGreaterThan(8);
+  expect(slow.ground).toBeLessThan(14);
 });
 
 test("raidentouch: a lost game continues by itself", async ({ page }) => {

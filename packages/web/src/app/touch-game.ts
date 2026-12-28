@@ -3,6 +3,7 @@ import type { Core } from "../core/types";
 import { BUTTON_BITS } from "../input/buttons";
 import type { Bounds, Point, TouchControls } from "../input/touch";
 import type { Pacer } from "../netplay/pacer";
+import { createEnemyHold, type HoldCore, type PlayerMemory } from "./enemy-hold";
 
 /**
  * Plays a game alone with touch controls (T76). The core runs one frame at a
@@ -25,7 +26,52 @@ export interface TouchGameMap {
   /** Where the ship can go. */
   reach: Bounds;
   read(core: Pick<Core, "readMemory">): TouchGameState;
+  /** What belongs to the player, so that the enemies can be slower. */
+  player: PlayerMemory;
 }
+
+/** Raiden keeps everything that moves in records of this size, player 1 first. */
+const RECORDS = 0x11ba;
+const RECORD_SIZE = 0x70;
+/** The camera, which follows the ship sideways. */
+const CAMERA = RECORDS + 3 * RECORD_SIZE;
+/** Player 1's shots, missiles and bombs: these records, with the last. */
+const FIRST_SHOT = 28;
+const LAST_SHOT = 64;
+const SCROLL_Y = 0xd4e;
+
+/**
+ * In a record: 0 flags, 2 and 4 the place in the world, 0xa the kind (in the
+ * ship's, which way it leans), 0xc the hits left in it, 0x14 the routine that
+ * runs it. The world scrolls up under the ship, so without the enemies' step the
+ * ship and its shots must not take that part along.
+ */
+const keepPlayer: PlayerMemory["keep"] = (before, after, held) => {
+  const word = (ram: Uint8Array, addr: number): number => ram[addr]! | (ram[addr + 1]! << 8);
+  const put = (addr: number, value: number): void => {
+    held[addr] = value & 0xff;
+    held[addr + 1] = (value >> 8) & 0xff;
+  };
+  const same = (record: number, fields: number[]): boolean =>
+    fields.every((at) => word(before, record + at) === word(after, record + at));
+  const scrolled = word(after, SCROLL_Y) - word(before, SCROLL_Y);
+
+  // Not when it was hit or is out of the player's hands.
+  if (same(RECORDS, [0, 0x14]) && before[RECORDS + 0xa] !== 0 && after[RECORDS + 0xa] !== 0) {
+    put(RECORDS + 2, word(after, RECORDS + 2));
+    put(RECORDS + 4, word(after, RECORDS + 4) - scrolled);
+    put(CAMERA + 2, word(after, CAMERA + 2));
+  }
+  for (let i = FIRST_SHOT; i <= LAST_SHOT; i += 1) {
+    const shot = RECORDS + i * RECORD_SIZE;
+    // Not a bomb: at the enemies' pace it does them all of its damage.
+    if (word(before, shot) === 0 || before[shot + 0xb] !== 1) continue;
+    // One that hit something waits, and hits it when the enemies move too.
+    if (!same(shot, [0, 0xa, 0xc, 0x14])) continue;
+    held.set(after.subarray(shot, shot + RECORD_SIZE), shot);
+    put(shot + 4, word(after, shot + 4) - scrolled);
+  }
+};
 
 /**
  * Raiden (`seibu/raiden.cpp`, set `raiden`), main CPU work RAM, found by moving
@@ -35,6 +81,7 @@ export interface TouchGameMap {
 const RAIDEN: TouchGameMap = {
   picture: { left: 0, right: 224, top: 0, bottom: 256 },
   reach: { left: 12, right: 212, top: 24, bottom: 240 },
+  player: { ramSize: 0x7000, sprites: { addr: 0x7000, size: 0x1000 }, keep: keepPlayer },
   read(core) {
     const words = (addr: number, count: number): number[] => {
       const bytes = core.readMemory!(":maincpu", "program", addr, count * 2);
@@ -43,10 +90,10 @@ const RAIDEN: TouchGameMap = {
     const signed = (word: number): number => (word << 16) >> 16;
     // Bit 0 of the flags: player 1 is in the game. The sixth word is 0 while the
     // ship explodes. The demo has a player 1 too; 0xba9 is 2 during it.
-    const [flags, x, y, , , moving] = words(0x11ba, 6) as [
+    const [flags, x, y, , , moving] = words(RECORDS, 6) as [
       number, number, number, number, number, number,
     ];
-    const [scrollX, scrollY] = words(0xd4c, 2) as [number, number];
+    const [scrollX, scrollY] = words(SCROLL_Y - 2, 2) as [number, number];
     const playing = (flags & 1) !== 0 && (words(0xba9, 1)[0]! & 0xff) === 0;
     return {
       playing,
@@ -84,7 +131,7 @@ export interface TouchGame {
 }
 
 export function createTouchGame(deps: {
-  core: Pick<Core, "step" | "readMemory">;
+  core: HoldCore;
   map: TouchGameMap;
   controls: TouchControls;
   pacer: Pacer;
@@ -93,6 +140,8 @@ export function createTouchGame(deps: {
   onChange: (phase: TouchPhase, credits: number) => void;
   /** Pay for and start the next game when one is lost. */
   autoContinue: () => boolean;
+  /** How fast everything but the player goes, 1 for the arcade machine's speed. */
+  enemySpeed: () => number;
   /** The buttons the game was given. */
   onButtons?: (mask: number) => void;
 }): TouchGame {
@@ -104,6 +153,11 @@ export function createTouchGame(deps: {
   /** A game was just lost, so the next one may continue it. */
   let lost = false;
   let bombFrames = 0;
+  const runPlayerOnly = createEnemyHold(core, map.player);
+  /** The part of a frame that the enemies are owed. */
+  let enemies = 0;
+  /** Frames the player had, with those that the enemies missed. */
+  let rhythm = 0;
   let paused = false;
   /** In the game, and still to be inserted. */
   let credits = 0;
@@ -158,8 +212,18 @@ export function createTouchGame(deps: {
       if (credits + coins === 0) coins = 1;
       enter("starting");
     }
+    rhythm += 1;
     let mask = buttons | controls.steer(state.ship, deps.now());
     if (controls.takeBomb() && state.ship) bombFrames = PRESS;
+    if (phase === "playing") {
+      enemies += deps.enemySpeed();
+      // The margin is for sums like 0.1 + 0.2.
+      if (enemies < 0.999) {
+        runPlayerOnly(frame, mask);
+        return;
+      }
+      enemies = Math.max(0, enemies - 1);
+    }
     mask |= insertCoins();
     if (phase === "starting") {
       if (coins === 0 && !coin && age % PRESS_EVERY >= PRESS_EVERY - PRESS) mask |= BUTTON_BITS.start;
@@ -169,7 +233,7 @@ export function createTouchGame(deps: {
       }
     } else if (state.ship) {
       // Raiden fires once per press, so automatic fire is quick tapping.
-      if (frame % 4 < 2) mask |= BUTTON_BITS.b1;
+      if (rhythm % 4 < 2) mask |= BUTTON_BITS.b1;
       if (bombFrames > 0) mask |= BUTTON_BITS.b2;
     }
     if (bombFrames > 0) bombFrames -= 1;

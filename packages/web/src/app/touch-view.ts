@@ -11,8 +11,8 @@ import type { StorageLike } from "../input/remap";
  */
 
 export interface TouchViewSettings extends TouchSettings {
-  /** How fast the whole game runs; 1 is the arcade machine's speed. */
-  gameSpeed: number;
+  /** How fast everything but the player goes; 1 is the arcade machine's speed. */
+  enemySpeed: number;
   /** Go on by itself when a game is lost. */
   autoContinue: boolean;
 }
@@ -42,17 +42,17 @@ export interface TouchScreen {
 
 const KEY = "wma.touch";
 const DEFAULTS: TouchViewSettings = {
-  gameSpeed: 1,
+  enemySpeed: 1,
   sensitivity: 1,
   speed: 1,
   autoContinue: true,
 };
 const RANGES = {
-  gameSpeed: { label: "Game speed", min: 0.5, max: 1, step: 0.05 },
+  enemySpeed: { label: "Enemy speed", min: 0.5, max: 1, step: 0.05 },
   sensitivity: { label: "Finger sensitivity", min: 0.5, max: 3, step: 0.1 },
   speed: { label: "Top speed of the ship", min: 0.3, max: 1, step: 0.1 },
 } as const;
-const SLIDERS = ["gameSpeed", "sensitivity", "speed"] as const;
+const SLIDERS = ["enemySpeed", "sensitivity", "speed"] as const;
 
 /** This browser's settings; anything missing or out of range is the default. */
 export function loadTouchSettings(storage?: Pick<StorageLike, "getItem">): TouchViewSettings {

@@ -1056,12 +1056,13 @@ export function createApp(deps: AppDeps): AppController {
             map: touchMap,
             controls,
             pacer: createPacer({
-              frameMs: () => GAME_FRAME_MS / view.settings.gameSpeed,
+              frameMs: GAME_FRAME_MS,
               now: () => performance.now(),
               maxDebt: 2,
             }),
             now: () => performance.now(),
             autoContinue: () => view.settings.autoContinue,
+            enemySpeed: () => view.settings.enemySpeed,
             onChange: view.show,
             onButtons: (mask) => recorder?.buttons(mask),
           });

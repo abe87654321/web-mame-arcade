@@ -30,6 +30,8 @@ function setup() {
         expect(frame).toBe(masks.length);
         masks.push(inputs[0]);
       },
+      save: () => ram.slice(),
+      load: () => Promise.resolve(),
       readMemory: (_cpu, _space, addr, len) => {
         if (!ready) throw new Error("netplay_read_bytes failed");
         return ram.slice(addr, addr + len);
@@ -40,6 +42,7 @@ function setup() {
     pacer: createPacer({ frameMs: 10, now: () => clock, maxDebt: 2 }),
     now: () => clock,
     autoContinue: () => auto,
+    enemySpeed: () => 1,
     onChange: (phase, count) => {
       if (phase !== (phases.at(-1) ?? "ready")) phases.push(phase);
       credits = count;
@@ -173,6 +176,8 @@ describe("touch game", () => {
     const game = createTouchGame({
       core: {
         step: () => {},
+        save: () => new Uint8Array(0),
+        load: () => Promise.resolve(),
         readMemory: () => {
           throw new CoreCapabilityError("readMemory", "T32b");
         },
@@ -182,6 +187,7 @@ describe("touch game", () => {
       pacer: createPacer({ frameMs: 10, now: () => 0, maxDebt: 2 }),
       now: () => 0,
       autoContinue: () => false,
+      enemySpeed: () => 1,
       onChange: () => {},
     });
     expect(() => game.tick(0)).toThrow(CoreCapabilityError);

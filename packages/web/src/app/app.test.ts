@@ -254,7 +254,7 @@ describe("createApp", () => {
     };
     const h = harness();
     const view = {
-      settings: { gameSpeed: 1, sensitivity: 1, speed: 1, autoContinue: true },
+      settings: { enemySpeed: 1, sensitivity: 1, speed: 1, autoContinue: true },
       show: vi.fn(),
       destroy: vi.fn(),
     };

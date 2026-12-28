@@ -361,7 +361,7 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   turns, but reads both sticks on either turn, so it is unchanged. Evidence: `e2e/own-controls.e2e.ts` (new) fails
   on the T73 cores and passes on the new ones for all three. Docs: 02, input-packet. Depends: T63, T73.
 - [x] **T76 Raiden Touch: one player on a phone** – a separate lobby entry for Raiden, steered with fingers: drag or tap
-  to move, a second finger for a bomb, automatic fire, and a Config menu with Coin, Start, game speed, sensitivity, the ship's
+  to move, a second finger for a bomb, automatic fire, and a Config menu with Coin, Start, enemy speed, sensitivity, the ship's
   top speed and auto continue. A tap never starts a game.
   The existing Raiden is unchanged, and no core was rebuilt. Docs: 02 ("Touch controls"). Depends: T13, T59.
   Test: `pnpm --filter @wma/e2e test:e2e touch.e2e.ts` (real core and ROM, emulated phone). Not run: a real phone.

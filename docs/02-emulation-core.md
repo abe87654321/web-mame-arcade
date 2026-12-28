@@ -150,9 +150,13 @@ so both share one core, ROM and picture, and `controls: "touch"` selects the tou
 - The Config menu (`app/touch-view.ts`) holds Coin, Start and the settings, and holds a running game still while it is
   open. Start is pressed until the game runs. Auto continue inserts a coin if there is no credit and presses Start
   when a game is lost.
-- Game speed (50-100%) only makes the pacer's frames longer. The sound is stretched and keeps its pitch
-  (`audio/sound-buffer.ts`).
-- Another game needs a `TouchGameMap`: the picture, where the ship can go, and how to read it from RAM.
+- Enemy speed (50-100%, `app/enemy-hold.ts`) slows everything but the player. The core still runs 60 frames a second.
+  In the frames that the enemies miss, the machine is saved, runs one silent frame, and is put back from the saved
+  state, into which the ship, its shots, the camera and the sprite list are copied first. A shot that hits something
+  in such a frame is left alone, so it hits in the next full one. Bombs go at the enemies' pace. The sound comes from
+  the full frames only; it is stretched and keeps its pitch (`audio/sound-buffer.ts`).
+- Another game needs a `TouchGameMap`: the picture, where the ship can go, how to read it from RAM, and which RAM is the
+  player's.
 
 ## Browser wrapper (`web/src/core/`)
 - `loadBrowserCore` must be handed the render canvas; it sets `Module.canvas` and the canvas is

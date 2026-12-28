@@ -56,6 +56,8 @@ export interface Core {
    * player already saw (T40). Optional: older cores render normally.
    */
   setSilent?(on: boolean): void;
+  /** Run frames without their sound, but with their picture. */
+  setMuted?(on: boolean): void;
   /** Render the corrected current frame after a silent re-simulation (T40). */
   renderNow?(): void;
   /**

@@ -56,6 +56,10 @@ export class MameCore implements Core {
     this.options.sound?.setSilent(on);
   }
 
+  setMuted(on: boolean): void {
+    this.options.sound?.setSilent(on);
+  }
+
   renderNow(): void {
     this.module.netplay?.renderNow?.();
   }
