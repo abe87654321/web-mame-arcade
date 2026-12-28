@@ -28,9 +28,6 @@ export interface ViewerViewOptions {
   onLeave: () => void;
 }
 
-/** Buffer the viewer holds behind live (docs/04: 2-5 s). */
-const BEHIND_SECONDS = 3;
-
 function statusText(status: ViewerViewState["status"]): string {
   switch (status) {
     case "connecting":
@@ -38,7 +35,7 @@ function statusText(status: ViewerViewState["status"]): string {
     case "buffering":
       return "buffering";
     case "playing":
-      return `live · ${BEHIND_SECONDS} s behind`;
+      return "live";
     case "ended":
       return "match ended";
     case "disconnected":

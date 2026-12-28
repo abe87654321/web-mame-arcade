@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { encodeInput, type InputPacket } from "@wma/protocol";
+import type { FrameInputs } from "../core/types";
 import { createPlayback } from "./playback";
 
-const FRAME_MS = 1000;
+const FRAME_MS = 20;
 
 function packet(player: number, firstFrame: number, inputs: number[]): Uint8Array {
   return encodeInput({
@@ -18,9 +19,8 @@ function playback(overrides: Partial<Parameters<typeof createPlayback>[0]> = {})
   return createPlayback({
     players: [0, 1],
     startFrame: 0,
-    bufferMs: 3000,
+    bufferMs: 60,
     frameMs: FRAME_MS,
-    maxPerTick: 4,
     ...overrides,
   });
 }
@@ -40,60 +40,130 @@ function feed(
   }
 }
 
+/**
+ * Play against a live game for `ms`: both players' input for a frame arrives at its
+ * time plus `lateness(frame)`. Reports how far behind live each frame was shown.
+ */
+function live(
+  pb: ReturnType<typeof createPlayback>,
+  ms: number,
+  lateness: (frame: number) => number = () => 0,
+  viewerFrameMs = FRAME_MS,
+) {
+  const behind: number[] = [];
+  const stepped: number[] = [];
+  let sent = 0;
+  let arrived = 0;
+  for (let now = 0; now <= ms; now += viewerFrameMs) {
+    // The relay's socket keeps the order, so one late frame holds up the rest.
+    while (sent * FRAME_MS <= now) {
+      arrived = Math.max(arrived, sent * FRAME_MS + lateness(sent));
+      if (arrived > now) break;
+      feed(pb, sent, sent, sent & 0xff);
+      sent += 1;
+    }
+    const first = pb.frame();
+    pb.tick(now).forEach((masks, i) => {
+      expect(masks[0]).toBe((first + i) & 0xff);
+      stepped.push(first + i);
+      behind.push(now / FRAME_MS - (first + i));
+    });
+  }
+  expect(stepped).toEqual(stepped.map((_, i) => i)); // nothing skipped or repeated
+  return behind;
+}
+
+const worst = (values: number[]): number => Math.max(...values);
+
 describe("createPlayback", () => {
   it("does not step before the buffer is filled", () => {
     const pb = playback();
-    feed(pb, 0, 2); // liveFrame 2 < startFrame + 3 buffers
+    feed(pb, 0, 1); // two of the three frames of buffer
     expect(pb.tick(0)).toEqual([]);
     expect(pb.frame()).toBe(0);
+    feed(pb, 2, 2);
+    expect(pb.tick(FRAME_MS)).toEqual([[0x10, 0x10, 0, 0]]);
   });
 
-  it("catches up to bufferFrames behind live, then steps at the frame rate", () => {
+  it("stays just the buffer behind live (T65)", () => {
+    expect(worst(live(playback(), 20_000))).toBeLessThanOrEqual(4);
+  });
+
+  it("falls back once by as much as the inputs were late, then returns (T65)", () => {
+    const behind = live(playback(), 60_000, (frame) => (frame === 500 ? 300 : 0));
+    expect(worst(behind.slice(0, 490))).toBeLessThanOrEqual(4);
+    expect(worst(behind.slice(500, 700))).toBeGreaterThan(10);
+    expect(worst(behind.slice(500, 700))).toBeLessThanOrEqual(20);
+    expect(worst(behind.slice(2500))).toBeLessThanOrEqual(5);
+  });
+
+  it("stops running dry on a connection that is late again and again (T65)", () => {
     const pb = playback();
-    feed(pb, 0, 5); // bufferFrames = 3, so frames 0 and 1 are already due
-    expect(pb.tick(0)).toHaveLength(2);
-    expect(pb.frame()).toBe(2);
-    feed(pb, 6, 20); // live advances; the buffer edge moves with it
-    expect(pb.tick(FRAME_MS)).toEqual([[0x10, 0x10, 0, 0]]);
-    expect(pb.frame()).toBe(3);
-    expect(pb.tick(2 * FRAME_MS)).toEqual([[0x10, 0x10, 0, 0]]);
-    expect(pb.frame()).toBe(4);
+    const behind = live(pb, 30_000, (frame) => (frame % 50 === 49 ? 160 : 0));
+    // A frame shown later than the one before it means the picture stopped.
+    const stops = behind.slice(1).filter((value, i) => value > behind[i]! + 1.5).length;
+    expect(stops).toBeLessThan(6);
+    expect(worst(behind.slice(-200))).toBeLessThanOrEqual(16);
+  });
+
+  it("follows a game whose clock differs from the viewer's (T65)", () => {
+    for (const viewerFrameMs of [19.6, 20.4, 7, 33]) {
+      const behind = live(playback(), 60_000, () => 0, viewerFrameMs);
+      expect(worst(behind)).toBeLessThanOrEqual(7);
+    }
+  });
+
+  it("does not take a paused game for a slow network (T65)", () => {
+    const behind = live(playback(), 20_000, (frame) => (frame >= 300 ? 5000 : 0));
+    // Everything after the pause is 250 frames late by itself.
+    expect(worst(behind.slice(400)) - 250).toBeLessThanOrEqual(5);
+  });
+
+  it("returns to the buffer after a hidden tab, not past it (T65)", () => {
+    const pb = playback();
+    feed(pb, 0, 99);
+    for (let now = 0; now < 2000; now += FRAME_MS) pb.tick(now);
+    feed(pb, 100, 3099); // a minute without a tick
+    for (let i = 0; i < 500; i++) pb.tick(62_000);
+    expect(pb.frame()).toBeGreaterThanOrEqual(3100 - 4);
+    expect(pb.frame()).toBeLessThanOrEqual(3100 - 2);
+  });
+
+  it("plays the last frames when no more follow (T65)", () => {
+    const pb = playback();
+    feed(pb, 0, 9);
+    for (let now = 0; now < 80 * FRAME_MS; now += FRAME_MS) pb.tick(now);
+    expect(pb.frame()).toBe(10);
+    feed(pb, 10, 10); // less than a buffer, and then the match is over
+    for (let now = 80 * FRAME_MS; now < 90 * FRAME_MS; now += FRAME_MS) pb.tick(now);
+    expect(pb.frame()).toBe(11);
   });
 
   it("stalls while an input is missing, then resumes without skipping", () => {
     const pb = playback();
     pb.onBytes(packet(0, 0, [0x1, 0x1, 0x1, 0x1, 0x1, 0x1])); // frames 0..5
-    pb.onBytes(packet(1, 0, [0x2, 0x2])); // frames 0..1 only
-    expect(pb.tick(0)).toHaveLength(2); // frames 0 and 1 are complete
-    expect(pb.frame()).toBe(2);
-    expect(pb.tick(10 * FRAME_MS)).toEqual([]); // frame 2 needs player 1
-    expect(pb.frame()).toBe(2);
-    pb.onBytes(packet(1, 2, [0x2, 0x2, 0x2, 0x2])); // frames 2..5
-    const stepped = pb.tick(11 * FRAME_MS);
-    expect(stepped[0]).toEqual([0x1, 0x2, 0, 0]);
-    expect(pb.frame()).toBeGreaterThan(2);
+    pb.onBytes(packet(1, 0, [0x2, 0x2, 0x2])); // frames 0..2 only
+    for (let now = 0; now < 10 * FRAME_MS; now += FRAME_MS) pb.tick(now);
+    expect(pb.frame()).toBe(3); // frame 3 needs player 1
+    pb.onBytes(packet(1, 3, [0x2, 0x2, 0x2])); // frames 3..5
+    const stepped: FrameInputs[] = [];
+    for (let now = 10 * FRAME_MS; now < 30 * FRAME_MS; now += FRAME_MS) {
+      stepped.push(...pb.tick(now));
+    }
+    expect(stepped).toEqual(Array.from({ length: 3 }, () => [0x1, 0x2, 0, 0]));
   });
 
-  it("catches up in bounded bursts after a stall", () => {
-    const pb = playback();
-    feed(pb, 0, 10);
-    pb.tick(0);
-    pb.tick(0); // caught up with frame 10 - 3 = 7
-    expect(pb.frame()).toBe(7);
-    feed(pb, 11, 100); // a long stall while frames pile up
-    const burst = pb.tick(1000 * FRAME_MS);
-    expect(burst).toHaveLength(4); // capped by maxPerTick
-    expect(pb.frame()).toBe(11);
-    expect(pb.tick(1001 * FRAME_MS)).toHaveLength(4);
-  });
-
-  it("never skips frames when it starts far behind live (T57)", () => {
-    const pb = playback({ startFrame: 100 });
+  it("catches up in bounded bursts and never skips when it starts far behind (T57)", () => {
+    const pb = playback({ startFrame: 100, maxPerTick: 4 });
     for (let f = 100; f < 180; f++) feed(pb, f, f, f);
     const stepped: number[] = [];
-    for (let i = 0; i < 100; i++) stepped.push(...pb.tick(0).map((masks) => masks[0]!));
-    expect(stepped).toEqual(Array.from({ length: 76 }, (_, i) => 100 + i)); // to live - 3
-    expect(pb.tick(0)).toEqual([]);
+    for (let i = 0; i < 100; i++) {
+      const burst = pb.tick(i).map((masks) => masks[0]!);
+      expect(burst.length).toBeLessThanOrEqual(4);
+      stepped.push(...burst);
+    }
+    expect(stepped.length).toBeGreaterThan(50);
+    expect(stepped).toEqual(stepped.map((_, i) => 100 + i));
   });
 
   it("seek drops the timeline and resumes at frame + 1", () => {
@@ -103,16 +173,13 @@ describe("createPlayback", () => {
     pb.seek(4);
     expect(pb.frame()).toBe(5);
     feed(pb, 5, 12, 0xaa);
-    pb.tick(2000 * FRAME_MS); // start buffering from 5
-    const stepped = pb.tick(3000 * FRAME_MS);
-    expect(stepped.length).toBeGreaterThan(0);
-    expect(stepped[0]?.[0]).toBe(0xaa);
+    expect(pb.tick(FRAME_MS)[0]?.[0]).toBe(0xaa);
   });
 
   it("ignores malformed packets without crashing", () => {
     const pb = playback();
     expect(() => pb.onBytes(new Uint8Array([1, 2, 3]))).not.toThrow();
     feed(pb, 0, 5);
-    expect(pb.tick(0)).toHaveLength(2);
+    expect(pb.tick(0)).toHaveLength(1);
   });
 });
