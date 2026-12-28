@@ -140,8 +140,9 @@ were assumed but only wired into the build here — the T11 tests use fakes, so 
 the check.
 
 ## Touch controls (T76)
-A game with `controls: "phone"` in the catalogue (Raiden) opens the touch page when it is played alone and the device's
-main pointer is a finger. Computers and online matches keep the usual controls. The core and ROM are the same.
+A game with `controls: "phone"` in the catalogue (Raiden) opens the touch page when the device's main pointer is a
+finger, alone and in an online match. A computer keeps the usual controls, so the two can play together. The core and
+ROM are the same.
 - `input/touch.ts` turns fingers into directions and bombs: drag moves the ship by the distance the finger moves, a
   tap sends it to that point, a second finger drops one bomb and holds the ship still. It has no DOM and no clock.
 - `app/touch-game.ts` arms the core like a match and steps it itself. Before every frame it reads the ship's place
@@ -150,7 +151,10 @@ main pointer is a finger. Computers and online matches keep the usual controls. 
 - The Config menu (`app/touch-view.ts`) holds Coin, Start and the settings, and holds a running game still while it is
   open. Start is pressed until the game runs. Auto continue inserts a coin if there is no credit and presses Start
   when a game is lost.
-- Enemy speed (50-100%, `app/enemy-hold.ts`) slows everything but the player. The core still runs 60 frames a second.
+- Online, the match steps the core and asks `createTouchMatchPlayer` for the buttons of each frame it sends. Those count a
+  few frames later, so the ship is steered from where the buttons already sent will take it. Memory is only read, so
+  the peers stay the same. Enemy speed is not offered there, and the menu does not hold the game still.
+- Enemy speed (50-100%, alone only, `app/enemy-hold.ts`) slows everything but the player. The core still runs 60 frames a second.
   In the frames that the enemies miss, the machine is saved, runs one silent frame, and is put back from the saved
   state, into which the ship, its shots, the camera and the sprite list are copied first. A shot that hits something
   in such a frame is left alone, so it hits in the next full one. Bombs go at the enemies' pace. The sound comes from

@@ -3,7 +3,7 @@ import { CoreCapabilityError } from "../core/errors";
 import { BUTTON_BITS } from "../input/buttons";
 import { createTouchControls } from "../input/touch";
 import { createPacer } from "../netplay/pacer";
-import { createTouchGame, TOUCH_GAMES, type TouchPhase } from "./touch-game";
+import { createTouchGame, createTouchMatchPlayer, TOUCH_GAMES, type TouchPhase } from "./touch-game";
 
 const map = TOUCH_GAMES.raiden!;
 
@@ -64,7 +64,7 @@ function setup() {
     poke(0x11c4, 0x0308);
     poke(0xd4c, 0x30);
     poke(0xd4e, 0xcb);
-    poke(0xba9, 0);
+    poke(0x40a, 0);
   };
   return {
     game,
@@ -90,11 +90,11 @@ describe("touch game", () => {
     const core = {
       readMemory: (_c: string, _s: string, addr: number, len: number) => ram.slice(addr, addr + len),
     };
-    expect(map.read(core)).toEqual({ playing: true, ship: { x: 112, y: 209 }, credits: 0 });
+    expect(map.read(core, 0)).toEqual({ playing: true, ship: { x: 112, y: 209 }, credits: 0 });
     ram[0x11c4] = 0;
-    expect(map.read(core)).toEqual({ playing: true, ship: null, credits: 0 });
-    ram[0xba9] = 2;
-    expect(map.read(core).playing).toBe(false);
+    expect(map.read(core, 0)).toEqual({ playing: true, ship: null, credits: 0 });
+    ram[0x40a] = 4;
+    expect(map.read(core, 0).playing).toBe(false);
   });
 
   it("inserts a coin until the game counts it, then presses Start until it runs", () => {
@@ -191,5 +191,86 @@ describe("touch game", () => {
       onChange: () => {},
     });
     expect(() => game.tick(0)).toThrow(CoreCapabilityError);
+  });
+});
+
+describe("touch match player", () => {
+  /** Player two in a match that runs buttons `delay` frames after they are sent. */
+  function match(delay: number) {
+    const ram = new Uint8Array(0x2000);
+    const put = (addr: number, word: number): void => {
+      ram[addr] = word & 0xff;
+      ram[addr + 1] = (word >> 8) & 0xff;
+    };
+    const ship = 0x11ba + 0x70;
+    let x = 176;
+    let y = 250;
+    put(ship, 0x1201);
+    put(ship + 0xa, 0x408);
+    put(0xd4c, 48);
+    put(0xd4e, 200);
+    const sent = new Map<number, number>();
+    let frame = 0;
+    let clock = 0;
+    const controls = createTouchControls({
+      ...map,
+      settings: () => ({ sensitivity: 1, speed: 1 }),
+    });
+    const player = createTouchMatchPlayer({
+      core: { readMemory: (_cpu, _space, addr, len) => ram.slice(addr, addr + len) },
+      map,
+      controls,
+      slot: () => 1,
+      nextFrame: () => frame,
+      now: () => clock,
+      onChange: () => {},
+      autoContinue: () => false,
+    });
+    const place = (): { x: number; y: number } => ({ x: x - 48 - 16, y: 256 - (y - 200) });
+    const run = (frames: number): { x: number; y: number }[] =>
+      Array.from({ length: frames }, () => {
+        put(ship + 2, x);
+        put(ship + 4, y);
+        sent.set(frame + delay, player.buttons(frame + delay, 0));
+        const mask = sent.get(frame) ?? 0;
+        if (mask & BUTTON_BITS.left) x -= 2;
+        if (mask & BUTTON_BITS.right) x += 2;
+        // One pixel and two in turn, as Raiden does.
+        if (mask & BUTTON_BITS.up) y += 1 + (frame % 2);
+        if (mask & BUTTON_BITS.down) y -= 1 + (frame % 2);
+        frame += 1;
+        clock += 16;
+        return place();
+      });
+    return { controls, run, sent, place };
+  }
+
+  it.each([0, 3, 8])("stops at the finger when buttons count %i frames later", (delay) => {
+    const g = match(delay);
+    g.run(5);
+    const from = g.place();
+    g.controls.down(1, { x: 50, y: 250 }, 80);
+    g.run(5);
+    g.controls.move(1, { x: 90, y: 210 });
+    const path = g.run(80);
+    const wanted = { x: from.x + 40, y: from.y - 40 };
+    // It never flies past, and then it stays.
+    expect(Math.max(...path.map((at) => at.x))).toBeLessThanOrEqual(wanted.x + 1);
+    expect(Math.min(...path.map((at) => at.y))).toBeGreaterThanOrEqual(wanted.y - 1);
+    for (const at of path.slice(-20)) {
+      expect(Math.abs(at.x - wanted.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(at.y - wanted.y)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("fires and bombs for player two", () => {
+    const g = match(3);
+    g.run(40);
+    g.controls.down(1, { x: 50, y: 250 }, 0);
+    g.controls.down(2, { x: 90, y: 250 }, 0);
+    g.run(40);
+    const masks = [...g.sent.values()];
+    expect(held(masks, "b1")).toBe(40);
+    expect(held(masks, "b2")).toBe(4);
   });
 });

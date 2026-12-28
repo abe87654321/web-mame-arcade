@@ -18,6 +18,8 @@ export interface TouchViewSettings extends TouchSettings {
 }
 
 export interface TouchViewOptions {
+  /** An online match: nobody can slow the enemies, and it starts out hidden. */
+  online?: boolean;
   picture: Bounds;
   onDown: (id: number, at: Point, time: number) => void;
   onMove: (id: number, at: Point) => void;
@@ -30,6 +32,7 @@ export interface TouchViewOptions {
 export interface TouchView {
   /** This browser's settings; the menu changes them in place. */
   settings: TouchViewSettings;
+  /** Also shows the controls, if they were hidden. */
   show: (phase: TouchPhase, credits: number) => void;
   destroy: () => void;
 }
@@ -101,6 +104,7 @@ export function createTouchScreen(
       return el;
     };
     const root = add(container, "div", "touch-game");
+    root.hidden = options.online === true;
     const layer = add(root, "div", "touch-layer");
     const hint = add(root, "div", "touch-hint");
     const title = add(hint, "strong", "");
@@ -126,6 +130,7 @@ export function createTouchScreen(
     });
 
     for (const name of SLIDERS) {
+      if (name === "enemySpeed" && options.online) continue;
       const { label, min, max, step } = RANGES[name];
       const row = add(panel, "label", "");
       add(row, "span", "", label);
@@ -157,7 +162,7 @@ export function createTouchScreen(
     });
 
     let played = false;
-    const show = (phase: TouchPhase, credits: number): void => {
+    const print = (phase: TouchPhase, credits: number): void => {
       if (phase !== "ready") played = phase === "playing";
       paid.textContent = `Credits: ${credits}`;
       start.disabled = phase !== "ready" || credits === 0;
@@ -171,7 +176,11 @@ export function createTouchScreen(
             : "Open Config and press Start";
       root.classList.toggle("playing", phase === "playing");
     };
-    show("ready", 0);
+    print("ready", 0);
+    const show: TouchView["show"] = (phase, credits) => {
+      root.hidden = false;
+      print(phase, credits);
+    };
 
     const at = (event: PointerEvent): Point => {
       const box = screen.getBoundingClientRect();

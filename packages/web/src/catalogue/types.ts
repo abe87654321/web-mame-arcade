@@ -22,8 +22,8 @@ export interface GameEntry {
   /** MAME driver name, e.g. "gridlee". Unique across the catalogue. */
   driver: string;
   /**
-   * "phone": played alone on a phone or tablet, the game is steered with fingers
-   * on the screen (T76). On a computer and online it has the usual controls.
+   * "phone": on a phone or tablet the game is steered with fingers on the
+   * screen (T76). On a computer it has the usual controls.
    */
   controls?: "phone";
   title: string;

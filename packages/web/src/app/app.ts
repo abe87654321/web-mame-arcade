@@ -75,7 +75,13 @@ import {
 } from "./router";
 import { createTouchControls } from "../input/touch";
 import { createPacer } from "../netplay/pacer";
-import { createTouchGame, TOUCH_GAMES, type TouchGame } from "./touch-game";
+import {
+  createTouchGame,
+  createTouchMatchPlayer,
+  TOUCH_GAMES,
+  type TouchGame,
+  type TouchMenu,
+} from "./touch-game";
 import { createTouchScreen, type TouchScreen } from "./touch-view";
 import { createScoreRecorder, type ScoreRecorder } from "./score-recorder";
 import { createSessionStore, type SessionStorageLike } from "./session";
@@ -770,7 +776,7 @@ export function createApp(deps: AppDeps): AppController {
     const inputSetup = deps.env.inputSetup;
     const byTouch = entry.controls === "phone" && deps.env.touchDevice?.() === true;
     const touchMap =
-      byTouch && route.kind === "play" && !route.room
+      byTouch && route.kind === "play"
         ? TOUCH_GAMES[entry.driver]
         : undefined;
     const touchScreen = touchMap ? deps.env.touchScreen : undefined;
@@ -1042,35 +1048,63 @@ export function createApp(deps: AppDeps): AppController {
           active: () => !running || running.status() === "running",
         });
         let touch: TouchGame | null = null;
+        let frameLoop: { tick(localMask: number): void } | null = match;
         if (touchScreen && touchMap) {
+          let menu: TouchMenu | null = null;
           const view = touchScreen.mount({
             picture: touchMap.picture,
+            online: running !== null,
             onDown: (id, at, time) => controls.down(id, at, time),
             onMove: (id, at) => controls.move(id, at),
             onUp: (id, time, cancelled) => controls.up(id, time, cancelled),
-            onCoin: () => touch?.coin(),
-            onStart: () => touch?.start(),
+            onCoin: () => menu?.coin(),
+            onStart: () => menu?.start(),
             onPause: (on) => touch?.pause(on),
           });
           const controls = createTouchControls({ ...touchMap, settings: () => view.settings });
           stopTouch = view.destroy;
-          touch = createTouchGame({
+          const player = {
             core,
             map: touchMap,
             controls,
-            pacer: createPacer({
-              frameMs: GAME_FRAME_MS,
-              now: () => performance.now(),
-              maxDebt: 2,
-            }),
             now: () => performance.now(),
             autoContinue: () => view.settings.autoContinue,
-            enemySpeed: () => view.settings.enemySpeed,
             onChange: view.show,
-            onButtons: (mask) => recorder?.buttons(mask),
-          });
+          };
+          if (running) {
+            const online = createTouchMatchPlayer({
+              ...player,
+              slot: () => running.lobby().players.find((seat) => seat.self)?.slot ?? 0,
+              nextFrame: () => running.frame(),
+            });
+            let shown = false;
+            frameLoop = {
+              tick: (held) =>
+                running.tick((frame) => {
+                  // The first frame: the match has begun.
+                  if (!shown) view.show("ready", 0);
+                  shown = true;
+                  const mask = online.buttons(frame, held);
+                  recorder?.buttons(mask);
+                  return mask;
+                }),
+            };
+            menu = online;
+          } else {
+            touch = createTouchGame({
+              ...player,
+              pacer: createPacer({
+                frameMs: GAME_FRAME_MS,
+                now: () => performance.now(),
+                maxDebt: 2,
+              }),
+              enemySpeed: () => view.settings.enemySpeed,
+              onButtons: (mask) => recorder?.buttons(mask),
+            });
+            menu = touch;
+            frameLoop = touch;
+          }
         }
-        const frameLoop = match ?? touch;
         play = createPlayController({
           core,
           entry,
@@ -1083,14 +1117,14 @@ export function createApp(deps: AppDeps): AppController {
           onInputs: (inputs) => recorder?.buttons(inputs[0] ?? 0),
           ...(inputSetup ? { inputConfig: () => inputSetup.config() } : {}),
           ...(frameLoop ? { lockstep: frameLoop } : {}),
-          ...(screenUi && !touch ? { screen: screenUi } : {}),
+          ...(screenUi && !touchScreen ? { screen: screenUi } : {}),
         });
         if (touch) setStatus("");
         if (!screenUi) deps.env.root.append(play.screen);
         // DEV-only: expose the sampled per-slot mask so a stuck control (e.g. a
         // gamepad the browser is not delivering) can be diagnosed from the
         // console: `__WMA_INPUTS__()` while pressing a button.
-        if (deps.env.devOverlay === true && !touch) {
+        if (deps.env.devOverlay === true && !touchScreen) {
           const controller = play;
           (
             globalThis as unknown as { __WMA_INPUTS__?: () => readonly number[] }
