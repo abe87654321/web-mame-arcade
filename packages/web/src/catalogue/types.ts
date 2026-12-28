@@ -19,19 +19,13 @@ export interface RomZipRef {
 }
 
 export interface GameEntry {
-  /** MAME driver name, e.g. "gridlee" (but see `machine`). Unique across the catalogue. */
+  /** MAME driver name, e.g. "gridlee". Unique across the catalogue. */
   driver: string;
   /**
-   * The MAME driver to run, when it is not `driver`: a second entry for the same
-   * game with other controls shares its core, ROM and lobby picture (T76).
+   * "phone": played alone on a phone or tablet, the game is steered with fingers
+   * on the screen (T76). On a computer and online it has the usual controls.
    */
-  machine?: string;
-  /**
-   * "touch": a one-player game steered with fingers on the screen (T76).
-   * "phone": the same when it is played alone on a phone or tablet; on a
-   * computer and online it has the usual controls (T77).
-   */
-  controls?: "touch" | "phone";
+  controls?: "phone";
   title: string;
   /** Short description for the lobby, e.g. "Vertical shooter" (T59). */
   genre?: string;

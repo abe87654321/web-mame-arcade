@@ -40,4 +40,4 @@ flowchart TB
 ```
 
 ## Out of scope for v1
-User-uploaded ROMs, mobile touch controls (except Raiden Touch, T76), online play for drivers without `MACHINE_SUPPORTS_SAVE`.
+User-uploaded ROMs, mobile touch controls (except in Raiden, T76), online play for drivers without `MACHINE_SUPPORTS_SAVE`.

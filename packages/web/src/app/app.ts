@@ -177,7 +177,7 @@ export interface AppEnv {
   screen?: HTMLCanvasElement;
   /** Shows the touch controls over the game (T76); set by `startApp`. */
   touchScreen?: TouchScreen;
-  /** The device is worked with fingers: a phone or tablet (T77). */
+  /** The device is worked with fingers: a phone or tablet (T76). */
   touchDevice?: () => boolean;
   /** LiveKit room factory for the A/V fallback (T41); set by `startApp`. */
   liveKit?: LiveKitFactory;
@@ -768,12 +768,10 @@ export function createApp(deps: AppDeps): AppController {
     // Controls panel (T12): assign a keyboard/gamepad per player and rebind
     // keys. Present on every play route; re-rendered after any in-panel action.
     const inputSetup = deps.env.inputSetup;
-    const byTouch =
-      entry.controls === "touch" ||
-      (entry.controls === "phone" && deps.env.touchDevice?.() === true);
+    const byTouch = entry.controls === "phone" && deps.env.touchDevice?.() === true;
     const touchMap =
       byTouch && route.kind === "play" && !route.room
-        ? TOUCH_GAMES[entry.machine ?? entry.driver]
+        ? TOUCH_GAMES[entry.driver]
         : undefined;
     const touchScreen = touchMap ? deps.env.touchScreen : undefined;
     // The picture leaves room for the thumb, so it must have its size before boot.
@@ -1278,7 +1276,7 @@ function createPicturePainter(container: HTMLElement, doc: Document) {
 /** Default core loader: fixed args, ROM mounted under `-rompath`. */
 function browserCoreLoader(entry: GameEntry, options: LoadCoreOptions): Promise<Core> {
   const romPath = "/roms";
-  const driver = entry.machine ?? entry.driver;
+  const driver = entry.driver;
   const sessionPath = "/session";
   return loadBrowserCore({
     coreBaseUrl: coreDirUrl(entry),

@@ -38,9 +38,8 @@ function parseEntry(value: unknown): GameEntry {
   const e = value as Record<string, unknown>;
 
   const driver = asNonEmptyString(e.driver, "driver");
-  const machine = e.machine === undefined ? undefined : asNonEmptyString(e.machine, "machine");
   const controls = e.controls;
-  if (controls !== undefined && controls !== "touch" && controls !== "phone") fail("bad controls");
+  if (controls !== undefined && controls !== "phone") fail("bad controls");
   const title = asNonEmptyString(e.title, "title");
   const genre = e.genre === undefined ? undefined : asNonEmptyString(e.genre, "genre");
   const art = e.art === undefined ? undefined : asNonEmptyString(e.art, "art");
@@ -85,7 +84,6 @@ function parseEntry(value: unknown): GameEntry {
 
   return {
     driver,
-    ...(machine !== undefined ? { machine } : {}),
     ...(controls !== undefined ? { controls } : {}),
     title,
     ...(genre !== undefined ? { genre } : {}),

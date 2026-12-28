@@ -360,14 +360,11 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   the save state, so Gridlee drifted after a load. The bug predates the rebuilt cores of T73. `tigerh` also takes
   turns, but reads both sticks on either turn, so it is unchanged. Evidence: `e2e/own-controls.e2e.ts` (new) fails
   on the T73 cores and passes on the new ones for all three. Docs: 02, input-packet. Depends: T63, T73.
-- [x] **T76 Raiden Touch: one player on a phone** – a separate lobby entry for Raiden, steered with fingers: drag or tap
-  to move, a second finger for a bomb, automatic fire, and a Config menu with Coin, Start, enemy speed, sensitivity, the ship's
-  top speed and auto continue. A tap never starts a game.
-  The existing Raiden is unchanged, and no core was rebuilt. Docs: 02 ("Touch controls"). Depends: T13, T59.
+- [x] **T76 Raiden with fingers on a phone** – Raiden, played alone on a phone or tablet, is steered with fingers: drag or
+  tap to move, a second finger for a bomb, automatic fire, and a Config menu with Coin, Start, enemy speed, sensitivity,
+  the ship's top speed and auto continue. On a computer and online it is unchanged, and no core was rebuilt.
+  Docs: 02 ("Touch controls"). Depends: T13, T59.
   Test: `pnpm --filter @wma/e2e test:e2e touch.e2e.ts` (real core and ROM, emulated phone). Not run: a real phone.
-- [x] **T77 Touch controls in Raiden itself** – Raiden, played alone on a phone or tablet, has the controls and the Config
-  menu of Raiden Touch (`controls: "phone"` in the catalogue). On a computer and online it is unchanged. No core was
-  rebuilt. Docs: 02 ("Touch controls"). Depends: T76.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

@@ -124,11 +124,9 @@ describe("parseCatalogue", () => {
     expect(parsed[0]?.extraRomZips).toEqual(extra);
   });
 
-  it("accepts another entry for the same machine, and rejects unknown controls", () => {
-    const parsed = parseCatalogue([valid({ machine: "raiden", controls: "touch" })]);
-    expect(parsed[0]).toMatchObject({ machine: "raiden", controls: "touch" });
+  it("accepts phone controls and rejects unknown ones (T76)", () => {
+    expect(parseCatalogue([valid({ controls: "phone" })])[0]?.controls).toBe("phone");
     expect(() => parseCatalogue([valid({ controls: "mouse" })])).toThrow(/controls/);
-    expect(() => parseCatalogue([valid({ machine: "" })])).toThrow(/machine/);
   });
 
   it("rejects a malformed extraRomZips entry", () => {
@@ -156,7 +154,6 @@ describe("committed catalogue (packages/web/public/games.json)", () => {
       "gridlee",
       "twinbee",
       "raiden",
-      "raidentouch",
       "raiden2",
       "twincobr",
       "commando",
@@ -186,20 +183,12 @@ describe("committed catalogue (packages/web/public/games.json)", () => {
     expect(findGame(games, "gridlee")?.romLicensed).toBe(true);
   });
 
-  it("runs Raiden Touch on Raiden's own core and ROM (T76)", () => {
-    const raiden = findGame(games, "raiden")!;
-    const touch = findGame(games, "raidentouch")!;
-    // Raiden itself has them too, when it is played alone on a phone (T77).
-    expect(raiden).toMatchObject({ controls: "phone", maxPlayers: 2, netplayMode: "rollback" });
-    expect(touch).toMatchObject({
-      machine: "raiden",
-      controls: "touch",
-      maxPlayers: 1,
-      netplayMode: "none",
+  it("gives Raiden the phone controls, and keeps it a two-player online game (T76)", () => {
+    expect(findGame(games, "raiden")).toMatchObject({
+      controls: "phone",
+      maxPlayers: 2,
+      netplayMode: "rollback",
     });
-    for (const field of ["coreVersion", "mameCommit", "romHash", "coreBaseUrl", "romZipUrl"] as const) {
-      expect(touch[field]).toBe(raiden[field]);
-    }
   });
 
   it("catalogues twincobr as lockstep (T62: DSP and CRTC reloads patched)", () => {

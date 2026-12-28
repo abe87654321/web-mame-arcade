@@ -1,5 +1,5 @@
 /**
- * Raiden Touch on an emulated phone (T76), with the real core and ROM: Coin and
+ * Raiden on an emulated phone (T76), with the real core and ROM: Coin and
  * Start in the Config menu start a game and a tap does not, a tap and a drag move
  * the ship to the right place on the screen, a second finger drops one bomb
  * without moving it, the enemies can be slowed without the player, and a lost game continues.
@@ -16,7 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const games = JSON.parse(
   readFileSync(resolve(here, "../packages/web/public/games.json"), "utf8"),
 ) as { driver: string; coreVersion: string }[];
-const version = games.find((game) => game.driver === "raidentouch")!.coreVersion;
+const version = games.find((game) => game.driver === "raiden")!.coreVersion;
 
 interface PlayWindow {
   __WMA_CORE__: {
@@ -35,8 +35,8 @@ test.beforeEach(() => {
 });
 
 /** Start a game from the Config menu. */
-async function start(page: Page, driver = "raidentouch") {
-  await page.goto(`/#/game/${driver}`);
+async function start(page: Page) {
+  await page.goto("/#/game/raiden");
   await page.locator(".touch-layer").waitFor({ state: "attached", timeout: 120_000 });
 
   const cdp = await page.context().newCDPSession(page);
@@ -110,7 +110,7 @@ async function play(page: Page) {
   return { send, ship, px, close };
 }
 
-test("raidentouch: a phone player starts, moves and bombs with fingers", async ({ page }) => {
+test("raiden: a phone player starts, moves and bombs with fingers", async ({ page }) => {
   const { send, ship, px, close } = await play(page);
 
   // The finger is below the picture; only the distance it moves counts.
@@ -136,7 +136,7 @@ test("raidentouch: a phone player starts, moves and bombs with fingers", async (
   await send("touchEnd", []);
 });
 
-test("raidentouch: slow enemies do not slow the player", async ({ page }) => {
+test("raiden: slow enemies do not slow the player", async ({ page }) => {
   const { send, px } = await play(page);
   /** Drag up for two thirds of a second: how far the ship and the ground move. */
   const drag = async (): Promise<{ ship: number; ground: number }> => {
@@ -172,7 +172,7 @@ test("raidentouch: slow enemies do not slow the player", async ({ page }) => {
   expect(slow.ground).toBeLessThan(14);
 });
 
-test("raidentouch: a lost game continues by itself", async ({ page }) => {
+test("raiden: a lost game continues by itself", async ({ page }) => {
   await start(page);
   const game = page.locator(".touch-game");
   // Nobody steers, so all the ships are soon lost.
@@ -181,14 +181,10 @@ test("raidentouch: a lost game continues by itself", async ({ page }) => {
   await expect(game).toHaveClass(/playing/, { timeout: 30_000 });
 });
 
-test("raiden: played alone on a phone it has the touch controls (T77)", async ({ page }) => {
-  await start(page, "raiden");
-});
-
 test.describe("on a computer", () => {
   test.use({ viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false });
 
-  test("raiden: keeps its usual controls (T77)", async ({ page }) => {
+  test("raiden: keeps its usual controls", async ({ page }) => {
     await page.goto("/#/game/raiden");
     await page.locator("#canvas.screen").waitFor({ state: "attached", timeout: 60_000 });
     await expect(page.getByRole("button", { name: "Controls" })).toBeVisible();

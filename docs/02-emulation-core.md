@@ -140,10 +140,8 @@ were assumed but only wired into the build here — the T11 tests use fakes, so 
 the check.
 
 ## Touch controls (T76)
-Raiden Touch (`raidentouch`) is a second catalogue entry for the `raiden` machine: `machine` names the MAME driver,
-so both share one core, ROM and picture, and `controls: "touch"` selects the touch page. It is for one player, alone.
-- `controls: "phone"` (Raiden, T77) selects the same page when the game is played alone and the device's main pointer is
-  a finger. Computers and online matches keep the usual controls.
+A game with `controls: "phone"` in the catalogue (Raiden) opens the touch page when it is played alone and the device's
+main pointer is a finger. Computers and online matches keep the usual controls. The core and ROM are the same.
 - `input/touch.ts` turns fingers into directions and bombs: drag moves the ship by the distance the finger moves, a
   tap sends it to that point, a second finger drops one bomb and holds the ship still. It has no DOM and no clock.
 - `app/touch-game.ts` arms the core like a match and steps it itself. Before every frame it reads the ship's place

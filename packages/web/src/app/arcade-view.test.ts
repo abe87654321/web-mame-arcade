@@ -62,12 +62,6 @@ describe("lobby views (T59)", () => {
     }
   });
 
-  it("shows the same picture for another entry of the same game (T76)", () => {
-    const touch = { ...game, driver: "raidentouch", machine: "raiden" };
-    const [, face] = all(buildGames([touch], []), "screen-art")[0]!.children!;
-    expect(face?.attrs?.style).toContain('url("/static/faces/raiden.png")');
-  });
-
   it("gives a player rooms to join and a watcher rooms to watch", () => {
     expect(all(lobby(), "join")[0]?.attrs?.href).toBe("#/game/raiden/room/raiden-1");
     expect(all(lobby(), "watch")).toHaveLength(0);

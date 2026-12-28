@@ -246,11 +246,8 @@ describe("createApp", () => {
   it("runs a touch game frame by frame, with the touch controls over it (T76)", async () => {
     const touchGame: GameEntry = {
       ...entry,
-      driver: "raidentouch",
-      machine: "raiden",
-      controls: "touch",
-      netplayMode: "none",
-      maxPlayers: 1,
+      driver: "raiden",
+      controls: "phone",
     };
     const h = harness();
     const view = {
@@ -260,6 +257,7 @@ describe("createApp", () => {
     };
     const touchScreen = { prepare: vi.fn(), mount: vi.fn(() => view) };
     h.env.touchScreen = touchScreen;
+    h.env.touchDevice = () => true;
     const app = createApp({ env: h.env, games: [entry, touchGame], loadCore: h.loadCore });
 
     // Other games keep their keyboard and their own clock.
@@ -269,7 +267,7 @@ describe("createApp", () => {
     expect(h.loadCore).toHaveBeenLastCalledWith(entry, { netplay: false });
     expect(touchScreen.prepare).not.toHaveBeenCalled();
 
-    h.hash.value = "#/game/raidentouch";
+    h.hash.value = "#/game/raiden";
     h.fire();
     expect(touchScreen.prepare).toHaveBeenCalledOnce();
     await flush();
@@ -277,13 +275,13 @@ describe("createApp", () => {
     expect(touchScreen.mount).toHaveBeenCalledOnce();
     expect(h.status.textContent).toBe("");
 
-    h.hash.value = "#/lobby/raidentouch";
+    h.hash.value = "#/lobby/raiden";
     h.fire();
     expect(view.destroy).toHaveBeenCalledOnce();
     app.destroy();
   });
 
-  it("gives a phone game the touch controls only alone and on a phone (T77)", async () => {
+  it("gives a phone game the touch controls only alone and on a phone (T76)", async () => {
     const phoneGame: GameEntry = { ...entry, driver: "raiden", controls: "phone" };
     const open = async (phone: boolean, route: string) => {
       const h = harness();
