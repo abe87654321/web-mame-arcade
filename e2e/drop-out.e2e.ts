@@ -12,6 +12,8 @@ import { mintToken } from "./support/token";
 interface Boot {
   state: number;
   bytes: number;
+  /** Fill the state with noise, so that packing cannot shrink it (T72). */
+  noise?: boolean;
 }
 const testApp = (mode: string, boot: Boot): string => `
 import { startApp } from "/src/app/app.ts";
@@ -42,6 +44,9 @@ await startApp({
     },
     save: () => {
       const bytes = new Uint8Array(${boot.bytes});
+      for (let at = 0; ${boot.noise === true} && at < bytes.length; at += 65536) {
+        crypto.getRandomValues(bytes.subarray(at, at + 65536));
+      }
       bytes.set(new Uint8Array(new Uint32Array([game.state]).buffer));
       return bytes;
     },
@@ -339,9 +344,17 @@ for (const [driver, bytes] of [
 test("both are told when the relay refuses the state (T71)", async ({ browser }) => {
   test.setTimeout(120_000); // the guest first waits 10 s for a start state
   const bytes = 33 * 1024 * 1024; // over the relay's default limit
-  const alice = await open(browser, "alice", "refused-state", "lockstep", { state: 1, bytes });
+  const alice = await open(browser, "alice", "refused-state", "lockstep", {
+    state: 1,
+    bytes,
+    noise: true,
+  });
   await expect(alice.locator(".lobby-slot")).toHaveCount(1);
-  const bob = await open(browser, "bob", "refused-state", "lockstep", { state: 2, bytes });
+  const bob = await open(browser, "bob", "refused-state", "lockstep", {
+    state: 2,
+    bytes,
+    noise: true,
+  });
   const reasons: string[] = [];
   alice.on("console", (message) => {
     if (message.text().includes("resync-error")) reasons.push(message.text());

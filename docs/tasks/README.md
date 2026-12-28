@@ -336,6 +336,10 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   both players in play from about frames 1850 and 3500. The other cores
   built in October (gridlee, raiden, raiden2, commando, jackal, rygar, geminij, tigerh) lack the same fix and
   have not been rebuilt or tested again here. Not run: two separate machines. Docs: 03, 06. Depends: T25, T53.
+- [x] **T72 Music and game freezing every 5 s in Tank Force and TwinBee (bug)** – the host uploads its save state for
+  watchers every five seconds, watched or not. Theirs are 14.5 and 18.9 MB, and sending that froze the host's
+  page for 0.6-0.8 s; the other player waited too, and the sound ran dry. States are now gzipped and sent from a
+  worker. Measured in two pages with the real games. Docs: 03. Depends: T31, T70, T71.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is
