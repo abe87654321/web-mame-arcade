@@ -21,7 +21,11 @@ Relay implementation (T22): `packages/relay` runs on the pinned Node with native
 (`pnpm --filter @wma/relay start`; env `WMA_RELAY_SECRET`, `PORT` default 8787, `HOST`). It listens at
 `/ws` and verifies `room.join` tokens as HS256 JWTs. T22 uses the pure-JS `ws` server for
 testability; the `uWebSockets.js` swap and Redis pub/sub between relay processes are the T44
-scale-out work. nginx/TLS fronting is T42.
+scale-out work. nginx/TLS fronting is T42; it must allow request bodies as big as a snapshot
+(nginx: `client_max_body_size 32m`).
+
+Snapshots (T25, T71): save states up to `WMA_MAX_SNAPSHOT_BYTES` (default 32 MB) are kept in memory,
+the last 4 per room, until nobody plays in the room any more. Plan for up to 76 MB per twinbee room.
 
 Input log (T30): on `game.start` the relay opens an append-only log and appends every binary
 `input` frame; on the host's `game.end` it closes the log and writes the gzip(JSON) artifact

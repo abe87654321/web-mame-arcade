@@ -33,7 +33,15 @@ const livekit: LivekitConfig | undefined =
       }
     : undefined;
 
-const server = await createRelayServer({ verifier, port, host, livekit });
+// Raise this only for a game whose save state is over the default 32 MB (T71).
+const maxSnapshot = process.env.WMA_MAX_SNAPSHOT_BYTES;
+const maxSnapshotBytes = maxSnapshot ? Number(maxSnapshot) : undefined;
+if (maxSnapshotBytes !== undefined && !(maxSnapshotBytes > 0)) {
+  console.error("WMA_MAX_SNAPSHOT_BYTES must be a positive number of bytes");
+  process.exit(1);
+}
+
+const server = await createRelayServer({ verifier, port, host, livekit, maxSnapshotBytes });
 console.log(`relay listening on ws://${host}:${server.port}/ws`);
 
 let closing = false;

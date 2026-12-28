@@ -165,6 +165,12 @@ with **its own last stepped frame** (not the relay's, which lags), and everyone 
 blob, `core.load(bytes, frame)` + resyncs the lockstep to `frame + 1`. Log game + core version;
 repeated desyncs ⇒ remove the driver from online play.
 
+Both the start barrier and this recovery upload a whole save state, so the relay's size limit must be
+above the biggest state in the catalogue (T71): tankfrce is 14.5 MB, twinbee 18.9 MB, the limit 32 MB
+(`WMA_MAX_SNAPSHOT_BYTES`). A refused upload is logged by the relay as `snapshot-rejected`. When a
+desync is not repaired, both players see "Out of sync" on the room button: the host as soon as its
+upload fails, a guest after 5 s of desyncs without a snapshot.
+
 ## Late join / reconnect
 Joiner receives the latest host state + inputs since, then fast-forwards to live.
 

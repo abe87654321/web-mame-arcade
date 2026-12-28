@@ -8,7 +8,12 @@ import { mintToken } from "./support/token";
  *
  *   pnpm --filter @wma/e2e test:drop-out
  */
-const testApp = (mode: string): string => `
+/** The stand-in's state as its boot leaves it, and how many bytes `save` returns. */
+interface Boot {
+  state: number;
+  bytes: number;
+}
+const testApp = (mode: string, boot: Boot): string => `
 import { startApp } from "/src/app/app.ts";
 const entry = {
   driver: "pattern", title: "Pattern", coreVersion: "a".repeat(64),
@@ -16,7 +21,7 @@ const entry = {
   netplayMode: "${mode}", maxPlayers: 2, screen: "vertical", romLicensed: true,
   coreBaseUrl: "/none", romZipUrl: "/none",
 };
-const game = { state: 1, next: 0, states: {}, raf: 0 };
+const game = { state: ${boot.state}, next: 0, states: {}, raf: 0 };
 const count = () => { game.raf += 1; requestAnimationFrame(count); };
 count();
 window.game = game;
@@ -26,7 +31,7 @@ await startApp({
   loadCore: async () => (window.booted ? new Promise(() => {}) : (window.booted = true, {
     load: (bytes, frame) => {
       if (!bytes) return Promise.resolve();
-      game.state = new Uint32Array(bytes.slice().buffer)[0];
+      game.state = new Uint32Array(bytes.slice(0, 4).buffer)[0];
       game.next = (frame + 1) >>> 0;
     },
     step: (frame, inputs) => {
@@ -35,7 +40,11 @@ await startApp({
       game.next = frame + 1;
       game.states[frame] = game.state;
     },
-    save: () => new Uint8Array(new Uint32Array([game.state]).buffer),
+    save: () => {
+      const bytes = new Uint8Array(${boot.bytes});
+      bytes.set(new Uint8Array(new Uint32Array([game.state]).buffer));
+      return bytes;
+    },
     hash: () => game.state,
     readScore: () => 0, reset: () => {},
     // Like the real core: MAME binds JSMAME.exit too early, so calling it throws.
@@ -63,12 +72,18 @@ async function game(page: Page): Promise<Game> {
   }
 }
 
-async function open(browser: Browser, name: string, room: string, mode: string) {
+async function open(
+  browser: Browser,
+  name: string,
+  room: string,
+  mode: string,
+  boot: Boot = { state: 1, bytes: 4 },
+) {
   // A window of its own: a tab behind another one gets almost no animation frames.
   const page = await (await browser.newContext()).newPage();
   page.on("pageerror", (error) => console.log(`[${name}] ${String(error)}`));
   await page.route("**/src/main.ts*", (route) =>
-    route.fulfill({ contentType: "text/javascript", body: testApp(mode) }),
+    route.fulfill({ contentType: "text/javascript", body: testApp(mode, boot) }),
   );
   // Repeated runs may overlap, so each has rooms of its own.
   const id = `${room}-${test.info().repeatEachIndex}`;
@@ -282,6 +297,64 @@ test("F11 enters and leaves full screen every time", async ({ browser }) => {
     if (i === 1) await leaveFullScreen();
     else await alice.keyboard.press("F11");
     await expect.poll(full).toBeNull();
+  }
+  for (const context of browser.contexts()) await context.close();
+});
+
+// The save-state sizes of the two biggest games (core/spike/README.md, T28).
+for (const [driver, bytes] of [
+  ["tankfrce", 14_514_719],
+  ["twinbee", 18_917_002],
+] as const) {
+  test(`both play the same game with a state as big as ${driver}'s (T71)`, async ({ browser }) => {
+    const room = `big-state-${driver}`;
+    const alice = await open(browser, "alice", room, "lockstep", { state: 1, bytes });
+    await expect(alice.locator(".lobby-slot")).toHaveCount(1);
+    // Two real cores do not boot to the same bytes either (T53).
+    const bob = await open(browser, "bob", room, "lockstep", { state: 2, bytes });
+    const events: string[] = [];
+    for (const page of [alice, bob]) {
+      page.on("console", (message) => {
+        const event = /\[netplay\] (\S+)/.exec(message.text())?.[1];
+        if (event) events.push(event);
+      });
+    }
+    await bob.locator(".ready-toggle").click();
+    await alice.locator(".start-game").click();
+    // The guest gives up waiting for the boot state after 10 s.
+    await expect
+      .poll(async () => (await game(bob)).next, { timeout: 30_000 })
+      .toBeGreaterThan(240);
+    const [a, b] = [await game(alice), await game(bob)];
+    for (let f = 0; f < Math.min(a.next, b.next) - 20; f++) {
+      expect(b.states[f], `frame ${f} (${events.join(", ")})`).toBe(a.states[f]);
+    }
+    expect(events).toContain("boot-snapshot-applied");
+    expect(events).not.toContain("desync");
+    for (const page of [alice, bob]) await expect(page.locator(".sync-lost")).toHaveCount(0);
+    for (const context of browser.contexts()) await context.close();
+  });
+}
+
+test("both are told when the relay refuses the state (T71)", async ({ browser }) => {
+  test.setTimeout(120_000); // the guest first waits 10 s for a start state
+  const bytes = 33 * 1024 * 1024; // over the relay's default limit
+  const alice = await open(browser, "alice", "refused-state", "lockstep", { state: 1, bytes });
+  await expect(alice.locator(".lobby-slot")).toHaveCount(1);
+  const bob = await open(browser, "bob", "refused-state", "lockstep", { state: 2, bytes });
+  const reasons: string[] = [];
+  alice.on("console", (message) => {
+    if (message.text().includes("resync-error")) reasons.push(message.text());
+  });
+  await bob.locator(".ready-toggle").click();
+  await alice.locator(".start-game").click();
+  for (const page of [alice, bob]) {
+    await expect(page.locator(".lobby-menu")).toHaveText("Out of sync", { timeout: 40_000 });
+  }
+  expect(reasons[0]).toContain("snapshot upload failed: 413");
+  if (process.env.SHOTS) {
+    await bob.locator(".lobby-menu").click();
+    await bob.screenshot({ path: `${process.env.SHOTS}/out-of-sync.png` });
   }
   for (const context of browser.contexts()) await context.close();
 });

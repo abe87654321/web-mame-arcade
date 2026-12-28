@@ -25,6 +25,24 @@ export function snapshotUrl(relayUrl: string, blobUrl: string): string {
   return path ? httpBase(relayUrl) + path : blobUrl;
 }
 
+/** Hand a save state to the relay; returns the address others fetch it from. */
+export async function uploadRelaySnapshot(
+  relayUrl: string,
+  room: string,
+  state: Uint8Array,
+): Promise<string> {
+  const response = await fetch(
+    `${httpBase(relayUrl)}/rooms/${encodeURIComponent(room)}/snapshot`,
+    { method: "POST", body: state as unknown as BodyInit },
+  );
+  if (!response.ok) {
+    throw new Error(
+      `snapshot upload failed: ${response.status} ${await response.text()} (${state.length} bytes)`,
+    );
+  }
+  return ((await response.json()) as { url: string }).url;
+}
+
 /** Fetch a snapshot from the relay we are connected to. */
 export async function fetchRelaySnapshot(
   relayUrl: string,

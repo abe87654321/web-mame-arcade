@@ -44,6 +44,8 @@ const SECRET = "dev";
  * (gwar: 35, i.e. frame 2100).
  */
 const MIN_HASHES = Number(process.env.WMA_E2E_HASHES ?? 4);
+/** Time to reach them: a machine without a GPU runs two tabs at only 4-8 fps (T71). */
+const HASHES_TIMEOUT_MS = Math.max(300_000, MIN_HASHES * 15_000);
 
 interface GameEntry {
   driver: string;
@@ -160,6 +162,7 @@ function defineNetplaySuite(
     );
 
     test("two tabs replay distinct inputs and agree on every hash", async ({ browser }) => {
+      test.setTimeout(HASHES_TIMEOUT_MS + 300_000);
       const fixture = JSON.parse(readFileSync(fixturePath, "utf8")) as Fixture;
       const room = `e2e-${driver}-${Date.now().toString(36)}`;
       const context = await browser.newContext();
@@ -231,8 +234,8 @@ function defineNetplaySuite(
       ]);
 
       await Promise.all([
-        awaitHashes(p1, h1, MIN_HASHES, 300_000),
-        awaitHashes(p2, h2, MIN_HASHES, 300_000),
+        awaitHashes(p1, h1, MIN_HASHES, HASHES_TIMEOUT_MS),
+        awaitHashes(p2, h2, MIN_HASHES, HASHES_TIMEOUT_MS),
       ]).finally(() => {
         running = false;
       });
