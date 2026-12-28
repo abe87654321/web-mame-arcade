@@ -210,6 +210,15 @@ describe("buildLobby", () => {
     expect(opts.onToggleVideo).toHaveBeenLastCalledWith(false);
   });
 
+  it("says when the players no longer see the same game (T71)", () => {
+    const docked = { ...options(), docked: true };
+    const fine = buildLobby(state({ roomStatus: "playing" }), docked);
+    expect(find(fine, "sync-lost")).toBeUndefined();
+    const lost = buildLobby(state({ roomStatus: "playing", syncLost: true }), docked);
+    expect(find(lost, "lobby-menu")?.text).toBe("Out of sync");
+    expect(JSON.stringify(lost)).toContain("no longer see the same game");
+  });
+
   it("explains why sharing video did not work (T57)", () => {
     const opts = { ...options(), onToggleVideo: vi.fn() };
     const none = buildLobby(state({ roomStatus: "playing", videoError: "unavailable" }), opts);

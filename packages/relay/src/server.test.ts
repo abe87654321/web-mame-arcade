@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { type RawData } from "ws";
 import { decodeInput, encodeInput } from "@wma/protocol";
 import { gunzipInputLog } from "./input-log";
@@ -335,6 +335,60 @@ describe("createRelayServer", () => {
     it("400s an empty body", async () => {
       const response = await fetch(`${base()}/rooms/r/snapshot`, { method: "POST" });
       expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: "empty_snapshot" });
+    });
+
+    it("accepts the biggest save state in the catalogue (T71)", async () => {
+      const bytes = new Uint8Array(18_917_002).fill(7); // twinbee
+      const post = await fetch(`${base()}/rooms/r/snapshot`, { method: "POST", body: bytes });
+      expect(post.status).toBe(200);
+      const { url } = (await post.json()) as { url: string };
+      const stored = Buffer.from(await (await fetch(url)).arrayBuffer());
+      expect(stored.equals(bytes)).toBe(true);
+    });
+
+    it("answers and logs an oversized snapshot instead of hanging up (T71)", async () => {
+      const log = vi.fn();
+      const small = await createRelayServer({
+        port: 0,
+        verifier: fakeVerifier,
+        maxSnapshotBytes: 1000,
+        log,
+      });
+      try {
+        const response = await fetch(`http://127.0.0.1:${small.port}/rooms/r/snapshot`, {
+          method: "POST",
+          body: new Uint8Array(5_000_000),
+        });
+        const refused = { error: "snapshot_too_large", maxBytes: 1000 };
+        expect(response.status).toBe(413);
+        expect(response.headers.get("access-control-allow-origin")).toBe("*");
+        expect(await response.json()).toEqual(refused);
+        expect(log).toHaveBeenCalledWith("snapshot-rejected", { room: "r", ...refused });
+      } finally {
+        await small.close();
+      }
+    });
+
+    it("forgets a room's snapshots once nobody plays in it (T71)", async () => {
+      const alice = await client();
+      alice.send(join("alice"));
+      await alice.next();
+      const bob = await client();
+      bob.send(join("bob"));
+      await bob.next();
+      await alice.next();
+      const post = await fetch(`${base()}/rooms/r/snapshot`, {
+        method: "POST",
+        body: new Uint8Array([1]),
+      });
+      const { url } = (await post.json()) as { url: string };
+
+      bob.socket.close();
+      await alice.next();
+      expect((await fetch(url)).status).toBe(200);
+      alice.socket.close();
+      await expect.poll(async () => (await fetch(url)).status).toBe(404);
     });
   });
 

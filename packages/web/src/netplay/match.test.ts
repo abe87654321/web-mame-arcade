@@ -522,6 +522,62 @@ describe("createMatch", () => {
     match.close();
   });
 
+  it("tells the host at once when its recovery snapshot is refused (T71)", async () => {
+    const createSnapshot = vi.fn(async (): Promise<string> => {
+      throw new Error("413");
+    });
+    const { socket, match } = harness(0, { createSnapshot });
+    await flush();
+    socket.emitMessage(JSON.stringify(roomState(0, [0])));
+    await flush();
+    socket.emitMessage(JSON.stringify({ t: "game.start", startFrame: 0, inputDelay: 0 }));
+    await flush();
+    for (let i = 0; i < 61; i++) match.tick(0x01);
+    // The start snapshot failed too, but that alone need not split the game.
+    expect(match.lobby().syncLost).toBeUndefined();
+
+    socket.emitMessage(JSON.stringify({ t: "desync", frame: 60 }));
+    await flush();
+    expect(match.lobby().syncLost).toBe(true);
+
+    createSnapshot.mockResolvedValue("http://relay/rooms/r/snapshot/1");
+    socket.emitMessage(JSON.stringify({ t: "desync", frame: 120 }));
+    await flush();
+    expect(match.lobby().syncLost).toBeUndefined();
+    match.close();
+  });
+
+  it("tells a guest when desyncs go on without a repair (T71)", async () => {
+    let now = 0;
+    const { socket, match } = harness(0, { now: () => now });
+    await flush();
+    socket.emitMessage(JSON.stringify(roomState(1, [0, 1])));
+    await flush();
+    socket.emitMessage(JSON.stringify({ t: "game.start", startFrame: 0, inputDelay: 0 }));
+    await flush();
+    const send = async (message: object): Promise<void> => {
+      socket.emitMessage(JSON.stringify(message));
+      await flush();
+    };
+    await send({ t: "state.snapshot", frame: 0, blobUrl: "blob://boot" });
+
+    // Desyncs far apart were each repaired or passed: not a lost match.
+    await send({ t: "desync", frame: 60 });
+    now = 20_000;
+    await send({ t: "desync", frame: 1260 });
+    expect(match.lobby().syncLost).toBeUndefined();
+
+    for (let i = 1; i <= 5; i++) {
+      now += 1000;
+      await send({ t: "desync", frame: 1260 + i * 60 });
+      expect(match.lobby().syncLost).toBe(i === 5 ? true : undefined);
+    }
+
+    await send({ t: "state.snapshot", frame: 1600, blobUrl: "blob://repair" });
+    expect(match.lobby().syncLost).toBeUndefined();
+    match.close();
+  });
+
   it("fetches, loads and resumes from a host snapshot", async () => {
     const bytes = new Uint8Array([1, 2, 3]);
     const fetchSnapshot = vi.fn(async () => bytes);

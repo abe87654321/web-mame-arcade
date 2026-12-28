@@ -107,6 +107,10 @@ function hintText(state: LobbyState): string | undefined {
   return undefined;
 }
 
+/** The players see different games, and it could not be repaired (T71). */
+const SYNC_LOST_HINT =
+  "The players no longer see the same game, and it could not be repaired. Leave and open a new room. If it happens again, the server's log says why.";
+
 /** Why "Share video" did not work (T57). */
 function videoHint(state: LobbyState): string | undefined {
   switch (state.videoError) {
@@ -212,6 +216,9 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
       ...(actions.length > 0
         ? [{ tag: "div", className: "lobby-actions", children: actions }]
         : []),
+      ...(state.syncLost
+        ? [{ tag: "p", className: "lobby-hint sync-lost", text: SYNC_LOST_HINT }]
+        : []),
       ...(hint ? [{ tag: "p", className: "lobby-hint", text: hint }] : []),
       { tag: "div", className: "lobby-links", children: links },
     ],
@@ -228,8 +235,14 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
     children: [
       {
         tag: "button",
-        className: `lobby-menu ${state.paused ? "paused" : state.roomStatus}`,
-        text: options.menuOpen ? "Close" : state.paused ? "Paused" : statusText(state),
+        className: `lobby-menu ${state.syncLost ? "sync-lost" : state.paused ? "paused" : state.roomStatus}`,
+        text: options.menuOpen
+          ? "Close"
+          : state.syncLost
+            ? "Out of sync"
+            : state.paused
+              ? "Paused"
+              : statusText(state),
         onClick: options.onToggleMenu,
       },
       panel,

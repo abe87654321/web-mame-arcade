@@ -28,7 +28,7 @@ import type { PerfMeter, PerfSnapshot } from "./perf";
 import { createRollback, type RollbackDegradeReason } from "./rollback";
 import { createSession, type NetplaySession } from "./session";
 import { createScoreboard, isSampleDue, type ScoreRow } from "./scoreboard";
-import { fetchRelaySnapshot, httpBase } from "./snapshot-url";
+import { fetchRelaySnapshot, uploadRelaySnapshot } from "./snapshot-url";
 import type { NetplayConfig, RtcFactory, WebSocketFactory } from "./types";
 import type { VideoPublisher } from "./video";
 export type MatchStatus =
@@ -74,6 +74,11 @@ export interface LobbyState {
   videoError?: "unavailable" | "failed";
   /** The match is collaboratively paused (T29): any player paused the room. */
   paused: boolean;
+  /**
+   * The players see different games and no snapshot has repaired it (T71). Goes
+   * away once one does.
+   */
+  syncLost?: true;
 }
 
 /** Match identity the host announces with `game.set` (T30). */
@@ -216,6 +221,10 @@ interface RosterEntry {
 const DEFAULT_SNAPSHOT_INTERVAL_MS = 5000;
 /** Minimum gap between `input.request` resends while stalled (T31). */
 const RESYNC_INTERVAL_MS = 1000;
+/** Desyncs reported for this long without a repair mean it is not coming (T71). */
+const SYNC_LOST_MS = 5000;
+/** A desync this long after the last one is a new problem (T71). */
+const DESYNC_GAP_MS = 10_000;
 /** Minimum gap between dev-overlay metrics emissions (T28). */
 const DEFAULT_METRICS_INTERVAL_MS = 250;
 /** Minimum gap between DEV perf emissions (T54). */
@@ -276,15 +285,8 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
   const core = perf ? createTimedCore(deps.core, perf) : deps.core;
   const createSnapshot =
     deps.createSnapshot ??
-    (async (state: Uint8Array): Promise<string> => {
-      const url = `${httpBase(deps.config.relayUrl)}/rooms/${encodeURIComponent(deps.config.room)}/snapshot`;
-      const response = await fetch(url, {
-        method: "POST",
-        body: state as unknown as BodyInit,
-      });
-      const body = (await response.json()) as { url: string };
-      return body.url;
-    });
+    ((state: Uint8Array) =>
+      uploadRelaySnapshot(deps.config.relayUrl, deps.config.room, state));
   const fetchSnapshot =
     deps.fetchSnapshot ??
     ((blobUrl: string) => fetchRelaySnapshot(deps.config.relayUrl, blobUrl));
@@ -356,12 +358,33 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
   /** Players that left the running match, and their first missing frame (T57). */
   const left = new Map<number, number>();
   let recoverySnapshotInFlight = false;
+  /** The unrepaired desyncs so far: when the first and the last arrived (T71). */
+  let desyncs: { first: number; last: number } | null = null;
+  let syncLost = false;
 
   function setStatus(next: MatchStatus): void {
     if (status === next) return;
     status = next;
     deps.onStatus?.(next);
     emitLobby();
+  }
+
+  function setSyncLost(next: boolean): void {
+    if (!next) desyncs = null;
+    if (syncLost === next) return;
+    syncLost = next;
+    emitLobby();
+  }
+
+  /**
+   * Every player hears each desync, so a guest too can tell that the host's
+   * snapshot never came (T71).
+   */
+  function noteDesync(): void {
+    const now = deps.now();
+    if (!desyncs || now - desyncs.last > DESYNC_GAP_MS) desyncs = { first: now, last: now };
+    desyncs.last = now;
+    if (now - desyncs.first >= SYNC_LOST_MS) setSyncLost(true);
   }
 
   /** The relay logs this match; also true for a guest who became the host (T57). */
@@ -494,6 +517,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       video: videoEnabled,
       ...(videoError ? { videoError } : {}),
       paused,
+      ...(syncLost ? { syncLost } : {}),
       players: roster.map((p) => ({
         slot: p.slot,
         name: p.name,
@@ -519,6 +543,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
     paused = false;
     relayPaused = false;
     lastAppliedSnapshotFrame = -1;
+    setSyncLost(false);
     // A fresh match starts with no live scores (T32).
     scoreboard.clear();
     lastScoreAt = null;
@@ -650,9 +675,14 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
         core.load(state, frame);
         active.resync(frame, state);
         requestInputs(frame + 1);
+        setSyncLost(false);
         log?.("resync-sent", { frame, reason });
       })
-      .catch((error) => log?.("resync-error", { frame, error: String(error) }))
+      .catch((error) => {
+        log?.("resync-error", { frame, error: String(error) });
+        // Everyone waits for this snapshot, so there is no need to wait and see.
+        if (reason === "desync" && !closed) setSyncLost(true);
+      })
       .finally(() => {
         recoverySnapshotInFlight = false;
       });
@@ -979,6 +1009,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       else holdEarlyInput(bytes);
     },
     onDesync: (message) => {
+      if (lockstep) noteDesync();
       // Only the host can answer; peers wait for its snapshot (docs/03). The
       // snapshot must be labelled with the host's *current* position at save
       // time, not the (older, latency-delayed) frame the relay flagged: the
@@ -1015,6 +1046,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
           // Going back dropped the others' inputs since this frame (T57).
           if (lockstep) requestInputs(message.frame + 1);
           lastAppliedSnapshotFrame = message.frame;
+          setSyncLost(false);
           log?.("resync-applied", { frame: message.frame });
         })
         .catch((error) => log?.("resync-error", { frame: message.frame, error: String(error) }));

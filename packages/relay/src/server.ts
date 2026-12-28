@@ -36,6 +36,8 @@ export interface RelayServerOptions {
   jobQueue?: JobQueue;
   /** LiveKit issuer config (T41); A/V is unavailable when omitted. */
   livekit?: LivekitConfig;
+  /** Largest snapshot accepted, in bytes (T71); default 32 MB. */
+  maxSnapshotBytes?: number;
   /** Clock for match metadata timestamps (T34); injectable for tests. */
   now?: () => number;
 }
@@ -54,8 +56,12 @@ const DEFAULT_PATH = "/ws";
  * of the match after 5-10 s and the others play on (T57).
  */
 const DEFAULT_HEARTBEAT_MS = 5_000;
-/** Hard cap on a single snapshot blob (T25); object storage is T30. */
-const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024;
+/**
+ * Hard cap on a single snapshot blob (T25); object storage is T30. A game whose
+ * state is bigger cannot be kept in step at all, so this must stay above the
+ * biggest one in the catalogue: twinbee, 18.9 MB (T71).
+ */
+const DEFAULT_MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024;
 /** Recent snapshots kept per room so a superseded blob URL still resolves (T25). */
 const MAX_SNAPSHOTS_PER_ROOM = 4;
 /**
@@ -80,6 +86,7 @@ export function shouldDropFanout(
 
 export function createRelayServer(options: RelayServerOptions): Promise<RelayServer> {
   const path = options.path ?? DEFAULT_PATH;
+  const maxSnapshotBytes = options.maxSnapshotBytes ?? DEFAULT_MAX_SNAPSHOT_BYTES;
   const heartbeatMs = options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
   const logger =
     options.log ??
@@ -133,15 +140,28 @@ export function createRelayServer(options: RelayServerOptions): Promise<RelaySer
   // on the WS message (RoomManager.snapshotForResync).
   const snapshots = new Map<string, { id: string; bytes: Buffer }[]>();
 
-  function readBody(request: IncomingMessage): Promise<Buffer> {
+  /** Snapshots of a room nobody plays in any more are only a memory leak (T71). */
+  function dropUnusedSnapshots(): void {
+    const open = new Set(relay.rooms().map((room) => room.room));
+    for (const room of snapshots.keys()) {
+      if (!open.has(room)) snapshots.delete(room);
+    }
+  }
+
+  /**
+   * The request body, or null when it is over the cap. The rest of an oversized
+   * body is read and thrown away: closing the connection instead would show the
+   * browser a network error in place of our answer (T71).
+   */
+  function readBody(request: IncomingMessage): Promise<Buffer | null> {
     return new Promise((resolve, reject) => {
-      const chunks: Buffer[] = [];
+      let chunks: Buffer[] = [];
       let total = 0;
       request.on("data", (chunk: Buffer) => {
         total += chunk.length;
-        if (total > MAX_SNAPSHOT_BYTES) {
-          reject(new Error("too_large"));
-          request.destroy();
+        if (total > maxSnapshotBytes) {
+          chunks = [];
+          resolve(null);
           return;
         }
         chunks.push(chunk);
@@ -209,17 +229,26 @@ export function createRelayServer(options: RelayServerOptions): Promise<RelaySer
 
     if (request.method === "POST" && post) {
       const room = decodeURIComponent(post[1]!);
-      let body: Buffer;
+      const refuse = (status: number, error: string): void => {
+        // Without its snapshots a match cannot be kept in step, so the relay's
+        // log must say why (T71).
+        logger("snapshot-rejected", { room, error, maxBytes: maxSnapshotBytes });
+        response.writeHead(status, { ...cors, "content-type": "application/json" });
+        response.end(JSON.stringify({ error, maxBytes: maxSnapshotBytes }));
+      };
+      let body: Buffer | null;
       try {
         body = await readBody(request);
       } catch {
-        response.writeHead(413, { ...cors, "content-type": "text/plain" });
-        response.end("snapshot too large");
+        refuse(400, "upload_aborted");
+        return;
+      }
+      if (body === null) {
+        refuse(413, "snapshot_too_large");
         return;
       }
       if (body.length === 0) {
-        response.writeHead(400, { ...cors, "content-type": "text/plain" });
-        response.end("empty snapshot");
+        refuse(400, "empty_snapshot");
         return;
       }
       const id = randomUUID();
@@ -329,6 +358,7 @@ export function createRelayServer(options: RelayServerOptions): Promise<RelaySer
     socket.on("close", () => {
       sockets.delete(connectionId);
       dispatch(relay.leave(connectionId));
+      dropUnusedSnapshots();
     });
 
     socket.on("pong", () => alive.set(socket, true));
