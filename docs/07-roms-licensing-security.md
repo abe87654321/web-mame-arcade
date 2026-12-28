@@ -8,6 +8,11 @@
   `/roms/<driver>.zip` from that directory (see `packages/web/vite.config.ts`), and their
   `games.json` entries are marked `romLicensed: false`. Public release of these titles still needs
   signed short-lived URLs (option C) or server-side emulation (option A).
+- **Lobby faces** (T68): a picture of a commercial game is its maker's artwork, so it is treated like the ROM:
+  only in the gitignored `packages/web/public/static/faces/<driver>.png`, **never committed**. Without one the
+  lobby shows the drawn picture from `pixel-art.ts`. To take one from your own ROM with desktop MAME, stop
+  the game at the moment you like: `mame raiden -rompath roms -nothrottle -seconds_to_run 4` leaves a
+  PNG in MAME's `snap/raiden/`; copy it there as `raiden.png`.
 - **Solo-only drivers:** a driver whose snapshots are not proven complete is catalogued
   `netplayMode: "none"` / `supportsSave: false`, so it cannot netplay or replay. None is today:
   `twincobr` was the last (T62). `gridlee` and `twinbee` are `lockstep`; the T46 scheduler fix

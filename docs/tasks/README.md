@@ -308,6 +308,9 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
 - [x] **T67 Ping and video times missing in a stream (bug)** – the panel dropped them whenever the strip beside
   the picture was under 260 px wide or 270 px high: on phones, and in full screen on a 1920x1080 desktop with
   a 4:3 game. They now stay, except where the strip has no line left. Docs: 04. Depends: T64.
+- [x] **T68 Real game faces in the lobby** – the lobby shows a picture taken from each game's own ROM, from the
+  gitignored `packages/web/public/static/faces/<driver>.png`, over the drawn one, which stays as the
+  fallback. Docs: 07 (how to take one). Depends: T59.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is
