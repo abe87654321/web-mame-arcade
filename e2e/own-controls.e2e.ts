@@ -1,5 +1,5 @@
 /**
- * Whose controls count in games where players take turns (T74,
+ * Whose controls count in games where players take turns (T75,
  * `0020-own-controls.patch`). As upright cabinets these boards read player one's
  * stick for both players, so online player two could not move. Gridlee's trackball
  * was also read from the local keyboard, which moved it on one peer only.

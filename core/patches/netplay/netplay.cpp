@@ -62,7 +62,7 @@ std::vector<ioport_port *> s_ports;
 // these from the local keyboard, whose default keys (Z/X, N/M) are also our
 // default fire keys, so an unbound dial turns on one peer only and desyncs.
 // Trackballs (Gridlee) work the same way, one binding per axis, rolled by the
-// direction bits (T74).
+// direction bits (T75).
 struct dial_binding
 {
 	ioport_field *field;
@@ -130,7 +130,7 @@ std::pair<int, int> dial_bits(ioport_field &field)
 // board reads player one's controls for both of them, so player two's own are
 // dead. Its cocktail setting reads each player's controls on their turn, but also
 // turns the picture round for the player across the table. Online both sit
-// upright, so the drivers skip that while s_own_controls is set (T74). Turning the
+// upright, so the drivers skip that while s_own_controls is set (T75). Turning the
 // finished picture back instead gives Gridlee the wrong colours: it changes
 // palettes by screen line.
 constexpr char const *TURN_TAKING_DRIVERS[] = { "gridlee", "commando", "rygar" };

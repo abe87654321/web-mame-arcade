@@ -172,7 +172,7 @@ test("rotary dials are driven by the wire and carried in snapshots (T63)", () =>
   assert.match(load, /set_tracking_state\(state\)/);
 });
 
-test("turn-taking games read each player's own controls, picture upright (T74)", () => {
+test("turn-taking games read each player's own controls, picture upright (T75)", () => {
   const read = (name) => readFileSync(join(core, "patches", "netplay", name), "utf8");
   const source = read("netplay.cpp");
   assert.match(source, /TURN_TAKING_DRIVERS\[\] = \{ "gridlee", "commando", "rygar" \}/);

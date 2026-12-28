@@ -350,7 +350,7 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   (600 frames) and during play (300-600 frames, compared every 10); the two-tab run agrees on every hash to
   frame 2400 (`WMA_E2E_HASHES=40`; raiden in rollback). The input fixtures now start a game and play it. Not run:
   the October builds for comparison, two separate machines. Docs: 02. Depends: T62, T71.
-- [x] **T74 Player two cannot move in Gridlee, Commando and Rygar (bug)** – players take turns in these games, and an
+- [x] **T75 Player two cannot move in Gridlee, Commando and Rygar (bug)** – players take turns in these games, and an
   upright cabinet (MAME's default) reads player one's controls for both, so player two's were ignored. Gridlee's
   trackball was not on the wire at all: each page moved its own copy from the local keyboard, and the next resync
   put it back. An armed core now selects the board's cocktail setting, where each player uses their own controls on
