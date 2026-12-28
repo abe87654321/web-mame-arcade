@@ -104,7 +104,12 @@ as `netplay_patch` in `manifest.json`, tying a `core_hash` back to the exact sou
    inputs count. Mapping to MAME ioport fields is generic in C++ (`core/inputmap/<driver>.json` is a
    later, per-driver refinement). Rotary joysticks (`IPT_POSITIONAL`) are stepped by B5/B6 (T63,
    `0013-netplay-dial.patch`), and their position travels in the netplay snapshot because it lives in
-   `analog_field`, outside MAME's save buffer. Other analog types still read the local OSD.
+   `analog_field`, outside MAME's save buffer. Trackballs (Gridlee) are rolled by the direction bits in the same way
+   (T75). Other analog types still read the local OSD. In games where players take turns (`gridlee`,
+   `commando`, `rygar`) an upright board reads only player one's controls, so an armed core selects the
+   board's cocktail setting, where each player uses their own. The driver then skips
+   turning the picture round for player two
+   (`TURN_TAKING_DRIVERS` in `netplay.cpp`, `0020-own-controls.patch`). Solo play is unchanged.
 3. **State buffers** – `netplay_state_size()` + `netplay_save_state(ptr)` / `netplay_load_state(ptr)` on
    `save_manager::write_buffer/read_buffer` (a new `save_manager::buffer_size()` sizes the buffer).
    Save, load and hash first run any timer that is already due (T62): device resets leave temporary
