@@ -56,8 +56,8 @@ function harness(overrides: Partial<Parameters<typeof createViewer>[0]> = {}) {
     config,
     socketFactory: fakeSocketFactory(socket),
     now: () => 0,
-    bufferMs: 3000,
-    frameMs: 1000,
+    bufferMs: 60,
+    frameMs: 20,
     onStatus: (status) => statuses.push(status),
     ...overrides,
   });
@@ -84,12 +84,11 @@ describe("createViewer", () => {
     await flush();
 
     expect(viewer.status()).toBe("buffering");
-    // Both players, mask 0x10. bufferFrames = 3, so frames 0 and 1 are due at once.
+    // Both players, mask 0x10; the buffer is three frames.
     socket.emitMessage(bytes(0, 0, [0x10, 0x10, 0x10, 0x10, 0x10, 0x10]));
     socket.emitMessage(bytes(1, 0, [0x10, 0x10, 0x10, 0x10, 0x10, 0x10]));
 
-    viewer.tick(0);
-    viewer.tick(1000); // step frame 2
+    for (const now of [0, 20, 40]) viewer.tick(now);
     const inputs = [0x10, 0x10, 0, 0];
     expect(core.steps).toEqual([0, 1, 2].map((frame) => ({ frame, inputs })));
     expect(viewer.status()).toBe("playing");

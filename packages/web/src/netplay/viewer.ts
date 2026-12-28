@@ -2,8 +2,8 @@
  * Live viewer controller (T31). Unlike a player, a viewer runs no RTC mesh and
  * sends nothing: it joins the relay as a viewer, receives the match handshake
  * (`viewer.state`), loads the host's live-join snapshot (or boots at the start),
- * then replays the relayed input stream through a frozen core a fixed buffer
- * behind live (docs/04).
+ * then replays the relayed input stream through a frozen core a small, adaptive
+ * buffer behind live (docs/04).
  *
  * The controller owns no clock of its own: the caller drives `tick(now)` per
  * animation frame, and only the inputs the relay recorded ever reach the core,
@@ -37,7 +37,7 @@ export interface ViewerDeps {
   socketFactory: WebSocketFactory;
   /** Wall clock for the buffer cadence. */
   now: () => number;
-  /** Playback buffer in ms (docs/04: 2000-5000); default 3000. */
+  /** Playback buffer in ms while inputs arrive in time (docs/04); default 100. */
   bufferMs?: number;
   /** Emulated frame duration in ms; default 1000/60. */
   frameMs?: number;
@@ -74,7 +74,7 @@ export interface Viewer {
   close(): void;
 }
 
-const DEFAULT_BUFFER_MS = 3000;
+const DEFAULT_BUFFER_MS = 100;
 const DEFAULT_FRAME_MS = 1000 / 60;
 
 export function createViewer(deps: ViewerDeps): Viewer {

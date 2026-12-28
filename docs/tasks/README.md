@@ -296,6 +296,11 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
 - [x] **T64 Small picture for stream watchers (bug)** – the host sent its whole window, black bars included, so
   the game shrank again inside a watcher's screen, worst on a phone. The host's canvas now has the game's
   shape, and the stream and viewer panels stay off the picture. Docs: 04. Depends: T56, T58, T61.
+- [x] **T65 Watchers far behind the players** – someone watching an online match saw it a fixed 3 s (180 frames)
+  late, and never its last 3 s. The viewer now stays about 0.1 s behind, falls back only while inputs arrive
+  late, and plays a match to its end. In the room simulation (20 ms each way) it is 5-7 frames behind instead of
+  181-183. Stream watchers were measured too, at 2-3 frames; nothing there was worth changing. Docs: 04.
+  Depends: T31, T57, T61.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is
