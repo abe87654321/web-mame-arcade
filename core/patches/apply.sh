@@ -31,6 +31,7 @@ PATCHES=(
   0017-mc6845-postload.patch
   0018-ym2151-lfo-save.patch
   0019-gridlee-sound-save.patch
+  0020-own-controls.patch
 )
 
 # src-in-netplay-dir:destination-relative-to-mame

@@ -172,6 +172,23 @@ test("rotary dials are driven by the wire and carried in snapshots (T63)", () =>
   assert.match(load, /set_tracking_state\(state\)/);
 });
 
+test("turn-taking games read each player's own controls, picture upright (T74)", () => {
+  const read = (name) => readFileSync(join(core, "patches", "netplay", name), "utf8");
+  const source = read("netplay.cpp");
+  assert.match(source, /TURN_TAKING_DRIVERS\[\] = \{ "gridlee", "commando", "rygar" \}/);
+  // Selected before the first frame, while the machine is still frozen at boot.
+  const activate = source.slice(source.indexOf("void try_activate"), source.indexOf("void inject"));
+  assert.match(activate, /select_own_controls\(\*machine\);\n\ts_active = true/);
+  // Gridlee's trackball follows the direction bits, never the local keyboard.
+  assert.match(source, /case IPT_TRACKBALL_X:\s+return \{ 2, 3 \}/);
+  assert.match(source, /case IPT_TRACKBALL_Y:\s+return \{ 0, 1 \}/);
+  const patch = read("0020-own-controls.patch");
+  assert.match(patch, /if \(netplay_keep_upright\(\)\)\n\+\t\tstate = 0;/);
+  // Smoothing uses timing that is not in the save state.
+  assert.match(patch, /m_interpolate && !netplay_dial_bound\(m_field\)/);
+  assert.match(patch, /flip = m_cocktail_flip && !netplay_keep_upright\(\)/);
+});
+
 test("the Y8950 saves its ADPCM engine (T63)", () => {
   const patch = readFileSync(
     join(core, "patches", "netplay", "0014-y8950-save.patch"),

@@ -56,10 +56,13 @@ NETPLAY_API int      netplay_debug_state(uint8_t *out, int maxlen);
 
 // Internal hooks used by the patched emulation core (machine.cpp, ioport.cpp).
 bool netplay_input_active();
-// Rotary controls: true when the field is driven by the injected inputs (so the
+// Rotary controls and trackballs: true when the field is driven by the injected inputs (so the
 // local OSD must not be read), and whether a direction is held this frame.
 bool netplay_dial_bound(ioport_field const &field);
 bool netplay_dial_pressed(ioport_field const &field, bool increment);
+// Turn-taking games run as cocktail cabinets online, so that each player uses their
+// own controls; true when the driver must not turn the picture for player two.
+bool netplay_keep_upright();
 bool netplay_is_silent();
 void netplay_present_frame();
 uint32_t netplay_next_frame();
