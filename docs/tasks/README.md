@@ -315,6 +315,10 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   (re)connect until they pressed a key, the sound had no reserve against a slow game or late and lost packets,
   and rollback played the replayed frames again. Docs: 04. Depends: T40, T41, T56.
   Note: measured with a stand-in core; a run with a real core on several machines is still to do.
+- [x] **T70 Music out of tune after T69 (bug)** – T69 matched the sound to the game by playing it faster or slower,
+  which bent the pitch by up to a semitone each way whenever a match waited for the other player. It now
+  stretches time without touching the pitch. Measured in a real two-player Twin Cobra match. Docs: 04.
+  Depends: T69.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is
