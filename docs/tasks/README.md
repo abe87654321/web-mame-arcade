@@ -319,6 +319,34 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   which bent the pitch by up to a semitone each way whenever a match waited for the other player. It now
   stretches time without touching the pitch. Measured in a real two-player Twin Cobra match. Docs: 04.
   Depends: T69.
+- [ ] **T71 Snapshot uploads above 8 MB fail silently: drivers lose the boot barrier and all desync recovery (bug)** –
+  the relay caps a snapshot blob at 8 MB (`MAX_SNAPSHOT_BYTES`, `packages/relay/src/server.ts`), but tankfrce's
+  save state is 14.5 MB and twinbee's 18.9 MB (`core/spike/README.md`, T28 table). The state bytes travel only via
+  `POST /rooms/<room>/snapshot` (`state.snapshot` carries `frame` + `blobUrl`, nothing else), so for any driver
+  whose state exceeds the cap **every** upload — the T53 boot barrier and the T25/T29 recovery snapshots — is
+  rejected (413 `text/plain` after `readBody` destroys the request past 8 MB), and the client swallows the
+  failure: `createSnapshot` (`packages/web/src/netplay/match.ts`) does `await response.json()` without checking
+  `response.ok`, and both callers only log to the client console (`boot-sync-error` / `resync-error`) — invisible
+  to the player and to the relay log. Root cause confirmed by field evidence (relay logs + input logs, three
+  tankfrce matches; the 29 464-frame one is `tankfrce-06c2b4ad`): no `resync frame:0` at match start — present for
+  every other driver in the same relay sessions (geminij, twincobr, tigerh) — then `desync` at **every** 60-frame
+  hash check from frame 60 onward with **zero** `resync` events for the whole match: after the 10 s fail-open the
+  peer boots from its own (not bit-reproducible) state, so the cores diverge from frame ~0 and play different
+  games until someone leaves. The input logs (still on disk under `packages/relay/data/input-logs/`) show identical
+  `core_hash`/`rom_hash` in `meta` and both slots sending inputs throughout, ruling out stale-core and
+  frozen-peer variants. T53's flaky-run notes already record tankfrce failing the two-tab gate with this exact
+  60/120/180/240 signature; the post-T53 re-verification only re-ran gridlee/commando/jackal/rygar, so tankfrce
+  (and twinbee) never re-passed the gate — and structurally cannot, because the barrier itself cannot cross the
+  cap. Fix plan: (1) relay: raise `MAX_SNAPSHOT_BYTES` to 32 MB (largest catalogue state is twinbee at 18.9 MB;
+  snapshots are short-lived in-memory, 4 per room) with an env override, and answer oversize/empty with a JSON
+  error body; (2) client: `createSnapshot` checks `response.ok` and throws with status + body, and boot-barrier /
+  recovery failures must be surfaced — a match status in the UI, plus a client→relay event so the relay log
+  records them (if a new WS message is added, start in `packages/protocol/` + `docs/contracts/ws-messages.md`,
+  golden rule 2); (3) tests: relay server test for oversize → error body and for the new cap, client test that
+  `createSnapshot` rejects on a non-OK response, and add `tankfrce` + `twinbee` to the two-tab
+  `e2e/netplay.e2e.ts` driver gate, which must FAIL before the relay change and PASS after (run when the arcade
+  is free — the e2e squats 5173/8787); `e2e/save-integrity.e2e.ts` never touches the relay cap and stays as is.
+  Docs: 03, contracts/ws-messages. Depends: T25, T53.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is
