@@ -249,6 +249,8 @@ test("others watch a full stream, and a player who left comes back (T61)", async
     await leave(bob);
     await expect(host.locator(".viewer-slot")).toHaveCount(1);
     await bob.getByRole("link", { name: "Join" }).click();
+    // Chromium repaints a background tab about once a second, too rarely to time.
+    await bob.bringToFront();
     await expectMoving(bob);
     await measureDelay(bob, 1);
   }
