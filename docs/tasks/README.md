@@ -296,6 +296,10 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
 - [x] **T64 Small picture for stream watchers (bug)** – the host sent its whole window, black bars included, so
   the game shrank again inside a watcher's screen, worst on a phone. The host's canvas now has the game's
   shape, and the stream and viewer panels stay off the picture. Docs: 04. Depends: T56, T58, T61.
+- [x] **T66 Lighter stream video** – the host encoded its whole window for every guest and watcher, on the CPU.
+  Video is now sent at about twice the game's size, and as H.264 where the host's machine encodes that
+  faster. Docs: 04. Depends: T56, T64.
+  Note: measured without a graphics card and with a stand-in core; a run on real machines is still to do.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

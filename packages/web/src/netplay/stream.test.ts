@@ -55,6 +55,9 @@ class FakeStreamPc extends FakePeerConnection {
   }
 }
 
+const videoTrack = (width: number, height: number): MediaStreamTrack =>
+  ({ kind: "video", getSettings: () => ({ width, height }) }) as MediaStreamTrack;
+
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
@@ -76,7 +79,7 @@ function harness(overrides: Partial<StreamDeps> = {}) {
       return pc as unknown as StreamPeerConnection;
     },
     now: () => time,
-    getVideoTrack: () => ({ kind: "video" }) as MediaStreamTrack,
+    getVideoTrack: () => videoTrack(640, 480),
     getAudioTrack: () => null,
     onRole: (role) => roles.push(role),
     onState: (state) => states.push(state),
@@ -182,6 +185,90 @@ describe("createStream host", () => {
     expect(h.pcs[0]!.senders.audio!.track).toBe(audio);
   });
 
+  it("sends about twice the game's own size, whatever the host's window (T66)", async () => {
+    let size: [number, number] = [810, 1080];
+    const h = harness({
+      getVideoTrack: () =>
+        ({
+          kind: "video",
+          getSettings: () => ({ width: size[0], height: size[1] }),
+        }) as MediaStreamTrack,
+    });
+    await h.room(0, [0, 1]);
+    h.pcs[0]!.dataChannels[0]!.open();
+    await flush();
+    const scale = () => h.pcs[0]!.senders.video!.params.encodings[0]!.scaleResolutionDownBy;
+    expect(scale()).toBe(810 / 480);
+
+    // The host's window changes; a small one is never blown up.
+    for (const [next, want] of [
+      [[1440, 1080], 1080 / 480],
+      [[320, 240], 1],
+    ] as [[number, number], number][]) {
+      size = next;
+      h.advance(1000);
+      h.stream.tick(0);
+      await flush();
+      expect(scale()).toBe(want);
+    }
+  });
+
+  describe("codec (T66)", () => {
+    const VP8 = { mimeType: "video/VP8", clockRate: 90000 };
+    const H264 = { mimeType: "video/H264", clockRate: 90000, sdpFmtpLine: "packetization-mode=1" };
+
+    /** A host whose encoder needs the given ms per frame, run for 15 seconds. */
+    async function host(cost: { VP8: number; H264: number }, codecs = [VP8, H264]) {
+      const h = harness();
+      await h.room(0, [0, 1]);
+      const pc = h.pcs[0]!;
+      const sender = pc.senders.video!;
+      sender.params = { ...sender.params, codecs } as RTCRtpSendParameters;
+      const codec = () =>
+        (sender.params.encodings[0] as { codec?: RTCRtpCodec }).codec?.mimeType ?? "video/VP8";
+      let frames = 0;
+      let seconds = 0;
+      pc.getStats = async () => ({
+        forEach: (cb: (report: Record<string, unknown>) => void) => {
+          cb({ type: "outbound-rtp", kind: "video", codecId: "c", framesEncoded: frames, totalEncodeTime: seconds });
+          cb({ type: "codec", id: "c", mimeType: codec() });
+        },
+      });
+      const used = new Set<string>();
+      pc.dataChannels[0]!.open();
+      for (let i = 0; i < 15; i++) {
+        frames += 60;
+        seconds += (60 * (codec() === "video/H264" ? cost.H264 : cost.VP8)) / 1000;
+        used.add(codec());
+        h.advance(1000);
+        h.stream.tick(0);
+        await flush();
+      }
+      return { used: [...used], codec: codec() };
+    }
+
+    it("keeps H.264 where it encodes faster", async () => {
+      expect(await host({ VP8: 8, H264: 3 })).toEqual({
+        used: ["video/VP8", "video/H264"],
+        codec: "video/H264",
+      });
+    });
+
+    it("goes back when it does not", async () => {
+      expect(await host({ VP8: 4, H264: 9 })).toEqual({
+        used: ["video/VP8", "video/H264"],
+        codec: "video/VP8",
+      });
+    });
+
+    it("never tries what the guest cannot decode", async () => {
+      expect(await host({ VP8: 8, H264: 3 }, [VP8])).toEqual({
+        used: ["video/VP8"],
+        codec: "video/VP8",
+      });
+    });
+  });
+
   it("ignores an answer to an offer it has replaced", async () => {
     const h = harness();
     await h.room(0, [0, 1]);
@@ -238,7 +325,7 @@ describe("createStream guest", () => {
   it("shows the host's tracks unbuffered and sends its buttons", async () => {
     const { h, onTrack } = await connected();
     const receiver = { jitterBufferTarget: null, playoutDelayHint: null };
-    const track = { kind: "video" } as MediaStreamTrack;
+    const track = videoTrack(640, 480);
     h.pcs[0]!.ontrack?.({ track, receiver });
     expect(receiver).toEqual({ jitterBufferTarget: 0, playoutDelayHint: 0 });
     expect(onTrack).toHaveBeenCalledWith(track);
@@ -314,7 +401,7 @@ describe("createStream watchers (T61)", () => {
     expect(h.roles).toEqual(["watcher"]);
     expect(asks(h)).toEqual([0]);
     await h.receive(offer(0));
-    h.pcs[0]!.ontrack?.({ track: { kind: "video" } as MediaStreamTrack, receiver: {} });
+    h.pcs[0]!.ontrack?.({ track: videoTrack(640, 480), receiver: {} });
     expect(h.stream.state()).toMatchObject({ role: "watcher", status: "playing", full: false });
 
     await h.room(null, []);
@@ -345,7 +432,7 @@ describe("createStream watchers (T61)", () => {
     h.stream.tick(0);
     expect(asks(h)).toEqual([0, 0]);
     await h.receive(offer(0));
-    h.pcs[0]!.ontrack?.({ track: { kind: "video" } as MediaStreamTrack, receiver: {} });
+    h.pcs[0]!.ontrack?.({ track: videoTrack(640, 480), receiver: {} });
     h.advance(5000);
     h.stream.tick(0);
     expect(asks(h)).toEqual([0, 0]);
@@ -382,7 +469,7 @@ describe("createGuestInput", () => {
 });
 
 describe("PyroWave picture", () => {
-  const video = { kind: "video" } as MediaStreamTrack;
+  const video = videoTrack(640, 480);
   function fakePicture() {
     const limits: number[] = [];
     return {

@@ -290,6 +290,10 @@ test("a watcher's screen is filled by the game, not by the host's window (T64)",
     });
     expect(Math.abs(picture.width / picture.height - 3 / 4)).toBeLessThan(0.02);
     expect(picture[fill]).toBeGreaterThan(viewport[fill] - 4);
+    // The host's canvas is 540x720; only about twice the game's size is sent (T66).
+    await expect
+      .poll(() => page.evaluate(() => document.querySelector("video")!.videoWidth))
+      .toBeLessThanOrEqual(480);
     expect(panel.right <= picture.left || panel.bottom <= picture.top).toBe(true);
     await expect(page.locator(".leave")).toBeInViewport();
     await context.close();

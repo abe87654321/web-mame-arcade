@@ -43,6 +43,15 @@
 - **Picture shape (T64):** the host sends its canvas, and MAME fills a canvas with black around the game. So
   the host's canvas takes the game's shape (`screen` in `games.json`), not the window's, and every guest and
   watcher fits just the game to its own screen. A game without `screen` still sends the whole window.
+- **Picture size and codec (T66):** the host's canvas is as large as its window, so ordinary video is sent
+  at no more than 480 pixels on its shorter side, about twice what arcade games draw. H.264 is what graphics
+  cards encode, but browsers do not reveal which chip they use, so for each guest and watcher the host times
+  VP8 and then H.264 on the live picture (about seven seconds in all) and keeps H.264 only when it needs at
+  least 10% less time per frame (`netplay/encoder-choice.ts`). The host's console logs the result as
+  `stream-codec`.
+  - A vertical game in a 1920x1080 host window with one guest and one watcher, no graphics card: 3-4 ms to
+    encode a frame instead of 9-10, 54-60 frames a second sent instead of 46-49, and a median button delay of
+    58-68 ms instead of 80-85. The smaller size alone gives most of that.
 - The host must keep its tab visible. There is no input log, so these games never reach the
   leaderboard.
 
