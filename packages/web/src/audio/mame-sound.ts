@@ -13,6 +13,8 @@ import workletUrl from "./sound-worklet?worker&url";
 /** MAME's `-samplerate` default, which every core runs with. */
 const MAME_RATE = 48_000;
 const RESUME_EVERY_MS = 1000;
+/** What an audio thread asks for at a time. */
+const PULL_FRAMES = 128;
 
 /** Where MAME looks for its sound functions; `window` in the browser. */
 export interface MameSoundScope {
@@ -63,8 +65,15 @@ export function createSoundOutput(win: Window & typeof globalThis): SoundOutput 
   function playOnMainThread(): void {
     const buffer = createSoundBuffer(MAME_RATE, context.sampleRate);
     const node = context.createScriptProcessor(1024, 0, 2);
-    node.onaudioprocess = ({ outputBuffer }) =>
-      buffer.pull(outputBuffer.getChannelData(0), outputBuffer.getChannelData(1));
+    node.onaudioprocess = ({ outputBuffer }) => {
+      const left = outputBuffer.getChannelData(0);
+      const right = outputBuffer.getChannelData(1);
+      // In the audio thread's small steps: the buffer stretches the sound once
+      // per step, and a slowed game needs that more often than once per 1024.
+      for (let at = 0; at < left.length; at += PULL_FRAMES) {
+        buffer.pull(left.subarray(at, at + PULL_FRAMES), right.subarray(at, at + PULL_FRAMES));
+      }
+    };
     node.connect(context.destination);
     send = (samples) => buffer.push(samples);
   }

@@ -1,8 +1,8 @@
 /**
- * Raiden Touch on an emulated phone (T76), with the real core and ROM: a tap
- * starts a game, a tap and a drag move the ship to the right place on the
- * screen, a second finger drops one bomb without moving it, and so does the
- * bomb button.
+ * Raiden Touch on an emulated phone (T76), with the real core and ROM: Coin and
+ * Start in the Config menu start a game and a tap does not, a tap and a drag move
+ * the ship to the right place on the screen, a second finger drops one bomb
+ * without moving it, the game speed can be changed, and a lost game continues.
  *
  * Needs the built `raiden` core and its ROM (both gitignored), so it is skipped
  * in CI. Run: pnpm --filter @wma/e2e test:e2e touch.e2e.ts
@@ -34,8 +34,8 @@ test.beforeEach(() => {
   );
 });
 
-/** Start a game with a tap and fly the ship to 95,195. */
-async function play(page: Page) {
+/** Start a game from the Config menu. */
+async function start(page: Page) {
   await page.goto("/#/game/raidentouch");
   await page.locator(".touch-layer").waitFor({ state: "attached", timeout: 120_000 });
 
@@ -77,8 +77,23 @@ async function play(page: Page) {
   const close = (value: number, wanted: number): void =>
     expect(Math.abs(value - wanted)).toBeLessThanOrEqual(2);
 
+  // Neither starts a game by itself: no credit goes in without the Coin button.
+  await tap(200, 300);
   await tap(200, 620);
+  await page.waitForTimeout(1500);
+  await expect(page.locator(".touch-hint strong")).toHaveText("Open Config and press Coin");
+  await page.getByRole("button", { name: "Config" }).tap();
+  await expect(page.getByRole("button", { name: "Start" })).toBeDisabled();
+  await page.getByRole("button", { name: "Coin" }).tap();
+  await expect(page.getByText("Credits: 1")).toBeVisible();
+  await page.getByRole("button", { name: "Start" }).tap();
   await page.locator(".touch-game.playing").waitFor({ state: "attached", timeout: 60_000 });
+  return { send, tap, ship, picture, px, close };
+}
+
+/** Start a game and fly the ship to 95,195. */
+async function play(page: Page) {
+  const { send, tap, ship, picture, px, close } = await start(page);
 
   // The ship cannot be steered until it has taken off, so tap until it obeys.
   // Everything after that is quick and near the bottom of the picture: the first
@@ -92,7 +107,7 @@ async function play(page: Page) {
     close(at.y, 195);
   }).toPass({ timeout: 60_000, intervals: [50] });
 
-  return { send, tap, ship, px, close };
+  return { send, ship, px, close };
 }
 
 test("raidentouch: a phone player starts, moves and bombs with fingers", async ({ page }) => {
@@ -121,11 +136,40 @@ test("raidentouch: a phone player starts, moves and bombs with fingers", async (
   await send("touchEnd", []);
 });
 
-test("raidentouch: the bomb button drops one bomb", async ({ page }) => {
-  const { tap, ship } = await play(page);
-  const before = await ship();
-  const button = (await page.locator(".touch-bomb").boundingBox())!;
-  await tap(button.x + button.width / 2, button.y + button.height / 2);
-  await page.waitForTimeout(300);
-  expect(await ship()).toEqual({ ...before, bombs: before.bombs - 1 });
+test("raidentouch: the game speed can be halved", async ({ page }) => {
+  await start(page);
+  /** Frames run in three seconds of play. */
+  const frames = () =>
+    page.evaluate(async () => {
+      const core = (window as unknown as { __WMA_CORE__: { step(...args: unknown[]): void } })
+        .__WMA_CORE__;
+      const step = core.step;
+      let count = 0;
+      core.step = function (...args) {
+        count += 1;
+        step.apply(this, args);
+      };
+      await new Promise((done) => setTimeout(done, 3000));
+      core.step = step;
+      return count;
+    });
+  const full = await frames();
+  await page.getByRole("button", { name: "Config" }).tap();
+  expect(await frames()).toBe(0);
+  await page.getByLabel("Game speed").fill("50");
+  await page.getByRole("button", { name: "Close" }).tap();
+  const half = await frames();
+  // A busy computer may miss some of the 180 frames, but not of the 90.
+  expect(full).toBeGreaterThan(140);
+  expect(half).toBeGreaterThan(83);
+  expect(half).toBeLessThan(97);
+});
+
+test("raidentouch: a lost game continues by itself", async ({ page }) => {
+  await start(page);
+  const game = page.locator(".touch-game");
+  // Nobody steers, so all the ships are soon lost.
+  await expect(game).not.toHaveClass(/playing/, { timeout: 90_000 });
+  await expect(page.locator(".touch-hint strong")).toHaveText("Continuing…");
+  await expect(game).toHaveClass(/playing/, { timeout: 30_000 });
 });

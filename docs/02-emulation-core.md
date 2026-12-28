@@ -146,7 +146,12 @@ so both share one core, ROM and picture, and `controls: "touch"` selects the tou
   tap sends it to that point, a second finger drops one bomb and holds the ship still. It has no DOM and no clock.
 - `app/touch-game.ts` arms the core like a match and steps it itself. Before every frame it reads the ship's place
   from work RAM (`readMemory`) and holds the stick towards the target, so the ship cannot fly faster than the game
-  allows: about 60 pixels a second sideways, on a picture 224 wide. It also fires, and turns a tap into coin + Start.
+  allows: about 60 pixels a second sideways, on a picture 224 wide. It also fires.
+- The Config menu (`app/touch-view.ts`) holds Coin, Start and the settings, and holds a running game still while it is
+  open. Start is pressed until the game runs. Auto continue inserts a coin if there is no credit and presses Start
+  when a game is lost.
+- Game speed (50-100%) only makes the pacer's frames longer. The sound is stretched and keeps its pitch
+  (`audio/sound-buffer.ts`).
 - Another game needs a `TouchGameMap`: the picture, where the ship can go, and how to read it from RAM.
 
 ## Browser wrapper (`web/src/core/`)

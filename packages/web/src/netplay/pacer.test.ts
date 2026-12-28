@@ -30,6 +30,25 @@ describe("createPacer", () => {
     }
   });
 
+  it("follows a speed that changes during the game", () => {
+    let t = 0;
+    let speed = 1;
+    const pacer = createPacer({ frameMs: () => 10 / speed, now: () => t, maxDebt: 2 });
+    const frames = (ms: number): number => {
+      let total = 0;
+      for (let i = 0; i < ms; i += 1) {
+        t += 1;
+        const due = pacer.due();
+        pacer.consume(due);
+        total += due;
+      }
+      return total;
+    };
+    expect(Math.abs(frames(1000) - 100)).toBeLessThanOrEqual(2);
+    speed = 0.5;
+    expect(Math.abs(frames(1000) - 50)).toBeLessThanOrEqual(2);
+  });
+
   it("bounds the backlog after a hitch and forgives it on a stall", () => {
     let t = 0;
     const pacer = createPacer({ frameMs: GAME_FRAME_MS, now: () => t, maxDebt: 2 });

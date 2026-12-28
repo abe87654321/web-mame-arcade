@@ -253,7 +253,11 @@ describe("createApp", () => {
       maxPlayers: 1,
     };
     const h = harness();
-    const view = { settings: { sensitivity: 1, speed: 1 }, show: vi.fn(), destroy: vi.fn() };
+    const view = {
+      settings: { gameSpeed: 1, sensitivity: 1, speed: 1, autoContinue: true },
+      show: vi.fn(),
+      destroy: vi.fn(),
+    };
     const touchScreen = { prepare: vi.fn(), mount: vi.fn(() => view) };
     h.env.touchScreen = touchScreen;
     const app = createApp({ env: h.env, games: [entry, touchGame], loadCore: h.loadCore });

@@ -1042,13 +1042,11 @@ export function createApp(deps: AppDeps): AppController {
         if (touchScreen && touchMap) {
           const view = touchScreen.mount({
             picture: touchMap.picture,
-            onDown: (id, at, time) => {
-              touch?.start();
-              controls.down(id, at, time);
-            },
+            onDown: (id, at, time) => controls.down(id, at, time),
             onMove: (id, at) => controls.move(id, at),
             onUp: (id, time, cancelled) => controls.up(id, time, cancelled),
-            onBomb: () => touch?.bomb(),
+            onCoin: () => touch?.coin(),
+            onStart: () => touch?.start(),
             onPause: (on) => touch?.pause(on),
           });
           const controls = createTouchControls({ ...touchMap, settings: () => view.settings });
@@ -1057,9 +1055,14 @@ export function createApp(deps: AppDeps): AppController {
             core,
             map: touchMap,
             controls,
-            pacer: createPacer({ frameMs: GAME_FRAME_MS, now: () => performance.now(), maxDebt: 2 }),
+            pacer: createPacer({
+              frameMs: () => GAME_FRAME_MS / view.settings.gameSpeed,
+              now: () => performance.now(),
+              maxDebt: 2,
+            }),
             now: () => performance.now(),
-            onPhase: view.show,
+            autoContinue: () => view.settings.autoContinue,
+            onChange: view.show,
             onButtons: (mask) => recorder?.buttons(mask),
           });
         }

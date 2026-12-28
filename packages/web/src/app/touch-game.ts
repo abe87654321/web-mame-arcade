@@ -16,6 +16,8 @@ export interface TouchGameState {
   playing: boolean;
   /** The ship in picture pixels, or null when there is none to steer. */
   ship: Point | null;
+  /** Games paid for and not started yet. */
+  credits: number;
 }
 
 export interface TouchGameMap {
@@ -52,6 +54,7 @@ const RAIDEN: TouchGameMap = {
         playing && (moving & 0xff) !== 0
           ? { x: signed(x - scrollX) - 16, y: 256 - signed(y - scrollY) }
           : null,
+      credits: words(0x404, 1)[0]! & 0xff,
     };
   },
 };
@@ -63,21 +66,20 @@ export type TouchPhase = "ready" | "starting" | "playing";
 
 /** Frames a button is held for the game to notice it. */
 const PRESS = 4;
-/** Between two presses of Start. */
-const START_EVERY = 30;
-/** Another coin when the first one came before the game was ready for it. */
-const COIN_EVERY = 300;
+/** Between two coins, and between two presses of Start. */
+const PRESS_EVERY = 30;
 const GIVE_UP = 1200;
-/** Taps right after a lost game were meant for the ship. */
+/** Let a lost game be seen before it continues by itself. */
 const AFTER_GAME = 90;
 
 export interface TouchGame {
   /** Run the frames that are due; `buttons` come from a keyboard or gamepad. */
   tick(buttons: number): void;
-  /** Insert a coin and press Start, unless a game is running. */
+  /** Insert a coin; one inserted while the game is held still goes in after. */
+  coin(): void;
+  /** Press Start until the game runs. Needs a coin first. */
   start(): void;
-  bomb(): void;
-  /** Hold the game still, e.g. while the settings are open. */
+  /** Hold a running game still, e.g. while the menu is open. */
   pause(on: boolean): void;
 }
 
@@ -87,7 +89,10 @@ export function createTouchGame(deps: {
   controls: TouchControls;
   pacer: Pacer;
   now: () => number;
-  onPhase: (phase: TouchPhase) => void;
+  /** The phase or the number of credits changed. */
+  onChange: (phase: TouchPhase, credits: number) => void;
+  /** Pay for and start the next game when one is lost. */
+  autoContinue: () => boolean;
   /** The buttons the game was given. */
   onButtons?: (mask: number) => void;
 }): TouchGame {
@@ -95,14 +100,23 @@ export function createTouchGame(deps: {
   let frame = 0;
   let phase: TouchPhase = "ready";
   /** Frames since the phase began. */
-  let age = AFTER_GAME;
+  let age = 0;
+  /** A game was just lost, so the next one may continue it. */
+  let lost = false;
   let bombFrames = 0;
   let paused = false;
+  /** In the game, and still to be inserted. */
+  let credits = 0;
+  let coins = 0;
+  /** The coin going in now, in frames, and whether the game has counted it. */
+  let coin: { age: number; counted: boolean } | null = null;
+
+  const report = (): void => deps.onChange(phase, credits + coins);
 
   const enter = (next: TouchPhase): void => {
     phase = next;
     age = 0;
-    deps.onPhase(next);
+    report();
   };
 
   const look = (): TouchGameState | null => {
@@ -115,18 +129,44 @@ export function createTouchGame(deps: {
     }
   };
 
+  /** The coin button for this frame. */
+  const insertCoins = (): number => {
+    // One that did not count, because the game was still loading, goes again.
+    if (coin && coin.age >= PRESS_EVERY) coin = null;
+    if (!coin && coins > 0) coin = { age: 0, counted: false };
+    if (!coin) return 0;
+    coin.age += 1;
+    return coin.age <= PRESS ? BUTTON_BITS.coin : 0;
+  };
+
   const run = (buttons: number): void => {
     const state = look();
     if (!state) return;
+    if (state.credits !== credits) {
+      if (coin && !coin.counted && state.credits > credits) {
+        coin.counted = true;
+        coins -= 1;
+      }
+      credits = state.credits;
+      report();
+    }
     if (state.playing !== (phase === "playing") && (state.playing || phase === "playing")) {
+      lost = !state.playing;
       enter(state.playing ? "playing" : "ready");
+    }
+    if (phase === "ready" && lost && age === AFTER_GAME && deps.autoContinue()) {
+      if (credits + coins === 0) coins = 1;
+      enter("starting");
     }
     let mask = buttons | controls.steer(state.ship, deps.now());
     if (controls.takeBomb() && state.ship) bombFrames = PRESS;
+    mask |= insertCoins();
     if (phase === "starting") {
-      if (age % COIN_EVERY < PRESS) mask |= BUTTON_BITS.coin;
-      else if (age % START_EVERY >= START_EVERY - PRESS) mask |= BUTTON_BITS.start;
-      if (age >= GIVE_UP) enter("ready");
+      if (coins === 0 && !coin && age % PRESS_EVERY >= PRESS_EVERY - PRESS) mask |= BUTTON_BITS.start;
+      if (age >= GIVE_UP) {
+        lost = false;
+        enter("ready");
+      }
     } else if (state.ship) {
       // Raiden fires once per press, so automatic fire is quick tapping.
       if (frame % 4 < 2) mask |= BUTTON_BITS.b1;
@@ -141,20 +181,23 @@ export function createTouchGame(deps: {
 
   return {
     tick(buttons) {
-      if (paused) return;
+      if (paused && phase === "playing") {
+        pacer.reset();
+        return;
+      }
       const due = pacer.due();
       for (let i = 0; i < due; i += 1) run(buttons);
       pacer.consume(due);
     },
-    start() {
-      if (phase === "ready" && age >= AFTER_GAME) enter("starting");
+    coin() {
+      coins += 1;
+      report();
     },
-    bomb() {
-      bombFrames = PRESS;
+    start() {
+      if (phase === "ready" && credits + coins > 0) enter("starting");
     },
     pause(on) {
       paused = on;
-      pacer.reset();
     },
   };
 }
