@@ -43,6 +43,13 @@
         /* 1-bit dithered dot field, layered over the warm header fill. */
         --dither-dots: radial-gradient(circle, rgba(210, 75, 31, 0.16) 0.9px, transparent 1.1px);
         --dither-size: 4px 4px;
+        /* Visible height: on phones 100vh also counts what the address bar hides. */
+        --screen-height: 100vh;
+      }
+      @supports (height: 100dvh) {
+        :root {
+          --screen-height: 100dvh;
+        }
       }
       html,
       body {
@@ -56,22 +63,37 @@
       #canvas {
         display: block;
         width: 100vw !important;
-        height: 100vh !important;
+        height: var(--screen-height) !important;
         object-fit: contain;
         image-rendering: pixelated;
+      }
+      /* A stream host sends this canvas to everyone. MAME fills the canvas with
+         black around the game, so give it the game's own shape (T64): otherwise a
+         watcher gets the host's window, with a smaller game inside it. */
+      #canvas.stream-source.vertical,
+      #canvas.stream-source.horizontal {
+        --ratio: 4 / 3;
+        position: fixed;
+        inset: 0;
+        margin: auto;
+        width: min(100vw, calc(var(--screen-height) * (var(--ratio)))) !important;
+        height: min(var(--screen-height), calc(100vw / (var(--ratio)))) !important;
+      }
+      #canvas.stream-source.vertical {
+        --ratio: 3 / 4;
       }
       /* A stream-play guest sees the host's picture instead (T56). */
       .stream-video {
         display: block;
         width: 100vw;
-        height: 100vh;
+        height: var(--screen-height);
         object-fit: contain;
       }
       .stream-picture {
         position: fixed;
         inset: 0;
         width: 100vw;
-        height: 100vh;
+        height: var(--screen-height);
         object-fit: contain;
         background: var(--canvas);
         image-rendering: pixelated;
@@ -907,7 +929,7 @@
         --ratio: 4 / 3;
         --picture-height: calc(100vw / (3 / 4));
         position: fixed;
-        width: max(0px, calc((100vw - 100vh * (var(--ratio))) / 2 - 12px));
+        width: max(0px, calc((100vw - var(--screen-height) * (var(--ratio))) / 2 - 12px));
         z-index: 9; /* under the lobby dialog */
         pointer-events: none;
         container-type: size;
@@ -947,7 +969,7 @@
       @media (max-aspect-ratio: 3/4) {
         .beside-picture {
           width: calc(100vw - 126px);
-          height: max(0px, calc((100vh - var(--picture-height)) / 2 - 12px));
+          height: max(0px, calc((var(--screen-height) - var(--picture-height)) / 2 - 12px));
         }
         .netplay-overlay-host {
           bottom: auto;
@@ -963,7 +985,7 @@
       @media (max-aspect-ratio: 4/3) {
         .beside-picture.horizontal {
           width: calc(100vw - 126px);
-          height: max(0px, calc((100vh - var(--picture-height)) / 2 - 12px));
+          height: max(0px, calc((var(--screen-height) - var(--picture-height)) / 2 - 12px));
         }
         .netplay-overlay-host.horizontal {
           bottom: auto;
@@ -979,6 +1001,59 @@
       @container (max-width: 95px) or (max-height: 125px) {
         .netplay-overlay,
         .scoreboard {
+          display: none;
+        }
+      }
+      /* Stream and viewer panels: left of the picture, or above it. Leave has to
+         stay in reach, so a small strip gets a short panel instead of none, and
+         the strip never gets smaller than that. */
+      .viewer-host.beside-picture {
+        left: 6px;
+        top: 6px;
+        bottom: 36px; /* clears the .status line */
+        min-width: 126px;
+        min-height: 46px;
+        justify-content: flex-start;
+      }
+      .beside-picture .viewer {
+        max-width: 100%;
+        max-height: 100%;
+        pointer-events: auto;
+      }
+      .beside-picture .viewer-controls {
+        flex-wrap: wrap;
+      }
+      @media (max-aspect-ratio: 3/4) {
+        .viewer-host.beside-picture {
+          width: calc(100vw - 12px);
+          bottom: auto;
+        }
+      }
+      @media (max-aspect-ratio: 4/3) {
+        .viewer-host.beside-picture.horizontal {
+          width: calc(100vw - 12px);
+          bottom: auto;
+        }
+      }
+      @container (max-width: 259px) or (max-height: 269px) {
+        .beside-picture .viewer {
+          width: fit-content;
+          flex-flow: row wrap;
+          align-items: center;
+          box-shadow: none;
+        }
+        .beside-picture .viewer-head {
+          padding: 6px;
+          background: none;
+          border: 0;
+        }
+        .beside-picture .viewer-controls {
+          padding: 4px;
+        }
+        .beside-picture .viewer-title,
+        .beside-picture .viewer-players,
+        .beside-picture .stream-delay,
+        .beside-picture .stream-hint {
           display: none;
         }
       }
