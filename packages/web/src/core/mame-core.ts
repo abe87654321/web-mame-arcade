@@ -56,6 +56,10 @@ export class MameCore implements Core {
     this.options.sound?.setSilent(on);
   }
 
+  setMuted(on: boolean): void {
+    this.options.sound?.setSilent(on);
+  }
+
   renderNow(): void {
     this.module.netplay?.renderNow?.();
   }
@@ -82,12 +86,16 @@ export class MameCore implements Core {
     if (!entry) {
       throw new CoreCapabilityError("readScore", `T32b (no scoremap, slot ${slot})`);
     }
-    const np = this.netplay("readScore", "T32b");
-    if (typeof np.readMemory !== "function") {
-      throw new CoreCapabilityError("readScore", "T32b (core rebuild)");
-    }
-    const bytes = np.readMemory(entry.cpu, entry.space, Number(entry.addr), entry.len);
+    const bytes = this.readMemory(entry.cpu, entry.space, Number(entry.addr), entry.len);
     return decodeScore(bytes, entry);
+  }
+
+  readMemory(cpu: string, space: string, addr: number, len: number): Uint8Array {
+    const np = this.netplay("readMemory", "T32b");
+    if (typeof np.readMemory !== "function") {
+      throw new CoreCapabilityError("readMemory", "T32b (core rebuild)");
+    }
+    return np.readMemory(cpu, space, addr, len);
   }
 
   reset(): void {

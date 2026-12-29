@@ -243,6 +243,68 @@ describe("createApp", () => {
     app.destroy();
   });
 
+  it("runs a touch game frame by frame, with the touch controls over it (T76)", async () => {
+    const touchGame: GameEntry = {
+      ...entry,
+      driver: "raiden",
+      controls: "phone",
+    };
+    const h = harness();
+    const view = {
+      settings: { enemySpeed: 1, sensitivity: 1, speed: 1, autoContinue: true },
+      show: vi.fn(),
+      destroy: vi.fn(),
+    };
+    const touchScreen = { prepare: vi.fn(), mount: vi.fn(() => view) };
+    h.env.touchScreen = touchScreen;
+    h.env.touchDevice = () => true;
+    const app = createApp({ env: h.env, games: [entry, touchGame], loadCore: h.loadCore });
+
+    // Other games keep their keyboard and their own clock.
+    h.hash.value = "#/game/gridlee";
+    h.fire();
+    await flush();
+    expect(h.loadCore).toHaveBeenLastCalledWith(entry, { netplay: false });
+    expect(touchScreen.prepare).not.toHaveBeenCalled();
+
+    h.hash.value = "#/game/raiden";
+    h.fire();
+    expect(touchScreen.prepare).toHaveBeenCalledOnce();
+    await flush();
+    expect(h.loadCore).toHaveBeenLastCalledWith(touchGame, { netplay: true });
+    expect(touchScreen.mount).toHaveBeenCalledOnce();
+    expect(h.status.textContent).toBe("");
+
+    h.hash.value = "#/lobby/raiden";
+    h.fire();
+    expect(view.destroy).toHaveBeenCalledOnce();
+    app.destroy();
+  });
+
+  it("gives a phone game the touch controls only alone and on a phone (T76)", async () => {
+    const phoneGame: GameEntry = { ...entry, driver: "raiden", controls: "phone" };
+    const open = async (phone: boolean, route: string) => {
+      const h = harness();
+      const view = {
+        settings: { enemySpeed: 1, sensitivity: 1, speed: 1, autoContinue: true },
+        show: vi.fn(),
+        destroy: vi.fn(),
+      };
+      h.env.touchScreen = { prepare: vi.fn(), mount: vi.fn(() => view) };
+      h.env.touchDevice = () => phone;
+      const app = createApp({ env: h.env, games: [phoneGame], loadCore: h.loadCore });
+      h.hash.value = route;
+      h.fire();
+      await flush();
+      const mounted = vi.mocked(h.env.touchScreen.mount).mock.calls.length;
+      app.destroy();
+      return mounted;
+    };
+    expect(await open(true, "#/game/raiden")).toBe(1);
+    expect(await open(false, "#/game/raiden")).toBe(0);
+    expect(await open(true, "#/game/raiden/room/abc")).toBe(0);
+  });
+
   it("loads the core and mounts the screen on a play route", async () => {
     const h = harness();
     const app = createApp({ env: h.env, games: [entry], loadCore: h.loadCore });
@@ -657,6 +719,11 @@ describe("installAudioUnlock", () => {
     expect(ctx.resume).not.toHaveBeenCalled();
     listeners.get("pointerdown")?.();
     expect(ctx.resume).toHaveBeenCalledOnce();
+
+    // On a phone only the lifted finger counts, so it has to try once more.
+    listeners.get("pointerup")?.();
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+    expect(listeners.size).toBe(0);
   });
 });
 

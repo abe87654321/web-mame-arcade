@@ -360,6 +360,13 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   the save state, so Gridlee drifted after a load. The bug predates the rebuilt cores of T73. `tigerh` also takes
   turns, but reads both sticks on either turn, so it is unchanged. Evidence: `e2e/own-controls.e2e.ts` (new) fails
   on the T73 cores and passes on the new ones for all three. Docs: 02, input-packet. Depends: T63, T73.
+- [x] **T76 Shooters with fingers on a phone** – Raiden, Raiden II, Twin Cobra, Jackal, Gemini Wing, Tiger-Heli and
+  Gridlee on a phone or tablet, alone or online, is steered with fingers: drag or
+  tap to move, a second finger for a bomb (Jackal: grenade, Gemini Wing: gun, Gridlee: nothing), automatic fire, and a Config menu with Coin, Start, enemy speed, sensitivity,
+  the ship's top speed and auto continue. Enemy speed is for playing Raiden alone. A computer keeps its controls, and
+  no core was rebuilt.
+  Docs: 02 ("Touch controls"). Depends: T13, T59.
+  Test: `pnpm --filter @wma/e2e test:e2e touch` (real core and ROM, emulated phone). Not run: a real phone.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

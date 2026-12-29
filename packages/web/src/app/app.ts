@@ -73,6 +73,16 @@ import {
   type Route,
   type RouterTarget,
 } from "./router";
+import { createTouchControls } from "../input/touch";
+import { createPacer } from "../netplay/pacer";
+import {
+  createTouchGame,
+  createTouchMatchPlayer,
+  type TouchGame,
+  type TouchMenu,
+} from "./touch-game";
+import { TOUCH_GAMES } from "./touch-maps";
+import { createTouchScreen, type TouchScreen } from "./touch-view";
 import { createScoreRecorder, type ScoreRecorder } from "./score-recorder";
 import { createSessionStore, type SessionStorageLike } from "./session";
 import { buildStream } from "./stream-view";
@@ -171,6 +181,10 @@ export interface AppEnv {
   };
   /** The shared canvas MAME renders into; set by `startApp`, absent in tests. */
   screen?: HTMLCanvasElement;
+  /** Shows the touch controls over the game (T76); set by `startApp`. */
+  touchScreen?: TouchScreen;
+  /** The device is worked with fingers: a phone or tablet (T76). */
+  touchDevice?: () => boolean;
   /** LiveKit room factory for the A/V fallback (T41); set by `startApp`. */
   liveKit?: LiveKitFactory;
   /** Tapped MAME audio for the host publisher (T41); set by `startApp`. */
@@ -276,6 +290,7 @@ export function createApp(deps: AppDeps): AppController {
   let replay: Replay | null = null;
   let replayHandle: number | null = null;
   let detachVisibility: (() => void) | null = null;
+  let stopTouch: (() => void) | null = null;
   let inputHudTimer: ReturnType<typeof setInterval> | null = null;
   let token = 0;
   /** This page has already started a core (see `AppEnv.reload`). */
@@ -385,6 +400,8 @@ export function createApp(deps: AppDeps): AppController {
     }
     detachVisibility?.();
     detachVisibility = null;
+    stopTouch?.();
+    stopTouch = null;
     match?.close();
     match = null;
     if (stream) {
@@ -757,7 +774,15 @@ export function createApp(deps: AppDeps): AppController {
     // Controls panel (T12): assign a keyboard/gamepad per player and rebind
     // keys. Present on every play route; re-rendered after any in-panel action.
     const inputSetup = deps.env.inputSetup;
-    if (inputSetup && route.kind === "play") {
+    const byTouch = entry.controls === "phone" && deps.env.touchDevice?.() === true;
+    const touchMap =
+      byTouch && route.kind === "play"
+        ? TOUCH_GAMES[entry.driver]
+        : undefined;
+    const touchScreen = touchMap ? deps.env.touchScreen : undefined;
+    // The picture leaves room for the thumb, so it must have its size before boot.
+    touchScreen?.prepare();
+    if (inputSetup && route.kind === "play" && !touchScreen) {
       const panel = deps.env.doc.createElement("div");
       panel.className = "controls-host";
       const toggle = deps.env.doc.createElement("button");
@@ -817,7 +842,11 @@ export function createApp(deps: AppDeps): AppController {
     if (scoreboardHost) scoreboardHost.className = besidePicture("scoreboard-host", entry);
 
     setStatus(`loading ${entry.title}...`);
-    void loadCore(entry, { netplay: Boolean(route.room), canvas: deps.env.screen })
+    // Touch controls decide the buttons of every frame, so they run the core too.
+    void loadCore(entry, {
+      netplay: Boolean(route.room) || touchScreen !== undefined,
+      canvas: deps.env.screen,
+    })
       .then((core) => {
         if (myToken !== token) {
           stopCore(core);
@@ -1018,6 +1047,67 @@ export function createApp(deps: AppDeps): AppController {
             ),
           active: () => !running || running.status() === "running",
         });
+        let touch: TouchGame | null = null;
+        let frameLoop: { tick(localMask: number): void } | null = match;
+        if (touchScreen && touchMap) {
+          let menu: TouchMenu | null = null;
+          const view = touchScreen.mount({
+            picture: touchMap.picture,
+            ...(touchMap.aspect ? { aspect: touchMap.aspect } : {}),
+            online: running !== null,
+            slowEnemies: touchMap.player !== undefined,
+            ...(touchMap.second ? { second: touchMap.second } : {}),
+            onDown: (id, at, time) => controls.down(id, at, time),
+            onMove: (id, at) => controls.move(id, at),
+            onUp: (id, time, cancelled) => controls.up(id, time, cancelled),
+            onCoin: () => menu?.coin(),
+            onStart: () => menu?.start(),
+            onPause: (on) => touch?.pause(on),
+          });
+          const controls = createTouchControls({ ...touchMap, settings: () => view.settings });
+          stopTouch = view.destroy;
+          const player = {
+            core,
+            map: touchMap,
+            controls,
+            now: () => performance.now(),
+            autoContinue: () => view.settings.autoContinue,
+            onChange: view.show,
+          };
+          if (running) {
+            const online = createTouchMatchPlayer({
+              ...player,
+              slot: () => running.lobby().players.find((seat) => seat.self)?.slot ?? 0,
+              nextFrame: () => running.frame(),
+            });
+            let shown = false;
+            frameLoop = {
+              tick: (held) =>
+                running.tick((frame) => {
+                  // The first frame: the match has begun.
+                  if (!shown) view.show("ready", 0, 1);
+                  shown = true;
+                  const mask = online.buttons(frame, held);
+                  recorder?.buttons(mask);
+                  return mask;
+                }),
+            };
+            menu = online;
+          } else {
+            touch = createTouchGame({
+              ...player,
+              pacer: createPacer({
+                frameMs: GAME_FRAME_MS,
+                now: () => performance.now(),
+                maxDebt: 2,
+              }),
+              enemySpeed: () => view.settings.enemySpeed,
+              onButtons: (mask) => recorder?.buttons(mask),
+            });
+            menu = touch;
+            frameLoop = touch;
+          }
+        }
         play = createPlayController({
           core,
           entry,
@@ -1025,17 +1115,19 @@ export function createApp(deps: AppDeps): AppController {
           scheduler: deps.env.scheduler,
           keyboard: deps.env.keyboard,
           gamepads: deps.env.gamepads,
-          onStatus: setStatus,
+          // The touch view says what to do in its place.
+          ...(touch ? {} : { onStatus: setStatus }),
           onInputs: (inputs) => recorder?.buttons(inputs[0] ?? 0),
           ...(inputSetup ? { inputConfig: () => inputSetup.config() } : {}),
-          ...(match ? { lockstep: match } : {}),
-          ...(screenUi ? { screen: screenUi } : {}),
+          ...(frameLoop ? { lockstep: frameLoop } : {}),
+          ...(screenUi && !touchScreen ? { screen: screenUi } : {}),
         });
+        if (touch) setStatus("");
         if (!screenUi) deps.env.root.append(play.screen);
         // DEV-only: expose the sampled per-slot mask so a stuck control (e.g. a
         // gamepad the browser is not delivering) can be diagnosed from the
         // console: `__WMA_INPUTS__()` while pressing a button.
-        if (deps.env.devOverlay === true) {
+        if (deps.env.devOverlay === true && !touchScreen) {
           const controller = play;
           (
             globalThis as unknown as { __WMA_INPUTS__?: () => readonly number[] }
@@ -1221,17 +1313,18 @@ function createPicturePainter(container: HTMLElement, doc: Document) {
 /** Default core loader: fixed args, ROM mounted under `-rompath`. */
 function browserCoreLoader(entry: GameEntry, options: LoadCoreOptions): Promise<Core> {
   const romPath = "/roms";
+  const driver = entry.driver;
   const sessionPath = "/session";
   return loadBrowserCore({
     coreBaseUrl: coreDirUrl(entry),
     romZipUrl: entry.romZipUrl,
     ...(entry.extraRomZips ? { extraRomZips: entry.extraRomZips } : {}),
-    driver: entry.driver,
-    args: buildMameArgs({ driver: entry.driver, romPath, sessionPath }),
+    driver,
+    args: buildMameArgs({ driver, romPath, sessionPath }),
     romPath,
-    romZipName: `${entry.driver}.zip`,
+    romZipName: `${driver}.zip`,
     // Live-score addresses/format for this driver (T32b); 404 = none.
-    scoreMapUrl: `/static/scoremap/${entry.driver}.json`,
+    scoreMapUrl: `/static/scoremap/${driver}.json`,
     netplay: options.netplay,
     ...(options.canvas ? { canvas: options.canvas } : {}),
   });
@@ -1294,14 +1387,20 @@ export function installAudioUnlock(win: Window): void {
   if (Wrapped) target.AudioContext = Wrapped;
   if (WrappedWebkit) target.webkitAudioContext = WrappedWebkit;
 
-  const unlock = (): void => {
+  // A finger on the screen counts as a gesture only once it lifts, so the first
+  // `pointerdown` of a phone resumes nothing.
+  const resume = (): void => {
     unlocked = true;
     for (const ctx of contexts) void ctx.resume();
-    win.removeEventListener("pointerdown", unlock);
-    win.removeEventListener("keydown", unlock);
   };
-  win.addEventListener("pointerdown", unlock);
-  win.addEventListener("keydown", unlock);
+  const gestures = ["pointerup", "touchend", "keydown"];
+  const unlock = (): void => {
+    resume();
+    win.removeEventListener("pointerdown", resume);
+    for (const type of gestures) win.removeEventListener(type, unlock);
+  };
+  win.addEventListener("pointerdown", resume);
+  for (const type of gestures) win.addEventListener(type, unlock);
 }
 
 /** A browser storage if it is usable (private mode / disabled storage throws). */
@@ -1411,6 +1510,8 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
         },
       },
       screen: screenEl,
+      touchScreen: createTouchScreen(appEl, screenEl, sharedStorage),
+      touchDevice: () => win.matchMedia("(pointer: coarse)").matches,
       liveKit,
       getAudioStream: () => capture.getAudioStream(),
       attachVideo: createVideoAttacher(appEl, doc),

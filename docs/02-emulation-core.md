@@ -139,6 +139,35 @@ otherwise makes `HEAPU8` a view over a *resizable* ArrayBuffer, which the embedd
 were assumed but only wired into the build here — the T11 tests use fakes, so a real browser boot is
 the check.
 
+## Touch controls (T76)
+A game with `controls: "phone"` in the catalogue (Raiden, Raiden II, Twin Cobra, Jackal, Gemini
+Wing, Tiger-Heli, Gridlee) opens the touch page when the device's main pointer is a
+finger, alone and in an online match. A computer keeps the usual controls, so the two can play together. The core and
+ROM are the same.
+- `input/touch.ts` turns fingers into directions and bombs: drag moves the ship by the distance the finger moves, a
+  tap sends it to that point, a second finger drops one bomb and holds the ship still. It has no DOM and no clock.
+- `app/touch-game.ts` arms the core like a match and steps it itself. Before every frame it reads the ship's place
+  from work RAM (`readMemory`) and holds the stick towards the target, so the ship cannot fly faster than the game
+  allows: about 60 pixels a second sideways, on a picture 224 wide. It also fires.
+- The Config menu (`app/touch-view.ts`) holds Coin, Start and the settings, and holds a running game still while it is
+  open. Start is pressed until the game runs. Auto continue inserts a coin if there is no credit and presses Start
+  when a game is lost.
+- Online, the match steps the core and asks `createTouchMatchPlayer` for the buttons of each frame it sends. Those count a
+  few frames later, so the ship is steered from where the buttons already sent will take it. Memory is only read, so
+  the peers stay the same. Enemy speed is not offered there, and the menu does not hold the game still.
+- Enemy speed (50-100%, alone only, `app/enemy-hold.ts`) slows everything but the player. The core still runs 60 frames a second.
+  In the frames that the enemies miss, the machine is saved, runs one silent frame, and is put back from the saved
+  state, into which the ship, its shots, the camera and the sprite list are copied first. A shot that hits something
+  in such a frame is left alone, so it hits in the next full one. Bombs go at the enemies' pace. The sound comes from
+  the full frames only; it is stretched and keeps its pitch (`audio/sound-buffer.ts`).
+- What differs between the games is in `app/touch-maps.ts`, one `TouchGameMap` each: the picture, where the ship can go,
+  and how to read the ship, the credits and "a paid game is running" from RAM. With `player`, the RAM that is the
+  player's, the menu also has Enemy speed; only Raiden has it.
+- Jackal scrolls when the jeep drives, so a tapped place moves with the ground and lifting the finger stops the jeep.
+- In Tiger-Heli and Gridlee two players take turns. Player 1's Start is for one player and player 2's for both, so
+  online player 2 pays two coins, and only player 2's Auto continue works.
+- A game that starts up fills its memory with test patterns. The controls wait until its credits stand still.
+
 ## Browser wrapper (`web/src/core/`)
 - `loadBrowserCore` must be handed the render canvas; it sets `Module.canvas` and the canvas is
   already in the DOM (SDL creates the WebGL context in `initRuntime`, before `onRuntimeInitialized`).

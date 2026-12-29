@@ -124,6 +124,11 @@ describe("parseCatalogue", () => {
     expect(parsed[0]?.extraRomZips).toEqual(extra);
   });
 
+  it("accepts phone controls and rejects unknown ones (T76)", () => {
+    expect(parseCatalogue([valid({ controls: "phone" })])[0]?.controls).toBe("phone");
+    expect(() => parseCatalogue([valid({ controls: "mouse" })])).toThrow(/controls/);
+  });
+
   it("rejects a malformed extraRomZips entry", () => {
     expect(() => parseCatalogue([valid({ extraRomZips: "gemini.zip" })])).toThrow(
       /extraRomZips/,
@@ -176,6 +181,14 @@ describe("committed catalogue (packages/web/public/games.json)", () => {
       expect(findGame(games, driver)?.romLicensed).toBe(false);
     }
     expect(findGame(games, "gridlee")?.romLicensed).toBe(true);
+  });
+
+  it("gives Raiden the phone controls, and keeps it a two-player online game (T76)", () => {
+    expect(findGame(games, "raiden")).toMatchObject({
+      controls: "phone",
+      maxPlayers: 2,
+      netplayMode: "rollback",
+    });
   });
 
   it("catalogues twincobr as lockstep (T62: DSP and CRTC reloads patched)", () => {
