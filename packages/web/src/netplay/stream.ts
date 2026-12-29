@@ -126,6 +126,17 @@ export interface StreamDeps {
   /** Guest: the host's media arrived. */
   onTrack?: (track: MediaStreamTrack) => void;
   onState?: (state: StreamState) => void;
+  /** Messages between a guest and the host besides its buttons, e.g. its fingers (T83). */
+  messages?: {
+    /** This page, as a guest, wants to exchange them; they are open now. */
+    onOpen?: () => void;
+    /** `from` is the sender's slot; the content is whatever the other page sent. */
+    onMessage: (from: number, data: unknown) => void;
+    /** Host: that guest is gone, or connects again. */
+    onClose?: (from: number) => void;
+  };
+  /** Host: the final buttons of a player for `frame`; `held` are its own. */
+  buttons?: (slot: number, frame: number, held: number) => number;
   log?: (event: string, fields: Record<string, unknown>) => void;
 }
 
@@ -136,6 +147,8 @@ export interface Stream {
   tick(localMask: number): void;
   /** Guest: choose how the picture travels; survives reconnects. */
   setPicture(mode: PictureMode): void;
+  /** Send a message to a guest, or as a guest to the host; lost when not connected. */
+  message(data: unknown, to?: number): void;
   state(): StreamState;
   close(): void;
 }
@@ -163,6 +176,10 @@ const AUDIO_RESERVE_MS = 80;
 const AUDIO_BITRATE = 128_000;
 const MAX_HOST_BACKLOG = 2;
 const PICTURE_CHANNEL = "stream-picture";
+/** Reliable and in order, unlike the buttons: a lost lift would leave a finger down. */
+const MESSAGE_CHANNEL = "stream-messages";
+/** Ours are far shorter; anything longer is not from this page. */
+const MAX_MESSAGE = 2000;
 /** PyroWave frame size limits at 60 fps: about 20 Mbit/s down to 3. */
 const MAX_PICTURE_BYTES = 42_000;
 const MIN_PICTURE_BYTES = 6_000;
@@ -200,11 +217,14 @@ export function repeatSound(codecs: RTCRtpCodec[]): RTCRtpCodec[] {
 export function createGuestInput(now: () => number): {
   onBytes(bytes: Uint8Array): void;
   take(): number;
+  /** No packet has come for a while, e.g. because the guest's page is hidden. */
+  silent(): boolean;
 } {
   let newest = -1;
   let held = 0;
   let latched = 0;
   let heardAt = Number.NEGATIVE_INFINITY;
+  const silent = (): boolean => now() - heardAt > GUEST_SILENCE_MS;
   return {
     onBytes(bytes) {
       let packet;
@@ -225,12 +245,13 @@ export function createGuestInput(now: () => number): {
     take() {
       const mask = latched | held;
       latched = 0;
-      if (now() - heardAt > GUEST_SILENCE_MS) {
+      if (silent()) {
         held = 0;
         return 0;
       }
       return mask;
     },
+    silent,
   };
 }
 
@@ -258,6 +279,8 @@ interface GuestLink {
   tuning: boolean;
   /** Open while this guest wants PyroWave instead of video. */
   pictures: DataChannelLike | null;
+  /** Open while this guest wants to exchange messages. */
+  messages: DataChannelLike | null;
 }
 
 function toBytes(data: unknown): Uint8Array | null {
@@ -293,6 +316,7 @@ export function createStream(deps: StreamDeps): Stream {
     pc: StreamPeerConnection;
     live: boolean;
     pictures: DataChannelLike | null;
+    messages: DataChannelLike | null;
   } | null = null;
   let wanted: PictureMode = "video";
   let pictureBytes = MAX_PICTURE_BYTES;
@@ -503,9 +527,53 @@ export function createStream(deps: StreamDeps): Stream {
     };
   }
 
+  function listen(channel: DataChannelLike, from: number, current: () => boolean): void {
+    channel.onmessage = ({ data }) => {
+      if (closed || !current() || typeof data !== "string" || data.length > MAX_MESSAGE) return;
+      let message: unknown;
+      try {
+        message = JSON.parse(data);
+      } catch {
+        return;
+      }
+      deps.messages?.onMessage(from, message);
+    };
+  }
+
+  /** Guest: open the channel for messages, if this page wants one. */
+  function openMessages(): void {
+    const link = upstream;
+    const host = hostSlot;
+    if (!link || link.messages || role !== "guest" || host === null || !deps.messages?.onOpen) {
+      return;
+    }
+    const channel = link.pc.createDataChannel(MESSAGE_CHANNEL);
+    link.messages = channel;
+    const current = (): boolean => upstream === link;
+    listen(channel, host, current);
+    const opened = (): void => {
+      if (!closed && current()) deps.messages?.onOpen?.();
+    };
+    channel.onopen = opened;
+    if (channel.readyState === "open") opened();
+  }
+
+  /** Host: a guest opened a channel of its own. */
+  function acceptChannel(slot: number, guest: GuestLink, channel: DataChannelLike): void {
+    if (channel.label !== MESSAGE_CHANNEL) {
+      sendPictures(guest, channel);
+      return;
+    }
+    // Watchers do not play.
+    if (slot >= PLAYER_SLOTS || !deps.messages) return;
+    guest.messages = channel;
+    listen(channel, slot, () => guests.get(slot) === guest);
+  }
+
   function dropGuest(slot: number): void {
     const guest = guests.get(slot);
     guests.delete(slot);
+    if (guest?.messages) deps.messages?.onClose?.(slot);
     guest?.peer.close();
   }
 
@@ -563,6 +631,7 @@ export function createStream(deps: StreamDeps): Stream {
       tuned: null,
       tuning: false,
       pictures: null,
+      messages: null,
     };
     // The room list tells when a player leaves; a watcher is not on it.
     const dropWatcher = (): void => {
@@ -571,8 +640,8 @@ export function createStream(deps: StreamDeps): Stream {
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "failed") dropWatcher();
     };
-    // The input channel is ours; the only channel a guest opens is for pictures.
-    pc.ondatachannel = (event) => sendPictures(guest, event.channel);
+    // The input channel is ours; a guest opens the others.
+    pc.ondatachannel = (event) => acceptChannel(slot, guest, event.channel);
     guests.set(slot, guest);
     attachMedia(guest);
     void guest.peer.start().catch(ignore("stream-offer-error"));
@@ -595,6 +664,7 @@ export function createStream(deps: StreamDeps): Stream {
       pc,
       live: false,
       pictures: null,
+      messages: null,
       peer: createPeer({
         pc,
         initiator: false,
@@ -611,7 +681,9 @@ export function createStream(deps: StreamDeps): Stream {
           } else signal(from, message);
         },
         onOpen: () => {
-          if (upstream === link) applyPicture();
+          if (upstream !== link) return;
+          applyPicture();
+          openMessages();
         },
         onClose: () => {
           if (upstream !== link) return;
@@ -795,9 +867,13 @@ export function createStream(deps: StreamDeps): Stream {
       // A slow machine must not double its work per tick to chase the clock.
       if (done > 0 && now() - startedAt > GAME_FRAME_MS / 2) break;
       const inputs: [number, number, number, number] = [0, 0, 0, 0];
-      if (self !== null) inputs[self] = localMask & 0xffff;
+      const { buttons = (_slot, _frame, held) => held } = deps;
+      if (self !== null) inputs[self] = buttons(self, frame, localMask & 0xffff);
       for (const [slot, guest] of guests) {
-        if (slot < PLAYER_SLOTS) inputs[slot] = guest.input.take();
+        if (slot >= PLAYER_SLOTS) continue;
+        const held = guest.input.take();
+        // Nobody pays, steers or fires for a guest whose page is away.
+        inputs[slot] = guest.input.silent() ? held : buttons(slot, frame, held);
       }
       core.step(frame, inputs as FrameInputs);
       frame += 1;
@@ -839,6 +915,15 @@ export function createStream(deps: StreamDeps): Stream {
       delay = null;
       applyPicture();
       emit();
+    },
+    message(data, to) {
+      const channel = role === "host" ? guests.get(to ?? -1)?.messages : upstream?.messages;
+      if (channel?.readyState !== "open") return;
+      try {
+        channel.send(JSON.stringify(data));
+      } catch (error) {
+        ignore("stream-message-error")(error);
+      }
     },
     state,
     close() {

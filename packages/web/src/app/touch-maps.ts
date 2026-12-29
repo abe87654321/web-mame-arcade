@@ -42,6 +42,8 @@ export interface TouchGameMap {
   slowStick?: boolean;
   /** Two players take turns, and only player 2's Start begins a game for two. */
   turns?: boolean;
+  /** Player 2's Start begins a game for two, or joins player 1's. */
+  pair?: boolean;
 }
 
 type Reader = Pick<Core, "readMemory">;
@@ -177,13 +179,15 @@ const RAIDEN2: TouchGameMap = {
   reach: { left: 14, right: 226, top: 46, bottom: 300 },
   second: "for a bomb",
   read(core, slot) {
-    const record = 0xd6c + slot * 0xe0;
+    // The first ship in the air has the first record; byte 0x10 says whose it is.
+    const record = [0xd6c, 0xe4c].find(
+      (at) => byte(core, at + 0x10) === slot && (byte(core, at + 7) & 4) !== 0,
+    );
     // 0x9d6f counts the players who paid; the demo has none.
     const playing = byte(core, 0x9d6f) !== 0 && byte(core, 0x9eee + slot * 0x3e) !== 0;
-    const flying = playing && (byte(core, record + 7) & 4) !== 0;
     return {
       playing,
-      ship: flying
+      ship: playing && record !== undefined
         ? {
             x: signed(word(core, record + 0xa) - word(core, 0x836)),
             y: 322 - signed(word(core, record + 0xe) - word(core, 0x83a)),
@@ -253,6 +257,7 @@ const JACKAL: TouchGameMap = {
   picture: { left: 0, right: 224, top: 0, bottom: 240 },
   reach: { left: 14, right: 210, top: 30, bottom: 226 },
   second: "for a grenade",
+  pair: true,
   read(core, slot) {
     const record = 0xad8 + slot * 0x78;
     const kind = byte(core, record + 9);

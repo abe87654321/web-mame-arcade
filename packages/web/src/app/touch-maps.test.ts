@@ -26,6 +26,7 @@ const GAMES = {
       0x9f2c: [3],
       0x9f4c: [1],
       0xe53: [4],
+      0xe5c: [1],
       0xe56: [0xd0, 0],
       0xe5a: [0x08, 0xff],
       0x836: [0x30, 0],
@@ -74,6 +75,41 @@ describe("touch game maps", () => {
     machine.ram.set(over, 0);
     if (driver === "raiden2") expect(map.read(machine, slot).playing).toBe(false);
     else expect(map.read(machine, slot)).toMatchObject({ playing: false, ship: null });
+  });
+
+  it("finds player 2's ship in Raiden II when it is the only one", () => {
+    const machine = core({
+      0x9d6f: [1], 0x9f2c: [3], 0xd73: [4], 0xd76: [0xd0, 0], 0xd7a: [0x08, 0xff], 0xd7c: [1],
+      0x836: [0x30, 0], 0x83a: [0xc1, 0xfe],
+    });
+    expect(TOUCH_GAMES.raiden2!.read(machine, 1).ship).toEqual({ x: 160, y: 251 });
+    expect(TOUCH_GAMES.raiden2!.read(machine, 0).ship).toBeNull();
+  });
+
+  it("asks Jackal's player 2 for two coins, unless player 1 plays", () => {
+    const map = TOUCH_GAMES.jackal!;
+    const machine = core({ 0x123a: [1] });
+    let missing = -1;
+    let frame = 0;
+    const player = createTouchMatchPlayer({
+      core: machine,
+      map,
+      controls: createTouchControls({ ...map, settings: () => ({ sensitivity: 1, speed: 1 }) }),
+      slot: () => 1,
+      nextFrame: () => frame,
+      now: () => frame * 16,
+      autoContinue: () => false,
+      onChange: (_phase, _credits, now) => (missing = now),
+    });
+    const run = (frames: number): void => {
+      for (let i = 0; i < frames; i += 1) player.buttons(frame++, 0);
+    };
+    run(80);
+    expect(missing).toBe(1);
+    machine.ram.set(0x1cb1, 1);
+    machine.ram.set(0x1478, 2);
+    run(2);
+    expect(missing).toBe(0);
   });
 
   it("does not take a Twin Cobra player who has not joined for one who plays", () => {

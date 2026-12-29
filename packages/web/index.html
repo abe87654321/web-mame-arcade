@@ -94,6 +94,11 @@
         width: min(100vw, calc((var(--screen-height) - var(--bar)) * 3 / 4)) !important;
         height: min(calc(100vw * 4 / 3), calc(var(--screen-height) - var(--bar))) !important;
       }
+      /* A stream's host sends the canvas to everyone, so it has the game's shape (T83). */
+      #canvas.touch-canvas.wide {
+        width: min(100vw, calc((var(--screen-height) - var(--bar)) * 4 / 3)) !important;
+        height: min(calc(100vw * 3 / 4), calc(var(--screen-height) - var(--bar))) !important;
+      }
       @media (min-aspect-ratio: 1/1) {
         #canvas.touch-canvas {
           --bar: 0px;
@@ -216,6 +221,41 @@
         object-fit: contain;
         background: var(--canvas);
         image-rendering: pixelated;
+      }
+      /* A guest's phone (T83) has the host's picture where its own would be. */
+      .touch-guest .stream-video,
+      .touch-guest .stream-picture {
+        --bar: 60px;
+        position: fixed;
+        inset: var(--bar) 0 auto;
+        margin: 0;
+        height: calc(var(--screen-height) - var(--bar));
+        object-position: top;
+      }
+      @media (min-aspect-ratio: 1/1) {
+        .touch-guest .stream-video,
+        .touch-guest .stream-picture {
+          --bar: 0px;
+        }
+      }
+      /* The stream's panel is part of the Config menu there. */
+      .viewer-host.with-touch {
+        position: fixed;
+        z-index: 12;
+        inset: auto 12px 12px;
+      }
+      .viewer-host.with-touch.closed {
+        display: none;
+      }
+      .viewer-host.with-touch .viewer {
+        width: auto;
+        max-width: none;
+      }
+      @media (min-aspect-ratio: 1/1) {
+        .viewer-host.with-touch {
+          left: auto;
+          width: 260px;
+        }
       }
       /* Overlays: the canvas fills the viewport, so the lobby/status must float
          on top of it rather than flow below it. */

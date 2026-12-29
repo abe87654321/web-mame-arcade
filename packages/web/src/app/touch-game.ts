@@ -81,10 +81,13 @@ function createTouchPlayer(deps: PlayerDeps & { cost?: () => number }) {
   let newCredits = { value: 0, age: 0 };
   let newPlaying = 0;
   let settled = false;
+  /** Coins that the menu was last told are missing. */
+  let toldMissing = 0;
 
   const report = (): void => {
     const shown = phase === "ready" && lost && deps.autoContinue() ? "continuing" : phase;
-    deps.onChange(shown, credits + coins, missing());
+    toldMissing = missing();
+    deps.onChange(shown, credits + coins, toldMissing);
   };
 
   const enter = (next: TouchPhase): void => {
@@ -132,6 +135,8 @@ function createTouchPlayer(deps: PlayerDeps & { cost?: () => number }) {
         coins += missing();
         enter("starting");
       }
+      // Player 1 began or lost a game that player 2 can join.
+      if (missing() !== toldMissing) report();
       rhythm += 1;
       const mask = controls.steer(state.ship, deps.now(), state.ground);
       if (controls.takeBomb() && state.ship) bombFrames = PRESS;
@@ -295,9 +300,12 @@ export function createTouchMatchPlayer(
   // When players take turns, player 1's Start is for one player only and player
   // 2's is for both. So only player 2 can start the next game for both.
   const forBoth = (): boolean => map.turns === true && deps.slot() > 0;
+  /** Player 2 can only join player 1's game, or pays for both. */
+  const paysForTwo = (): boolean =>
+    forBoth() || (map.pair === true && deps.slot() > 0 && look(map, core, 0)?.playing !== true);
   const player = createTouchPlayer({
     ...deps,
-    cost: () => (forBoth() ? 2 : 1),
+    cost: () => (paysForTwo() ? 2 : 1),
     autoContinue: () => (!map.turns || forBoth()) && deps.autoContinue(),
   });
   const foresight = createForesight(map);

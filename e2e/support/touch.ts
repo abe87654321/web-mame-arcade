@@ -12,8 +12,11 @@ interface State {
   credits: number;
 }
 
-/** Fingers for a page with a touch game (T76), and what its game is doing. */
-export async function touchGame(page: Page, driver: string) {
+/**
+ * Fingers for a page with a touch game (T76), and what its game is doing. In a
+ * stream (T83) the game runs on `host`, and a guest's page shows its video.
+ */
+export async function touchGame(page: Page, driver: string, host: Page = page) {
   const cdp = await page.context().newCDPSession(page);
   const send = (type: "touchStart" | "touchMove" | "touchEnd", points: number[][]) =>
     cdp.send("Input.dispatchTouchEvent", {
@@ -25,9 +28,9 @@ export async function touchGame(page: Page, driver: string) {
     await page.waitForTimeout(70);
     await send("touchEnd", []);
   };
-  const state = (slot: number): Promise<State> => touchState(page, driver, slot);
+  const state = (slot: number): Promise<State> => touchState(host, driver, slot);
   const read = (addr: number): Promise<number> =>
-    page.evaluate(
+    host.evaluate(
       (at) =>
         (window as unknown as PlayWindow).__WMA_CORE__.readMemory(":maincpu", "program", at, 1)[0]!,
       addr,
@@ -39,7 +42,21 @@ export async function touchGame(page: Page, driver: string) {
     };
     return { picture: TOUCH_GAMES[name]!.picture, aspect: TOUCH_GAMES[name]!.aspect };
   }, driver);
-  const canvas = (await page.locator("#canvas").boundingBox())!;
+  const canvas =
+    host === page
+      ? (await page.locator("#canvas").boundingBox())!
+      : await page.locator(".stream-video").evaluate((el) => {
+          const video = el as HTMLVideoElement;
+          const box = video.getBoundingClientRect();
+          const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight);
+          const width = video.videoWidth * scale;
+          return {
+            x: box.x + (box.width - width) / 2,
+            y: box.y,
+            width,
+            height: video.videoHeight * scale,
+          };
+        });
   // MAME centers the picture on the canvas.
   const width = Math.min(canvas.width, canvas.height * aspect);
   const height = width / aspect;

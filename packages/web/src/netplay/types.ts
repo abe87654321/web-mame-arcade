@@ -15,7 +15,7 @@ export interface DataChannelLike {
   binaryType: string;
   /** Bytes queued but not yet sent; absent in older fakes. */
   readonly bufferedAmount?: number;
-  send(data: ArrayBuffer): void;
+  send(data: string | ArrayBuffer): void;
   close(): void;
   onopen: (() => void) | null;
   onclose: (() => void) | null;

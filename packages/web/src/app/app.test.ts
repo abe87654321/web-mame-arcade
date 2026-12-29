@@ -255,7 +255,7 @@ describe("createApp", () => {
       show: vi.fn(),
       destroy: vi.fn(),
     };
-    const touchScreen = { prepare: vi.fn(), mount: vi.fn(() => view) };
+    const touchScreen = { prepare: vi.fn(), prepareStream: vi.fn(), mount: vi.fn(() => view) };
     h.env.touchScreen = touchScreen;
     h.env.touchDevice = () => true;
     const app = createApp({ env: h.env, games: [entry, touchGame], loadCore: h.loadCore });
@@ -290,7 +290,7 @@ describe("createApp", () => {
         show: vi.fn(),
         destroy: vi.fn(),
       };
-      h.env.touchScreen = { prepare: vi.fn(), mount: vi.fn(() => view) };
+      h.env.touchScreen = { prepare: vi.fn(), prepareStream: vi.fn(), mount: vi.fn(() => view) };
       h.env.touchDevice = () => phone;
       const app = createApp({ env: h.env, games: [phoneGame], loadCore: h.loadCore });
       h.hash.value = route;

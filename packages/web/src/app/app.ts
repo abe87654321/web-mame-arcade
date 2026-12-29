@@ -3,7 +3,9 @@ import { loadCatalogue, findGame, type GameEntry } from "../catalogue";
 import { gunzip } from "../core";
 import { buildMameArgs } from "../core/options";
 import { loadBrowserCore } from "../core/browser";
+import { CoreCapabilityError } from "../core/errors";
 import type { Core, FrameInputs } from "../core/types";
+import { BUTTON_BITS } from "../input/buttons";
 import type { GamepadEventTarget, GamepadsProvider } from "../input/gamepad";
 import { createInputSetup, type InputSetup } from "../input/setup";
 import type { KeyboardTarget } from "../input/keyboard";
@@ -82,8 +84,14 @@ import {
   type TouchGame,
   type TouchMenu,
 } from "./touch-game";
-import { TOUCH_GAMES } from "./touch-maps";
-import { createTouchScreen, type TouchScreen } from "./touch-view";
+import { createStreamTouch, readTouchReport, type TouchMessage } from "./stream-touch";
+import { TOUCH_GAMES, type TouchGameMap } from "./touch-maps";
+import {
+  createTouchScreen,
+  type TouchScreen,
+  type TouchView,
+  type TouchViewOptions,
+} from "./touch-view";
 import { createScoreRecorder, type ScoreRecorder } from "./score-recorder";
 import { createSessionStore, type SessionStorageLike } from "./session";
 import { buildStream } from "./stream-view";
@@ -520,6 +528,105 @@ export function createApp(deps: AppDeps): AppController {
     host.className = besidePicture("viewer-host", entry);
     const inputSetup = deps.env.inputSetup;
     let booted = false;
+    // Finger controls (T83). The host steers for every phone, its own included.
+    const touchMap = entry.controls === "phone" ? TOUCH_GAMES[entry.driver] : undefined;
+    const touchScreen =
+      touchMap && deps.env.touchDevice?.() === true ? deps.env.touchScreen : undefined;
+    const clock = netplay.now ?? (() => performance.now());
+    let hosted: Core | null = null;
+    let view: TouchView | null = null;
+    /** Tell the host what this phone's menu says, when it changed. */
+    let told = "";
+    const tellSettings = (): void => {
+      if (!view) return;
+      const { sensitivity, speed, autoContinue } = view.settings;
+      const message: TouchMessage = { t: "settings", sensitivity, speed, autoContinue };
+      const text = JSON.stringify(message);
+      if (text !== told) stream?.message(message);
+      told = text;
+    };
+    const touch = touchMap
+      ? createStreamTouch({
+          core: {
+            // Only asked while the game runs.
+            readMemory: (cpu, space, addr, len) => {
+              if (!hosted?.readMemory) throw new CoreCapabilityError("readMemory", "T32");
+              return hosted.readMemory(cpu, space, addr, len);
+            },
+          },
+          map: touchMap,
+          now: clock,
+          send: (slot, report) => stream?.message(report, slot),
+        })
+      : null;
+    // With finger controls the stream's panel is part of the Config menu, but for
+    // a guest without a picture, who has nothing to play yet.
+    let configOpen = false;
+    let shown = false;
+    const placePanel = (): void => {
+      if (!shown) return;
+      const away = ["connecting", "waiting-for-host", "disconnected"].includes(
+        stream?.state().status ?? "connecting",
+      );
+      host.className = `viewer-host with-touch${configOpen || away ? "" : " closed"}`;
+    };
+    /** Fingers and the Config menu on a phone that plays, as host or as guest. */
+    const mountTouch = (
+      screen: TouchScreen,
+      map: TouchGameMap,
+      to: Pick<TouchViewOptions, "onDown" | "onMove" | "onUp" | "onCoin" | "onStart"> & {
+        guest?: boolean;
+      },
+    ): TouchView => {
+      const mounted = screen.mount({
+        ...to,
+        picture: map.picture,
+        ...(map.aspect ? { aspect: map.aspect } : {}),
+        online: true,
+        ...(map.second ? { second: map.second } : {}),
+        onPause: (on) => {
+          configOpen = on;
+          placePanel();
+        },
+      });
+      stopTouch = mounted.destroy;
+      return mounted;
+    };
+    const showTouch: TouchView["show"] = (phase, credits, missing) => {
+      view?.show(phase, credits, missing);
+      // The touch view says what to do in its place.
+      if (!shown) setStatus("");
+      shown = true;
+      placePanel();
+    };
+    const ownSlot = (): number | undefined =>
+      stream?.state().players.find((player) => player.self)?.slot;
+    const mountHostTouch = (): void => {
+      const self = ownSlot();
+      if (!touchScreen || !touchMap || !touch || self === undefined) return;
+      const mounted = mountTouch(touchScreen, touchMap, {
+        onDown: (id, at, time) => mine.controls.down(id, at, time),
+        onMove: (id, at) => mine.controls.move(id, at),
+        onUp: (id, time, cancelled) => mine.controls.up(id, time, cancelled),
+        onCoin: () => mine.player.coin(),
+        onStart: () => mine.player.start(),
+      });
+      const mine = touch.addSelf(self, () => mounted.settings, showTouch);
+      view = mounted;
+      showTouch("ready", 0, 1);
+    };
+    const mountGuestTouch = (): void => {
+      if (!touchScreen || !touchMap) return;
+      const tell = (message: TouchMessage): void => stream?.message(message);
+      view = mountTouch(touchScreen, touchMap, {
+        guest: true,
+        onDown: (id, at, time) => tell({ t: "down", id, at, time }),
+        onMove: (id, at) => tell({ t: "move", id, at }),
+        onUp: (id, time, cancelled) => tell({ t: "up", id, time, cancelled }),
+        onCoin: () => tell({ t: "coin" }),
+        onStart: () => tell({ t: "start" }),
+      });
+    };
     /** The input loop; `core` is a no-op for a guest, which runs no game. */
     const startInput = (
       core: Pick<Core, "load" | "destroy">,
@@ -547,7 +654,12 @@ export function createApp(deps: AppDeps): AppController {
         onStatus: setStatus,
         onInputs: (inputs) => recorder?.buttons(inputs[0] ?? 0),
         ...(inputSetup ? { inputConfig: () => inputSetup.config() } : {}),
-        ...(stream ? { lockstep: stream } : {}),
+        lockstep: {
+          tick: (mask) => {
+            if (role === "guest") tellSettings();
+            stream?.tick(mask);
+          },
+        },
       });
     };
     const active = createStream({
@@ -580,12 +692,16 @@ export function createApp(deps: AppDeps): AppController {
             { load: () => Promise.resolve(), destroy: () => {} } as Pick<Core, "load" | "destroy">,
             role,
           );
+          if (role === "guest") mountGuestTouch();
           return;
         }
+        touchScreen?.prepareStream(entry.screen);
         if (deps.env.screen) {
           // The canvas is what guests see, so it takes the game's shape (T64).
           const screenUi = wrapElement(deps.env.screen);
-          screenUi.className = ["stream-source", entry.screen ?? ""].join(" ").trim();
+          if (!touchScreen) {
+            screenUi.className = ["stream-source", entry.screen ?? ""].join(" ").trim();
+          }
           deps.env.root.append(screenUi);
         }
         setStatus(`loading ${entry.title}...`);
@@ -596,8 +712,10 @@ export function createApp(deps: AppDeps): AppController {
               return;
             }
             booted = true;
+            hosted = core;
             startInput(core, role, core);
             active.setCore(core);
+            mountHostTouch();
           })
           .catch((error: unknown) => {
             if (myToken !== token) return;
@@ -609,6 +727,7 @@ export function createApp(deps: AppDeps): AppController {
         : {}),
       onTrack: (track) => deps.env.playStream?.(track),
       onState: (state) => {
+        placePanel();
         host.textContent = "";
         host.append(
           renderTree(
@@ -620,6 +739,38 @@ export function createApp(deps: AppDeps): AppController {
           ),
         );
       },
+      ...(touchMap && touch
+        ? {
+            messages: {
+              ...(touchScreen
+                ? {
+                    onOpen: () => {
+                      // The host, or a new one, does not know this phone yet.
+                      told = "";
+                      tellSettings();
+                    },
+                  }
+                : {}),
+              onMessage: (from, data) => {
+                if (hosted || stream?.state().role === "host") {
+                  touch.receive(from, data);
+                  return;
+                }
+                const report = readTouchReport(data);
+                if (!report) return;
+                // The recorder waits for Start, which the host presses for a phone.
+                if (report.phase === "playing") recorder?.buttons(BUTTON_BITS.start);
+                showTouch(report.phase, report.credits, report.missing);
+              },
+              onClose: (from) => touch.drop(from),
+            },
+            buttons: (slot, frame, held) => {
+              const mask = touch.buttons(slot, frame, held);
+              if (view && slot === ownSlot()) recorder?.buttons(mask);
+              return mask;
+            },
+          }
+        : {}),
       log: (event, fields) => console.warn("[stream]", event, fields),
     });
     stream = active;
