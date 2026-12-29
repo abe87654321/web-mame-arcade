@@ -26,6 +26,8 @@ export interface TouchGameState {
   naming?: boolean;
   /** This player lost the last life, and Start takes one of the partner's. */
   asks?: boolean;
+  /** With `fourWay`, in place of `ship`: this player's tank is on the field. */
+  drives?: boolean;
 }
 
 export interface TouchGameMap {
@@ -55,6 +57,11 @@ export interface TouchGameMap {
    * a second finger does not stop it (`input/touch-actions.ts`).
    */
   doubleTap?: boolean;
+  /**
+   * With `doubleTap`: the finger is a stick with four directions, not a place to go
+   * to, and `read` needs no `ship`.
+   */
+  fourWay?: boolean;
 }
 
 type Reader = Pick<Core, "readMemory">;
@@ -424,6 +431,35 @@ const TWINBEE: TouchGameMap = {
   },
 };
 
+/**
+ * Tank Force (`namco/namcos1.cpp`, set `tankfrce`), found by playing it frame by frame.
+ * Both CPUs see this memory through the bank chip, whose addresses these are.
+ * A player joins at any time with a coin and Start, and pays only for that one.
+ */
+const TANK_FORCE: TouchGameMap = {
+  picture: { left: 0, right: 288, top: 0, bottom: 224 },
+  reach: { left: 0, right: 288, top: 0, bottom: 224 },
+  aspect: 4 / 3,
+  doubleTap: true,
+  fourWay: true,
+  read(core, slot) {
+    const at = (addr: number): number => core.readMemory!(":c117", "program", addr, 1)[0]!;
+    // 4 a round, 6 its results, 8 the map before the next one, 0x10 the results when all
+    // is lost. No game: 2 the title, 0xa the countdown to continue, 0xc get ready, 0xe the demo.
+    const step = at(0x2fc277);
+    // Bit 7: the tank is there. The others count the tanks left after this one.
+    const tanks = at(0x2fc297 + slot);
+    const playing = [4, 6, 8, 0x10].includes(step) && tanks !== 0;
+    return {
+      playing,
+      ship: null,
+      // Not while "Round start" or "Game over" is shown: fire would skip the results.
+      drives: playing && step === 4 && at(0x2fc278) === 0xa && (tanks & 0x80) !== 0,
+      credits: at(0x2fc241),
+    };
+  },
+};
+
 /** Games that can be played by touch, by MAME driver. */
 export const TOUCH_GAMES: Readonly<Record<string, TouchGameMap>> = {
   raiden: RAIDEN,
@@ -434,4 +470,5 @@ export const TOUCH_GAMES: Readonly<Record<string, TouchGameMap>> = {
   tigerh: TIGER_HELI,
   gridlee: GRIDLEE,
   twinbee: TWINBEE,
+  tankfrce: TANK_FORCE,
 };

@@ -80,8 +80,11 @@ interface PlayerDeps {
 }
 
 /** Turns the fingers and the menu into one player's buttons, frame by frame. */
-function createTouchPlayer(deps: PlayerDeps & { cost?: () => number }) {
-  const { controls } = deps;
+function createTouchPlayer(deps: PlayerDeps & { map: TouchGameMap; cost?: () => number }) {
+  const { controls, map } = deps;
+  /** There is something to steer, and it fires. */
+  const acts = (state: TouchGameState): boolean =>
+    map.fourWay ? state.drives === true : state.ship !== null;
   let phase: TouchPhase = "ready";
   /** Frames since the phase began. */
   let age = 0;
@@ -175,8 +178,9 @@ function createTouchPlayer(deps: PlayerDeps & { cost?: () => number }) {
         firing = controls.firing?.();
         report();
       }
-      if (controls.takeBomb() && state.ship) bombFrames = PRESS;
-      return mask;
+      // A game driven with a stick has no second button to press by mistake.
+      if (controls.takeBomb() && acts(state) && !map.fourWay) bombFrames = PRESS;
+      return map.fourWay && !acts(state) ? 0 : mask;
     },
     /** The other buttons, for a frame that counts for the whole game. */
     press(state: TouchGameState): number {
@@ -197,7 +201,7 @@ function createTouchPlayer(deps: PlayerDeps & { cost?: () => number }) {
           lost = false;
           enter("ready");
         }
-      } else if (state.ship) {
+      } else if (acts(state)) {
         // These games fire once per press, so automatic fire is quick tapping.
         if (rhythm % 4 < 2 && firing !== false) mask |= BUTTON_BITS.b1;
         if (bombFrames > 0) mask |= BUTTON_BITS.b2;
