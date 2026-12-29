@@ -18,10 +18,9 @@ import type { UiDocument, UiElement } from "../ui/view";
 
 /**
  * Play-page controller (T13/T24). Boots the core, mounts its canvas and runs
- * one input-sampling tick per animation frame. Solo, the stock Emscripten build
- * runs MAME itself and this loop only samples the local devices. In netplay the
- * injected `lockstep` owns the frame clock: each tick hands it the sampled
- * `FrameInputs` and it calls `core.step` when every player's inputs are ready.
+ * one input-sampling tick per animation frame. The injected `lockstep` owns the
+ * frame clock: each tick hands it the sampled buttons and it calls `core.step`.
+ * Online that waits for every player's inputs; alone it is `createSoloGame`.
  * Sampling is stateless beyond axis hysteresis, and nothing here reads the
  * clock or randomness.
  */
@@ -54,8 +53,11 @@ export interface PlayDeps {
   inputConfig?: InputConfig | (() => InputConfig);
   /** Called every frame with the sampled buttons per player slot. */
   onInputs?: (inputs: FrameInputs) => void;
-  /** Netplay lockstep loop; when present it drives `core.step` (T24). */
-  lockstep?: { tick(localMask: number): void };
+  /**
+   * The loop that drives `core.step` (T24), online or alone (T78). `inputs` has
+   * the buttons of every local player, for a game shared on one computer.
+   */
+  lockstep?: { tick(localMask: number, inputs: FrameInputs): void };
   /**
    * The canvas the core already rendered into (mounted before boot). When
    * absent (tests), the controller creates one.
@@ -110,9 +112,8 @@ export function createPlayController(deps: PlayDeps): PlayController {
     current = sampleFrameInputs(getConfig(), keys, deps.gamepads.getGamepads(), sampleState);
     deps.onInputs?.(current);
     // Netplay: this browser's own controls come from the local slot-0 config;
-    // the lockstep attributes them to our room slot. Solo leaves `current` for
-    // the local multi-slot view.
-    deps.lockstep?.tick(current[0] ?? 0);
+    // the lockstep attributes them to our room slot.
+    deps.lockstep?.tick(current[0] ?? 0, current);
     handle = deps.scheduler.request(tick);
   };
 
