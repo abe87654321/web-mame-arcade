@@ -40,6 +40,8 @@ const SLOP = 5;
 const FINGER_CLEARANCE = 40;
 /** Close enough: the ship moves up to two pixels per frame. */
 const ARRIVED = 1;
+/** Frames in which a slowed ship with a slow stick moves and waits once. */
+const BURST = 10;
 
 export interface TouchControls {
   down(id: number, at: Point, time: number): void;
@@ -78,8 +80,10 @@ export function createTouchControls(options: {
   settings: () => TouchSettings;
   /** This close to the target counts as there. */
   near?: number;
+  /** The game moves the ship from the second frame of a direction on. */
+  slowStick?: boolean;
 }): TouchControls {
-  const { reach, picture, settings, near = ARRIVED } = options;
+  const { reach, picture, settings, near = ARRIVED, slowStick = false } = options;
   /** At most two; further fingers do not count. */
   const fingers = new Map<number, Point>();
   let drag: Drag | null = null;
@@ -218,9 +222,16 @@ export function createTouchControls(options: {
         target = null;
         return 0;
       }
-      step += settings().speed;
-      if (step < 1) return 0;
-      step %= 1;
+      const { speed } = settings();
+      if (slowStick) {
+        // Single frames would not count, so a slower ship moves in short bursts.
+        step = (step + 1) % BURST;
+        if (speed < 1 && step > Math.round(speed * BURST)) return 0;
+      } else {
+        step += speed;
+        if (step < 1) return 0;
+        step %= 1;
+      }
       return (
         (dx < -near ? BUTTON_BITS.left : dx > near ? BUTTON_BITS.right : 0) |
         (dy < -near ? BUTTON_BITS.up : dy > near ? BUTTON_BITS.down : 0)

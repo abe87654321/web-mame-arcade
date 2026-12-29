@@ -88,8 +88,15 @@ for (const { driver, coreVersion } of games.filter((game) => game.controls === "
       near(ship!.y, from.y + plan.by[1]);
     }).toPass({ timeout: 10_000, intervals: [50] });
 
-    // The last steps of the drag.
+    // After the last steps of the drag it rests under the finger, without trembling.
     await page.waitForTimeout(200);
+    const rest: number[] = [];
+    for (let i = 0; i < 15; i += 1) {
+      rest.push((await state(0)).ship!.x);
+      await page.waitForTimeout(30);
+    }
+    // Jackal's jeep goes to and fro by a step.
+    expect(Math.max(...rest) - Math.min(...rest)).toBeLessThanOrEqual(driver === "jackal" ? 4 : 2);
     const before = plan.second ? await read(plan.second) : 0;
     const still = (await state(0)).ship!;
     await send("touchStart", [[100 + dx, 600 + dy], [300, 400]]);

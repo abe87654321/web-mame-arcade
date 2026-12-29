@@ -38,6 +38,8 @@ export interface TouchGameMap {
   step?: number;
   /** This close to the target counts as there; 1 if not given. */
   near?: number;
+  /** A direction counts from its second frame on, and shows a frame later. */
+  slowStick?: boolean;
   /** Two players take turns, and only player 2's Start begins a game for two. */
   turns?: boolean;
 }
@@ -321,6 +323,8 @@ const TIGER_HELI: TouchGameMap = {
   aspect: 0.79,
   reach: { left: 14, right: 226, top: 30, bottom: 262 },
   second: "for a bomb",
+  step: 1.8,
+  slowStick: true,
   turns: true,
   read(core, slot) {
     const playing = byte(core, 0xc228) !== 0;

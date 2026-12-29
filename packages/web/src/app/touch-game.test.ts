@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CoreCapabilityError } from "../core/errors";
 import { BUTTON_BITS } from "../input/buttons";
 import { createTouchControls } from "../input/touch";
-import { createPacer } from "../netplay/pacer";
+import { createPacer, type Pacer } from "../netplay/pacer";
 import { createTouchGame, createTouchMatchPlayer, type TouchPhase } from "./touch-game";
 import { TOUCH_GAMES } from "./touch-maps";
 
@@ -311,5 +311,102 @@ describe("touch match player", () => {
     const masks = [...g.sent.values()];
     expect(held(masks, "b1")).toBe(40);
     expect(held(masks, "b2")).toBe(4);
+  });
+});
+
+describe("a game with a slow stick", () => {
+  /** Tiger-Heli: a direction moves the ship from its second frame on, and shows a frame later. */
+  function heli(speed: number, delay: number | null) {
+    const ram = new Uint8Array(0x10000);
+    ram[0xc228] = 1;
+    ram[0xc22b] = 1;
+    ram[0xc253] = 0x80;
+    ram[0xc803] = 1;
+    let x = 60 * 128;
+    let shown = x;
+    let last = 0;
+    let frame = 0;
+    let clock = 0;
+    const tigerh = TOUCH_GAMES.tigerh!;
+    const step = (mask: number): void => {
+      shown = x;
+      const both = mask & last;
+      if (both & BUTTON_BITS.right) x += 230;
+      if (both & BUTTON_BITS.left) x -= 230;
+      last = mask;
+      ram[0xc251] = shown & 0xff;
+      ram[0xc252] = shown >> 8;
+      frame += 1;
+      clock += 16;
+    };
+    ram[0xc24f] = 40;
+    const controls = createTouchControls({
+      ...tigerh,
+      settings: () => ({ sensitivity: 1, speed }),
+    });
+    const common = {
+      map: tigerh,
+      controls,
+      now: () => clock,
+      onChange: () => {},
+      autoContinue: () => false,
+    };
+    const readMemory = (_cpu: string, _space: string, addr: number, len: number) =>
+      ram.slice(addr, addr + len);
+    if (delay === null) {
+      const game = createTouchGame({
+        ...common,
+        core: {
+          step: (_frame, inputs) => step(inputs[0]),
+          save: () => new Uint8Array(),
+          load: () => Promise.resolve(),
+          readMemory,
+        },
+        pacer: { due: () => 1, consume: () => {}, reset: () => {} } as unknown as Pacer,
+        enemySpeed: () => 1,
+      });
+      const run = (frames: number) =>
+        Array.from({ length: frames }, () => (game.tick(0), shown / 128));
+      return { controls, run };
+    }
+    const sent = new Map<number, number>();
+    const player = createTouchMatchPlayer({
+      ...common,
+      core: { readMemory },
+      slot: () => 0,
+      nextFrame: () => frame,
+    });
+    const run = (frames: number) =>
+      Array.from({ length: frames }, () => {
+        sent.set(frame + delay, player.buttons(frame + delay, 0));
+        step(sent.get(frame) ?? 0);
+        return shown / 128;
+      });
+    return { controls, run };
+  }
+
+  it.each([null, 0, 3])("rests under the finger, alone and online (%s)", (delay) => {
+    const g = heli(1, delay);
+    g.run(20);
+    g.controls.down(1, { x: 50, y: 250 }, 320);
+    g.run(20);
+    g.controls.move(1, { x: 80, y: 250 });
+    const path = g.run(120);
+    expect(Math.max(...path)).toBeLessThanOrEqual(92);
+    const rest = path.slice(-40);
+    expect(Math.max(...rest) - Math.min(...rest)).toBe(0);
+    expect(Math.abs(rest[0]! - 90)).toBeLessThanOrEqual(2);
+  });
+
+  it("still moves at a low top speed", () => {
+    const g = heli(0.3, null);
+    g.run(20);
+    g.controls.down(1, { x: 50, y: 250 }, 320);
+    g.run(20);
+    g.controls.move(1, { x: 200, y: 250 });
+    const path = g.run(100);
+    const share = (path.at(-1)! - path[0]!) / 100 / (230 / 128);
+    expect(share).toBeGreaterThan(0.2);
+    expect(share).toBeLessThan(0.4);
   });
 });
