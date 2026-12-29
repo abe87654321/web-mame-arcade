@@ -191,6 +191,7 @@ rejected. `input` is binary and deliberately **not** in the JSON union — tag i
 - If the departure ends the room's pause, a `player.pause { paused: false }` follows; if the host left
   while sharing A/V, a `video.set { enabled: false }` follows. The next lowest slot is the host.
 - `game.end` is sent by the **last** player to leave. A host that leaves earlier just leaves.
+  When the last player goes without sending it, the relay ends the match itself (T81, docs/contracts/input-log.md).
   When the last player disappears without it, the room becomes `ended`.
 - A `room.join` as `player` into a `playing` room is refused with `match_started`, also for someone
   who was seated before. Viewers may join at any time.

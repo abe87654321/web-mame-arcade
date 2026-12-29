@@ -393,6 +393,11 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   to 0-4. The watcher's core also stops drawing each frame a second time (as in T78), which gave it a third more
   refreshes there. Every match log now has each watcher's delay, pauses and page version. Not run: separate
   machines. Docs: 04, contracts/input-log, contracts/ws-messages. Depends: T30, T65, T78, T79.
+- [x] **T81 A match's log is never saved (bug)** – reported after a Gemini Wing match with two watchers, whose log was
+  nowhere to be found. Only the last player's `game.end` saved the log, and a page sent that only when its player used
+  Leave after hearing that the other one had left. Closing the tab, reloading, leaving at about the same time or
+  stopping the arcade lost it. The relay now saves the log whenever the last player goes. The log also has the match's
+  start and end time and who left when. Docs: contracts/input-log. Depends: T30, T57, T80.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

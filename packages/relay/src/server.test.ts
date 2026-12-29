@@ -560,5 +560,42 @@ describe("createRelayServer", () => {
         await srv.close();
       }
     });
+
+    it("saves a match that a shutdown cuts off (T81)", async () => {
+      const kept = createMemoryLogStore();
+      const srv = await createRelayServer({
+        port: 0,
+        verifier: fakeVerifier,
+        // A slow disk: closing must wait for it.
+        logStore: {
+          put: async (key, bytes) => {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            await kept.put(key, bytes);
+          },
+        },
+      });
+      const a = new TestClient(srv.port);
+      clients.push(a);
+      await a.open();
+      a.send(join("alice"));
+      await a.next();
+      a.send({
+        t: "game.set",
+        driver: "gridlee",
+        coreHash: "a".repeat(64),
+        mameCommit: "b".repeat(40),
+        romHash: "c".repeat(64),
+        dips: {},
+      });
+      a.send({ t: "game.start", startFrame: 0, inputDelay: 2 });
+      a.sendRaw(
+        encodeInput({ version: 1, player: 0, ackFrame: 0, firstFrame: 2, inputs: [1, 4] }),
+      );
+      a.send({ t: "input.request", fromFrame: 0 });
+      for (;;) if ((await a.next()).t === "input.resync") break;
+      await srv.close();
+      expect(kept.keys()).toHaveLength(1);
+      expect(gunzipInputLog(kept.get(kept.keys()[0]!)!).frames).toEqual([[0], [0], [1], [4]]);
+    });
   });
 });

@@ -120,6 +120,15 @@ interface Room {
   roster: RosterPlayer[] | null;
 }
 
+/** A match that ended, with its log (T30). */
+export interface FinishedMatch {
+  roomId: string;
+  log: InputLog;
+  roster: RosterPlayer[];
+  startedAt: number;
+  endedAt: number;
+}
+
 /** Outcome of a `hash` message; `mismatch` triggers a `desync` broadcast. */
 export interface HashResult {
   roomId: string;
@@ -217,6 +226,8 @@ export class RoomManager {
   private readonly version: string | undefined;
   /** Departures per room that the dispatcher has not announced yet (T57). */
   private readonly departures = new Map<string, Departure[]>();
+  /** Matches whose logs the dispatcher has not stored yet (T81). */
+  private readonly finished: FinishedMatch[] = [];
 
   constructor(verifier: TokenVerifier, now: () => number = Date.now, version?: string) {
     this.verifier = verifier;
@@ -351,10 +362,12 @@ export class RoomManager {
     room.hashes.delete(slot);
     const host = lowestSlot(room);
     if (host === null) {
-      room.status = "ended";
-      room.log = null;
-      dropSnapshot(room);
-      room.video = false;
+      // The last player closed the page or lost the connection without a
+      // `game.end` (T81): the match ends with the last frame it has inputs for.
+      const { log } = room;
+      const played = log !== null && log.lastFrame() >= room.start!.startFrame;
+      if (!played) room.log = null;
+      this.finish(room, played ? log.leave(slot) - 1 : 0);
       return;
     }
     const videoStopped = room.video && slot < host;
@@ -530,19 +543,12 @@ export class RoomManager {
   /**
    * Close the match on the host's `game.end` (T30). Only the host (lowest
    * occupied player slot) in a `playing` room may end; the room becomes
-   * `ended` and the input log (if any) is returned for storage.
+   * `ended` and the input log (if any) goes to `takeFinished` for storage.
    */
   end(
     connectionId: string,
     message: GameEnd,
-  ): {
-    roomId: string;
-    from: number;
-    log: InputLog | null;
-    roster: RosterPlayer[];
-    startedAt: number;
-    endedAt: number;
-  } {
+  ): { roomId: string; from: number } {
     const room = this.roomOf(connectionId, "game.end");
     const sender = room.members.get(connectionId);
     if (!sender || sender.slot === null) {
@@ -558,31 +564,44 @@ export class RoomManager {
         `slot ${sender.slot} cannot end; host is slot ${hostSlot}`,
       );
     }
+    this.finish(room, message.frame);
+    return { roomId: room.id, from: sender.slot };
+  }
+
+  /**
+   * The match in `room` is over; its last frame is `lastFrame`. The log, if there
+   * is one, waits in `takeFinished` for the dispatcher to store it.
+   */
+  private finish(room: Room, lastFrame: number): void {
     room.status = "ended";
     dropSnapshot(room);
     room.video = false;
     const recorder = room.log;
     room.log = null;
+    if (!recorder) return;
     const endedAt = this.now();
+    const startedAt = room.startedAt ?? endedAt;
     // Per-slot live scores captured during the match (T32), aligned to the log's
     // start roster and defaulting an unreported slot to 0.
-    const scores = recorder
-      ? recorder.startPlayers().map((player) => ({
-          slot: player.slot,
-          score: room.scores.get(player.slot) ?? 0,
-        }))
-      : [];
-    return {
+    const scores = recorder.startPlayers().map((player) => ({
+      slot: player.slot,
+      score: room.scores.get(player.slot) ?? 0,
+    }));
+    this.finished.push({
       roomId: room.id,
-      from: sender.slot,
-      log: recorder ? recorder.close(message.frame, scores) : null,
+      log: recorder.close(lastFrame, scores, startedAt, endedAt),
       // The roster with user ids and the match window, for the verifier's
       // matches/match_players write (T34). The roster is the one frozen at
       // game.start, so it matches the input log's start players.
       roster: room.roster ?? seatedRoster(room),
-      startedAt: room.startedAt ?? endedAt,
+      startedAt,
       endedAt,
-    };
+    });
+  }
+
+  /** Matches that ended since the last call, to be stored (T81). */
+  takeFinished(): FinishedMatch[] {
+    return this.finished.splice(0);
   }
 
   /**

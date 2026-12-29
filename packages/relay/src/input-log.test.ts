@@ -44,7 +44,7 @@ describe("InputLogRecorder", () => {
     const rec = new InputLogRecorder("r1", meta, start());
     rec.append(packet(0, 2, [1, 4]));
     rec.append(packet(1, 2, [0, 0x10]));
-    const log = rec.close(3, [{ slot: 0, score: 7 }]);
+    const log = rec.close(3, [{ slot: 0, score: 7 }], 0, 1000);
 
     expect(log.room).toBe("r1");
     expect(log.meta.mode).toBe("coop");
@@ -67,21 +67,21 @@ describe("InputLogRecorder", () => {
     const rec = new InputLogRecorder("r1", meta, start());
     rec.append(packet(0, 2, [0x10]));
     rec.append(packet(0, 2, [0x20]));
-    const log = rec.close(2, []);
+    const log = rec.close(2, [], 0, 1000);
     expect(log.frames[2]).toEqual([0x10, 0]);
   });
 
   it("ignores frames before start.frame", () => {
     const rec = new InputLogRecorder("r1", meta, start({ frame: 5 }));
     expect(rec.append(packet(0, 0, [0x10, 0x20, 0x40, 0x80, 0x01]))).toBe(false);
-    const log = rec.close(5, []);
+    const log = rec.close(5, [], 0, 1000);
     expect(log.frames).toEqual([[0, 0]]);
   });
 
   it("forces the input delay window neutral", () => {
     const rec = new InputLogRecorder("r1", meta, start());
     rec.append(packet(0, 0, [0x10, 0x10, 0x10]));
-    const log = rec.close(2, []);
+    const log = rec.close(2, [], 0, 1000);
     expect(log.frames).toEqual([
       [0, 0],
       [0, 0],
@@ -91,13 +91,13 @@ describe("InputLogRecorder", () => {
 
   it("reports solo for a one-player log", () => {
     const rec = new InputLogRecorder("r1", meta, start({ players: [{ slot: 0, name: "solo" }] }));
-    const log = rec.close(0, []);
+    const log = rec.close(0, [], 0, 1000);
     expect(log.meta.mode).toBe("solo");
   });
 
   it("drops appends after close", () => {
     const rec = new InputLogRecorder("r1", meta, start());
-    rec.close(0, []);
+    rec.close(0, [], 0, 1000);
     expect(rec.append(packet(0, 1, [1]))).toBe(false);
   });
 });
@@ -201,9 +201,12 @@ describe("InputLogRecorder viewers (T80)", () => {
     rec.viewerStats(4, stats);
     rec.addViewer(4);
     rec.viewerStats(9, stats);
-    const log = decodeInputLog(encodeInputLog(rec.close(3, [])));
+    const log = decodeInputLog(encodeInputLog(rec.close(3, [], 0, 1000)));
     expect(log.diagnostics).toEqual({
       version: "rel",
+      started: "1970-01-01T00:00:00.000Z",
+      ended: "1970-01-01T00:00:01.000Z",
+      left: [],
       viewers: [
         { viewer: 4, version: "abc", joined: 0, samples: [{ relay: 3, ...sample }] },
         { viewer: 5, version: null, joined: 0, samples: [] },
@@ -215,7 +218,7 @@ describe("InputLogRecorder viewers (T80)", () => {
     const rec = new InputLogRecorder("r1", meta, start());
     for (let viewer = 4; viewer < 100; viewer++) rec.addViewer(viewer);
     for (let i = 0; i < 2000; i++) rec.viewerStats(4, { ...stats, frame: i });
-    const { viewers } = rec.close(3, []).diagnostics!;
+    const { viewers } = rec.close(3, [], 0, 1000).diagnostics!;
     expect(viewers).toHaveLength(16);
     expect(viewers[0]!.samples).toHaveLength(900);
     expect(viewers[0]!.samples.at(-1)!.frame).toBe(1999);
@@ -226,7 +229,7 @@ describe("log artifact", () => {
   it("gzip round-trips through the stored encoding", () => {
     const rec = new InputLogRecorder("r1", meta, start());
     rec.append(packet(0, 2, [1, 2]));
-    const log = rec.close(3, []);
+    const log = rec.close(3, [], 0, 1000);
     const bytes = gzipInputLog(log);
     expect(bytes[0]).toBe(0x1f);
     expect(bytes[1]).toBe(0x8b);

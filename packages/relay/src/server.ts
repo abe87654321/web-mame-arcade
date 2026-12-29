@@ -416,7 +416,8 @@ export function createRelayServer(options: RelayServerOptions): Promise<RelaySer
             wss.close(() =>
               httpServer.close(() => {
                 clearTimeout(force);
-                done();
+                // Matches cut off by the shutdown are saved too (T81).
+                void Promise.all([...pending]).then(() => done());
               }),
             );
           }),

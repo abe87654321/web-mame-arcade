@@ -61,6 +61,11 @@ export const viewerSampleFields = {
 export const inputLogDiagnostics = z.strictObject({
   /** Version of the relay's code. */
   version: z.string(),
+  /** When the match started and ended, by the relay's clock (T81). */
+  started: z.iso.datetime(),
+  ended: z.iso.datetime(),
+  /** Players that left, with the first frame each no longer played (T81). */
+  left: z.array(z.strictObject({ slot, frame })),
   viewers: z.array(
     z.strictObject({
       /** The relay's number for the viewer; the log can be public, so no name. */

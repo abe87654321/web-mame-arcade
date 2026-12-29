@@ -386,6 +386,48 @@ describe("createRelay (input log, T30)", () => {
     expect(out[0]?.message).toMatchObject({ t: "error", code: "not_host" });
   });
 
+  it("stores the log when the last player goes without game.end (T81)", () => {
+    const logs: ClosedLog[] = [];
+    const r = createRelay({ verifier: fakeVerifier, onLogClosed: (log) => logs.push(log) });
+    r.handle("c1", join("c1", "alice"));
+    r.handle("c2", join("c2", "bob"));
+    r.handle("v1", { ...join("v1", "carol"), role: "viewer" });
+    r.handle("c1", gameSet);
+    r.handle("c1", { t: "game.start", startFrame: 0, inputDelay: 2 });
+    r.input("c1", encodeInput({ version: 1, player: 0, ackFrame: 0, firstFrame: 2, inputs: [1, 1] }));
+    r.input("c2", encodeInput({ version: 1, player: 1, ackFrame: 0, firstFrame: 2, inputs: [2, 2, 2, 2] }));
+    r.leave("c1");
+    expect(logs).toHaveLength(0);
+    // Bob may not have heard yet that Alice left, so he sent no game.end.
+    r.leave("c2");
+    expect(logs).toHaveLength(1);
+    const log = gunzipInputLog(logs[0]!.bytes);
+    expect(log.frames).toEqual([[0, 0], [0, 0], [1, 2], [1, 2], [0, 2], [0, 2]]);
+    expect(log.diagnostics?.left).toEqual([
+      { slot: 0, frame: 4 },
+      { slot: 1, frame: 6 },
+    ]);
+    expect(log.diagnostics?.viewers).toHaveLength(1);
+    r.leave("v1");
+    expect(logs).toHaveLength(1);
+  });
+
+  it("stores no log for a match nobody played, nor a second one after game.end (T81)", () => {
+    const logs: ClosedLog[] = [];
+    const r = createRelay({ verifier: fakeVerifier, onLogClosed: (log) => logs.push(log) });
+    for (const plays of [false, true]) {
+      r.handle("c1", join("c1", "alice"));
+      r.handle("c1", gameSet);
+      r.handle("c1", { t: "game.start", startFrame: 0, inputDelay: 2 });
+      if (plays) {
+        r.input("c1", encodeInput({ version: 1, player: 0, ackFrame: 0, firstFrame: 2, inputs: [1] }));
+        r.handle("c1", { t: "game.end", frame: 2 });
+      }
+      r.leave("c1");
+      expect(logs).toHaveLength(plays ? 1 : 0);
+    }
+  });
+
   it("keeps the viewers' reports in the log and forwards them to nobody (T80)", () => {
     const logs: ClosedLog[] = [];
     const r = createRelay({

@@ -1,3 +1,5 @@
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { mintToken } from "./support/token";
 
@@ -234,6 +236,46 @@ test("Watch instead, straight from the panel of a running match", async ({ brows
     for (const context of browser.contexts()) await context.close();
   }
 });
+
+for (const how of ["leave", "close their tabs", "leave together"]) {
+  test(`the log has both players and both watchers when the players ${how} (T81)`, async ({
+    browser,
+  }) => {
+    const room = `log-${how.length}-${Date.now().toString(36)}`;
+    const [alice, bob] = await startMatch(browser, room, "lockstep");
+    const watchers = [];
+    for (const name of ["carol", "dave"]) {
+      const page = await open(browser, name, room, "lockstep");
+      await page.evaluate(() => (location.hash += "/watch"));
+      await expect(page.locator(".viewer-status")).toHaveClass(/playing/);
+      watchers.push(page);
+    }
+    await alice.waitForTimeout(3000);
+    const played = (await game(bob)).next;
+    if (how === "leave") {
+      await leave(alice);
+      await bob.waitForTimeout(1000);
+      await leave(bob);
+    } else if (how === "close their tabs") {
+      await alice.close();
+      await bob.waitForTimeout(1000);
+      await bob.close();
+    } else {
+      await Promise.all([leave(alice), leave(bob)]);
+    }
+
+    const dir = `../packages/relay/data/input-logs/match/${room}-${test.info().repeatEachIndex}`;
+    await expect.poll(() => (existsSync(dir) ? readdirSync(dir).length : 0)).toBe(1);
+    const log = JSON.parse(
+      gunzipSync(readFileSync(`${dir}/${readdirSync(dir)[0]}`)).toString("utf8"),
+    );
+    expect(log.start.players.map((p: { name: string }) => p.name)).toEqual(["alice", "bob"]);
+    expect(log.end.frame).toBeGreaterThanOrEqual(played - 1);
+    expect(log.diagnostics.viewers).toHaveLength(2);
+    for (const viewer of log.diagnostics.viewers) expect(viewer.samples.length).toBeGreaterThan(0);
+    for (const context of browser.contexts()) await context.close();
+  });
+}
 
 test("after leaving, both can play again alone", async ({ browser }) => {
   const [alice, bob] = await startMatch(browser, "drop-then-alone");

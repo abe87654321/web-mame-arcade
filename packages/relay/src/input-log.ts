@@ -192,7 +192,7 @@ export class InputLogRecorder {
   }
 
   /** Close the log at `endFrame`; frames after it are dropped. */
-  close(endFrame: number, scores: LogScore[]): InputLog {
+  close(endFrame: number, scores: LogScore[], started: number, ended: number): InputLog {
     this.closed = true;
     const last = Math.max(endFrame, this.start.frame);
     const delayEnd = this.start.frame + this.start.inputDelay;
@@ -227,7 +227,13 @@ export class InputLogRecorder {
       },
       end: { frame: last, scores },
       frames,
-      diagnostics: { version: this.version, viewers: [...this.viewers.values()] },
+      diagnostics: {
+        version: this.version,
+        started: new Date(started).toISOString(),
+        ended: new Date(ended).toISOString(),
+        left: this.departed(),
+        viewers: [...this.viewers.values()],
+      },
     };
   }
 }

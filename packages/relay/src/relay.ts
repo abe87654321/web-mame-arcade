@@ -148,6 +148,34 @@ export function createRelay({
     return [{ connectionId: host, message: { t: "viewer.snapshot.request" } }];
   }
 
+  /** Store the logs of matches that just ended, however they ended (T30, T81). */
+  function storeFinished(): void {
+    for (const { roomId, log: closed, roster, startedAt, endedAt } of rooms.takeFinished()) {
+      const replayKey = inputLogKey(roomId, randomUUID());
+      log?.("input-log", {
+        room: roomId,
+        replayKey,
+        frames: closed.frames.length,
+        players: closed.start.players.length,
+        viewers: closed.diagnostics?.viewers.length ?? 0,
+      });
+      onLogClosed?.({
+        room: roomId,
+        replayKey,
+        driver: closed.meta.driver,
+        coreHash: closed.meta.core_hash,
+        mameCommit: closed.meta.mame_commit,
+        romHash: closed.meta.rom_hash,
+        dips: closed.meta.dips,
+        mode: closed.meta.mode,
+        players: roster,
+        startedAt: new Date(startedAt).toISOString(),
+        endedAt: new Date(endedAt).toISOString(),
+        bytes: gzipInputLog(closed),
+      });
+    }
+  }
+
   /** A member's LiveKit join credentials (T41); requires `livekit` config. */
   function accessOut(grant: LivekitGrant, roomId: string): Outbound {
     const config = livekit!;
@@ -181,6 +209,8 @@ export function createRelay({
               token: message.token,
             });
             const roomId = rooms.roomIdOf(member.connectionId);
+            // The last player may have turned into a viewer, which ends the match.
+            storeFinished();
             if (!roomId) return [];
             const out: Outbound[] = [...departuresOut(roomId), ...snapshotOut(roomId)];
             // A viewer joining a playing match gets the match identity and a
@@ -269,30 +299,8 @@ export function createRelay({
             // The host closes the match: store the input log and queue
             // verification, then fan the end out and flip room.state to
             // "ended" (T30, docs/contracts/input-log.md).
-            const { roomId, log: closedLog, roster, startedAt, endedAt } =
-              rooms.end(connectionId, message);
-            if (closedLog) {
-              const replayKey = inputLogKey(roomId, randomUUID());
-              log?.("input-log", {
-                room: roomId,
-                replayKey,
-                frames: closedLog.frames.length,
-              });
-              onLogClosed?.({
-                room: roomId,
-                replayKey,
-                driver: closedLog.meta.driver,
-                coreHash: closedLog.meta.core_hash,
-                mameCommit: closedLog.meta.mame_commit,
-                romHash: closedLog.meta.rom_hash,
-                dips: closedLog.meta.dips,
-                mode: closedLog.meta.mode,
-                players: roster,
-                startedAt: new Date(startedAt).toISOString(),
-                endedAt: new Date(endedAt).toISOString(),
-                bytes: gzipInputLog(closedLog),
-              });
-            }
+            const { roomId } = rooms.end(connectionId, message);
+            storeFinished();
             // `game.end` is client→relay only (docs/contracts/ws-messages.md);
             // the room learns it ended from the refreshed room.state.
             return snapshotOut(roomId);
@@ -395,6 +403,7 @@ export function createRelay({
 
     leave(connectionId: string): Outbound[] {
       const roomId = rooms.leave(connectionId);
+      storeFinished();
       if (!roomId) return [];
       // Whoever is the host now still has to serve the waiting viewers.
       return [...departuresOut(roomId), ...snapshotOut(roomId), ...requestOut(roomId)];
