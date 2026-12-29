@@ -39,7 +39,8 @@ Source of truth for the artifact the relay closes on `game.end` and the verifier
     "frame": 120,                 // last stepped frame (game.end.frame)
     "scores": [{ "slot": 0, "score": 42 }]   // per slot (T32); 0 if unreported
   },
-  "frames": [[0, 0], [1, 0], [0, 0]]   // dense, see below
+  "frames": [[0, 0], [1, 0], [0, 0]],  // dense, see below
+  "diagnostics": { "version": "abc1234", "viewers": [] }   // optional (T80), see below
 }
 ```
 
@@ -54,6 +55,23 @@ Source of truth for the artifact the relay closes on `game.end` and the verifier
   redundant packet cannot change a frame already recorded.
 - The first `start.input_delay` frames are neutral by construction (docs/03): the
   lockstep pre-fills them and no peer emits a mask inside the delay window.
+
+### `diagnostics` (T80, optional)
+
+How the match went for its viewers, to look into a report such as "the watcher is late". Replays and the verifier
+ignore it; older logs have none.
+
+- `version`: `git describe --always --dirty` of the relay's code, set by `pnpm arcade`; otherwise `"unknown"`.
+- `viewers[]`: at most 16. `viewer` is the relay's number for it (no name: a log can be public), `version` that of
+  the page it had loaded (`null` if it never reported, as pages from before T80), `joined` the newest input frame
+  when it came. A stream's watchers are not listed; they replay nothing.
+- `viewers[].samples[]`: one about every two seconds while its page is on screen, the last 900. Counts are since
+  the previous one.
+  - `relay`: newest input frame at the relay when the report came in. `newest`: newest frame the viewer had every
+    player's input for. `frame`: the frame on its screen. So `relay - newest` is the network and the slower player,
+    `newest - frame` the viewer's own delay. The report's own travel time adds to the first.
+  - `steps`, `refreshes`: frames played and display refreshes. `busy`: average ms the computer worked on a frame.
+  - `stops`: times it ran out of inputs. `longest`: longest time without a new frame, ms.
 
 ## Why these fields
 

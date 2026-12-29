@@ -386,6 +386,13 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   now keeps 33 ms, falls back at most 50 ms per hiccup and returns sooner, and shows one frame per refresh. In pages
   on one machine it went from 83-100 ms behind the host to 0-17 ms, and from up to 32 doubled frames in 240 to at
   most 1. Not run: separate machines, and Raiden itself at full speed. Docs: 04. Depends: T65.
+- [x] **T80 A room's watcher falls further and further behind (bug)** – reported with Gemini Wing and Twin Cobra after T79.
+  Whenever the players waited for each other for a moment, the viewer ran out of inputs and then kept a bigger
+  reserve for seconds, so on real computers the waits added up. The reserve now follows what was needed in the last
+  1.5 s. With the real Twin Cobra in three pages on a busy machine the watcher went from 6-47 frames behind the host
+  to 0-4. The watcher's core also stops drawing each frame a second time (as in T78), which gave it a third more
+  refreshes there. Every match log now has each watcher's delay, pauses and page version. Not run: separate
+  machines. Docs: 04, contracts/input-log, contracts/ws-messages. Depends: T30, T65, T78, T79.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

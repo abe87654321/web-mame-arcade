@@ -1,6 +1,6 @@
 /**
  * Live viewer controller (T31). Unlike a player, a viewer runs no RTC mesh and
- * sends nothing: it joins the relay as a viewer, receives the match handshake
+ * sends no inputs: it joins the relay as a viewer, receives the match handshake
  * (`viewer.state`), loads the host's live-join snapshot (or boots at the start),
  * then replays the relayed input stream through a frozen core a small, adaptive
  * buffer behind live (docs/04).
@@ -10,9 +10,10 @@
  * so the replay is deterministic (AGENTS.md determinism rule).
  */
 import type { RoomState, ServerMessage, ViewerState } from "@wma/protocol";
-import type { Core } from "../core/types";
+import type { Core, FrameInputs } from "../core/types";
 import { createPlayback, type Playback } from "./playback";
 import { createRelayClient, type RelayClient } from "./relay-client";
+import { createViewerReport } from "./viewer-report";
 import { fetchRelaySnapshot } from "./snapshot-url";
 import { createScoreboard, type ScoreRow } from "./scoreboard";
 import type { WebSocketFactory } from "./types";
@@ -60,6 +61,8 @@ export interface ViewerDeps {
   video?: VideoSubscriber;
   onVideo?: (stream: MediaStream | null) => void;
   log?: (event: string, fields: Record<string, unknown>) => void;
+  /** Version of the page, for the match's input log (T80). */
+  version?: string;
 }
 
 export interface Viewer {
@@ -93,6 +96,8 @@ export function createViewer(deps: ViewerDeps): Viewer {
   /** When to ask for another snapshot after one could not be loaded (T74). */
   let retryAt: number | null = null;
   let closed = false;
+  /** Whether the core has stopped drawing frames a second time (T80). */
+  let drawsOnce = false;
   /** Live per-slot scores fanned out by the relay (T32); display only. */
   const scoreboard = createScoreboard();
   // Binary frames that arrived before the playback existed: the relay sends the
@@ -203,6 +208,23 @@ export function createViewer(deps: ViewerDeps): Viewer {
     },
   });
 
+  const report = createViewerReport({
+    version: deps.version ?? "unknown",
+    send: (stats) => client.send(stats),
+  });
+
+  function step(frame: number, inputs: FrameInputs): void {
+    if (!drawsOnce && deps.core.debugInfo?.() !== "no-machine") {
+      // As in solo-game.ts: a frame draws itself when it runs. The core would draw
+      // it again on each refresh, which made a slow computer show fewer frames.
+      // Silent stops that and the sound, so turn the sound back on.
+      drawsOnce = true;
+      deps.core.setSilent?.(true);
+      deps.core.setMuted?.(false);
+    }
+    deps.core.step(frame, inputs);
+  }
+
   return {
     tick(now: number): void {
       if (retryAt !== null && now >= retryAt) {
@@ -213,8 +235,16 @@ export function createViewer(deps: ViewerDeps): Viewer {
       if (!playback) return;
       const first = playback.frame();
       const frames = playback.tick(now);
-      for (let i = 0; i < frames.length; i++) {
-        deps.core.step(first + i, frames[i]!);
+      const started = deps.now();
+      for (let i = 0; i < frames.length; i++) step(first + i, frames[i]!);
+      if (status === "playing") {
+        report.tick(now, {
+          steps: frames.length,
+          busy: deps.now() - started,
+          frame: Math.max(0, playback.frame() - 1),
+          newest: Math.max(0, playback.newest()),
+          stops: playback.stops(),
+        });
       }
       if (frames.length > 0 && status === "buffering") setStatus("playing");
     },

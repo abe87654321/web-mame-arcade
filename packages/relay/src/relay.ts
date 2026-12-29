@@ -74,6 +74,7 @@ export function createRelay({
   onLogClosed,
   livekit,
   now,
+  version,
 }: {
   verifier: TokenVerifier;
   /** Optional structured logger for desync/resync events (T25). */
@@ -84,8 +85,10 @@ export function createRelay({
   livekit?: LivekitConfig;
   /** Clock for match metadata timestamps (T34); injectable for tests. */
   now?: () => number;
+  /** Version of this code, kept in every input log (T80). */
+  version?: string;
 }): Relay {
-  const rooms = new RoomManager(verifier, now);
+  const rooms = new RoomManager(verifier, now, version);
 
   function snapshotOut(roomId: string): Outbound[] {
     return rooms
@@ -332,6 +335,10 @@ export function createRelay({
             const roomId = rooms.roomIdOf(connectionId);
             if (!roomId) return [];
             return state ? handshakeOut(connectionId, state, roomId) : requestOut(roomId);
+          }
+          case "viewer.stats": {
+            rooms.recordViewerStats(connectionId, message);
+            return [];
           }
           case "state.snapshot": {
             // The host's recovery snapshot is fanned out to everyone else so

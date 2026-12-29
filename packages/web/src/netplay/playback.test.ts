@@ -107,6 +107,20 @@ describe("createPlayback", () => {
     expect(worst(behind.slice(-200))).toBeLessThanOrEqual(16);
   });
 
+  it("does not fall behind when the players wait for each other again and again (T80)", () => {
+    const frameMs = 1000 / 60;
+    const pb = playback({ players: [0], frameMs, bufferMs: 33 });
+    const behind: number[] = [];
+    let live = 0;
+    for (let i = 0; i < 3600; i++) {
+      // Four times a second the players' game stops for 50 ms.
+      if (i % 15 >= 3) pb.onBytes(packet(0, live++, [1]));
+      pb.tick(i * frameMs);
+      behind.push(live - pb.frame());
+    }
+    expect(worst(behind.slice(60))).toBeLessThanOrEqual(3);
+  });
+
   it("plays one frame per refresh although the refreshes wobble (T79)", () => {
     const frameMs = 1000 / 60;
     const pb = playback({ players: [0], frameMs, bufferMs: 33 });

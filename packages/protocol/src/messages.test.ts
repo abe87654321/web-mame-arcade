@@ -61,6 +61,17 @@ const validMessages: AnyMessage[] = [
   { t: "viewer.snapshot", frame: 120, blobUrl: "https://example.test/snap" },
   { t: "viewer.snapshot.request" },
   {
+    t: "viewer.stats",
+    version: "abc1234",
+    frame: 118,
+    newest: 120,
+    steps: 120,
+    refreshes: 121,
+    stops: 0,
+    longest: 17,
+    busy: 4.2,
+  },
+  {
     t: "viewer.state",
     room: "r1",
     driver: "gridlee",
@@ -268,6 +279,7 @@ describe("message schemas", () => {
       "game.end",
       "input.request",
       "viewer.snapshot",
+      "viewer.stats",
     ] as const;
     const serverOnly = [
       "room.state",

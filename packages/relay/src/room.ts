@@ -21,6 +21,7 @@ import {
   type ScoreLive,
   type ViewerSnapshot,
   type ViewerState,
+  type ViewerStats,
 } from "@wma/protocol";
 import { InputLogRecorder } from "./input-log.ts";
 import type { TokenVerifier } from "./token.ts";
@@ -212,12 +213,15 @@ export class RoomManager {
   private readonly byConnection = new Map<string, string>();
   private readonly verifier: TokenVerifier;
   private readonly now: () => number;
+  /** Version of the relay's code, for the input logs (T80). */
+  private readonly version: string | undefined;
   /** Departures per room that the dispatcher has not announced yet (T57). */
   private readonly departures = new Map<string, Departure[]>();
 
-  constructor(verifier: TokenVerifier, now: () => number = Date.now) {
+  constructor(verifier: TokenVerifier, now: () => number = Date.now, version?: string) {
     this.verifier = verifier;
     this.now = now;
+    this.version = version;
   }
 
   /** Verify the token and seat the connection. Throws TokenError/RelayError. */
@@ -478,8 +482,9 @@ export class RoomManager {
           frame: message.startFrame,
           inputDelay: message.inputDelay,
           players: seatedPlayers(room),
-        })
+        }, this.version)
       : null;
+    this.logViewers(room);
     return { roomId: room.id, from: sender.slot };
   }
 
@@ -795,10 +800,29 @@ export class RoomManager {
     const state = this.viewerState(connectionId);
     if (!state) return null;
     const room = this.roomOf(connectionId, "viewer");
+    this.logViewers(room);
     const last = room.log?.lastFrame() ?? state.startFrame;
     if (state.snapshot && last - state.snapshot.frame <= MAX_SNAPSHOT_AGE) return state;
     room.waiting.add(connectionId);
     return null;
+  }
+
+  /** Note in the input log who watches (T80). A stream's watchers replay nothing. */
+  private logViewers(room: Room): void {
+    if (streamRoomName(room.id) !== null) return;
+    for (const member of room.members.values()) {
+      if (member.role === "viewer") room.log?.addViewer(member.peer);
+    }
+  }
+
+  /**
+   * Keep a viewer's report for the input log (T80). One that comes just after
+   * the match ended, or from somebody who is not watching, is dropped.
+   */
+  recordViewerStats(connectionId: string, stats: ViewerStats): void {
+    const room = this.roomOf(connectionId, "viewer.stats");
+    const member = room.members.get(connectionId);
+    if (member?.role === "viewer") room.log?.viewerStats(member.peer, stats);
   }
 
   /**

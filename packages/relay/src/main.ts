@@ -41,7 +41,17 @@ if (maxSnapshotBytes !== undefined && !(maxSnapshotBytes > 0)) {
   process.exit(1);
 }
 
-const server = await createRelayServer({ verifier, port, host, livekit, maxSnapshotBytes });
+// `pnpm arcade` sets it; it goes into the input logs (T80).
+const version = process.env.WMA_VERSION;
+
+const server = await createRelayServer({
+  verifier,
+  port,
+  host,
+  livekit,
+  maxSnapshotBytes,
+  version,
+});
 console.log(`relay listening on ws://${host}:${server.port}/ws`);
 
 let closing = false;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { InputPacket } from "@wma/protocol";
+import { decodeInputLog, encodeInputLog, type InputPacket } from "@wma/protocol";
 import {
   InputLogRecorder,
   gzipInputLog,
@@ -178,6 +178,47 @@ describe("InputLogRecorder.since / lastFrame", () => {
     expect(packets).toEqual([
       { version: 1, player: 0, ackFrame: 0, firstFrame: 3, inputs: [4, 5] },
     ]);
+  });
+});
+
+describe("InputLogRecorder viewers (T80)", () => {
+  const sample = {
+    frame: 1,
+    newest: 2,
+    steps: 120,
+    refreshes: 120,
+    stops: 1,
+    longest: 50,
+    busy: 3.5,
+  };
+  const stats = { t: "viewer.stats" as const, version: "abc", ...sample };
+
+  it("keeps each viewer's reports next to how far the match was", () => {
+    const rec = new InputLogRecorder("r1", meta, start(), "rel");
+    rec.addViewer(4);
+    rec.addViewer(5);
+    rec.append(packet(0, 0, [0, 0, 0, 1]));
+    rec.viewerStats(4, stats);
+    rec.addViewer(4);
+    rec.viewerStats(9, stats);
+    const log = decodeInputLog(encodeInputLog(rec.close(3, [])));
+    expect(log.diagnostics).toEqual({
+      version: "rel",
+      viewers: [
+        { viewer: 4, version: "abc", joined: 0, samples: [{ relay: 3, ...sample }] },
+        { viewer: 5, version: null, joined: 0, samples: [] },
+      ],
+    });
+  });
+
+  it("does not let a log grow without end", () => {
+    const rec = new InputLogRecorder("r1", meta, start());
+    for (let viewer = 4; viewer < 100; viewer++) rec.addViewer(viewer);
+    for (let i = 0; i < 2000; i++) rec.viewerStats(4, { ...stats, frame: i });
+    const { viewers } = rec.close(3, []).diagnostics!;
+    expect(viewers).toHaveLength(16);
+    expect(viewers[0]!.samples).toHaveLength(900);
+    expect(viewers[0]!.samples.at(-1)!.frame).toBe(1999);
   });
 });
 

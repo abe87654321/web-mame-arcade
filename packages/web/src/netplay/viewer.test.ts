@@ -174,6 +174,40 @@ describe("createViewer", () => {
     expect(viewer.status()).toBe("buffering");
   });
 
+  it("reports its delay and version every two seconds (T80)", async () => {
+    const { socket, viewer } = harness({ version: "abc" });
+    await flush();
+    socket.emitMessage(JSON.stringify(viewerState()));
+    const reports = () =>
+      socket.sent.map((m) => JSON.parse(String(m))).filter((m) => m.t === "viewer.stats");
+    // 20 ms frames: inputs for 150 frames, so the last second has none.
+    for (let i = 0; i < 200; i++) {
+      if (i < 150) for (const p of [0, 1]) socket.emitMessage(bytes(p, i, [0]));
+      viewer.tick(i * 20);
+      if (i === 90) expect(reports()).toHaveLength(0);
+    }
+    for (let i = 200; i < 210; i++) viewer.tick(i * 20);
+    expect(reports()).toHaveLength(2);
+    const [first, second] = reports();
+    // One extra step: the reserve turned out one frame bigger than needed.
+    expect(first).toMatchObject({ version: "abc", steps: 101, refreshes: 100, stops: 0, longest: 20 });
+    expect(first.newest - first.frame).toBeLessThanOrEqual(3);
+    expect(second).toMatchObject({ frame: 149, newest: 149, stops: 1 });
+    expect(second.longest).toBeGreaterThan(900);
+  });
+
+  it("stops the core's second drawing of each frame but keeps the sound (T80)", async () => {
+    const { socket, core, viewer } = harness();
+    core.setSilent = vi.fn();
+    core.setMuted = vi.fn();
+    await flush();
+    socket.emitMessage(JSON.stringify(viewerState()));
+    for (const p of [0, 1]) socket.emitMessage(bytes(p, 0, [0, 0, 0, 0, 0, 0]));
+    for (let i = 0; i < 5; i++) viewer.tick(i * 20);
+    expect(core.setSilent).toHaveBeenCalledExactlyOnceWith(true);
+    expect(core.setMuted).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
   it("destroys the core on close", () => {
     const { core, viewer } = harness();
     viewer.close();

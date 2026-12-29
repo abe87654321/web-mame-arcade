@@ -40,6 +40,8 @@ export interface RelayServerOptions {
   maxSnapshotBytes?: number;
   /** Clock for match metadata timestamps (T34); injectable for tests. */
   now?: () => number;
+  /** Version of this code, kept in every input log (T80). */
+  version?: string;
 }
 
 export interface RelayServer {
@@ -132,6 +134,7 @@ export function createRelayServer(options: RelayServerOptions): Promise<RelaySer
     onLogClosed: persistLog,
     ...(options.livekit ? { livekit: options.livekit } : {}),
     ...(options.now ? { now: options.now } : {}),
+    ...(options.version ? { version: options.version } : {}),
   });
   // Recent desync-recovery snapshots per room (T25), newest first. Keeping a
   // short history means a url handed out just before another desync still

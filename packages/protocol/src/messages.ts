@@ -10,6 +10,7 @@
  * (sdp/candidate stay opaque).
  */
 import { z } from "zod";
+import { viewerSampleFields } from "./input-log.ts";
 import { PLAYER_SLOTS } from "./input.ts";
 
 /** The one binary message type; everything else is JSON. */
@@ -157,6 +158,18 @@ export const viewerSnapshotRequest = z.strictObject({
 });
 
 /**
+ * How a viewer is doing, sent to the relay about every two seconds (T80). The
+ * relay keeps it in the match's input log and forwards it to nobody. The counts
+ * are since the viewer's last report.
+ */
+export const viewerStats = z.strictObject({
+  t: z.literal("viewer.stats"),
+  /** Version of the page the viewer runs. */
+  version: z.string().max(64),
+  ...viewerSampleFields,
+});
+
+/**
  * The viewer's join handshake (T31/T41): the match identity (incl.
  * `mameCommit`, absent from `room.state`), the start frame/delay, the seated
  * roster, the live-join snapshot (null when the match starts with this message)
@@ -275,6 +288,7 @@ const jsonSchemas = [
   stateSnapshot,
   viewerSnapshot,
   viewerSnapshotRequest,
+  viewerStats,
   viewerState,
   videoSet,
   livekitAccess,
@@ -303,6 +317,8 @@ export const clientMessage = z.discriminatedUnion("t", [
   // A host answers the relay's request with a live-join snapshot (T31, T74).
   viewerSnapshot,
   viewerSnapshotRequest,
+  // A viewer reports its delay for the input log (T80).
+  viewerStats,
   // The host toggles the LiveKit A/V fallback on/off (T41).
   videoSet,
   hashMessage,
@@ -354,6 +370,7 @@ export type GameSet = z.infer<typeof gameSet>;
 export type GameStart = z.infer<typeof gameStart>;
 export type StateSnapshot = z.infer<typeof stateSnapshot>;
 export type ViewerSnapshot = z.infer<typeof viewerSnapshot>;
+export type ViewerStats = z.infer<typeof viewerStats>;
 export type ViewerSnapshotRequest = z.infer<typeof viewerSnapshotRequest>;
 export type ViewerState = z.infer<typeof viewerState>;
 export type VideoSet = z.infer<typeof videoSet>;

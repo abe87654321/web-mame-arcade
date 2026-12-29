@@ -12,8 +12,10 @@ import {
   decodeInputLog,
   encodeInputLog,
   type InputLog,
+  type InputLogDiagnostics,
   type InputLogGame,
   type InputPacket,
+  type ViewerStats,
 } from "@wma/protocol";
 
 /** A seated player at match start (docs/contracts/input-log.md). */
@@ -33,6 +35,12 @@ export interface LogScore {
   score: number;
 }
 
+type LogViewer = InputLogDiagnostics["viewers"][number];
+
+/** Limits on what viewers add to a log: 16 viewers, the last half hour of each. */
+const MAX_VIEWERS = 16;
+const MAX_SAMPLES = 900;
+
 export class InputLogRecorder {
   private readonly room: string;
   private readonly meta: InputLogGame;
@@ -42,12 +50,16 @@ export class InputLogRecorder {
   private readonly last = new Map<number, number>();
   /** Slots that left, with the first frame they no longer play (T57). */
   private readonly left = new Map<number, number>();
+  /** Viewers by their number, for the log's diagnostics (T80). */
+  private readonly viewers = new Map<number, LogViewer>();
+  private readonly version: string;
   private closed = false;
 
-  constructor(room: string, meta: InputLogGame, start: LogStart) {
+  constructor(room: string, meta: InputLogGame, start: LogStart, version = "unknown") {
     this.room = room;
     this.meta = meta;
     this.start = start;
+    this.version = version;
   }
 
   /**
@@ -105,6 +117,31 @@ export class InputLogRecorder {
       if (frame > last) last = frame;
     }
     return last;
+  }
+
+  /** `viewer` watches this match (T80). */
+  addViewer(viewer: number): void {
+    if (this.viewers.has(viewer) || this.viewers.size >= MAX_VIEWERS) return;
+    const joined = Math.max(this.start.frame, this.lastFrame());
+    this.viewers.set(viewer, { viewer, version: null, joined, samples: [] });
+  }
+
+  /** Keep a viewer's report next to how far the match was when it came in (T80). */
+  viewerStats(viewer: number, stats: ViewerStats): void {
+    const entry = this.viewers.get(viewer);
+    if (!entry) return;
+    entry.version = stats.version;
+    entry.samples.push({
+      relay: Math.max(this.start.frame, this.lastFrame()),
+      frame: stats.frame,
+      newest: stats.newest,
+      steps: stats.steps,
+      refreshes: stats.refreshes,
+      stops: stats.stops,
+      longest: stats.longest,
+      busy: stats.busy,
+    });
+    if (entry.samples.length > MAX_SAMPLES) entry.samples.shift();
   }
 
   /**
@@ -190,6 +227,7 @@ export class InputLogRecorder {
       },
       end: { frame: last, scores },
       frames,
+      diagnostics: { version: this.version, viewers: [...this.viewers.values()] },
     };
   }
 }

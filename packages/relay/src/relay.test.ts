@@ -386,6 +386,43 @@ describe("createRelay (input log, T30)", () => {
     expect(out[0]?.message).toMatchObject({ t: "error", code: "not_host" });
   });
 
+  it("keeps the viewers' reports in the log and forwards them to nobody (T80)", () => {
+    const logs: ClosedLog[] = [];
+    const r = createRelay({
+      verifier: fakeVerifier,
+      onLogClosed: (log) => logs.push(log),
+      version: "rel",
+    });
+    const stats = {
+      t: "viewer.stats",
+      version: "page",
+      frame: 1,
+      newest: 2,
+      steps: 120,
+      refreshes: 120,
+      stops: 0,
+      longest: 17,
+      busy: 2,
+    };
+    r.handle("c1", join("c1", "alice"));
+    r.handle("v1", { ...join("v1", "early"), role: "viewer" });
+    r.handle("c1", gameSet);
+    expect(r.handle("v1", stats)).toEqual([]);
+    r.handle("c1", { t: "game.start", startFrame: 0, inputDelay: 2 });
+    r.handle("v2", { ...join("v2", "late"), role: "viewer" });
+    expect(r.handle("v1", stats)).toEqual([]);
+    expect(r.handle("c1", stats)).toEqual([]);
+    r.handle("c1", { t: "game.end", frame: 3 });
+    expect(r.handle("v1", stats)).toEqual([]);
+
+    const { diagnostics } = gunzipInputLog(logs[0]!.bytes);
+    expect(diagnostics?.version).toBe("rel");
+    expect(diagnostics?.viewers.map((v) => [v.version, v.samples.length])).toEqual([
+      ["page", 1],
+      [null, 0],
+    ]);
+  });
+
   it("records input frames and closes the log on the host's game.end", () => {
     const logs: ClosedLog[] = [];
     const r = createRelay({ verifier: fakeVerifier, onLogClosed: (log) => logs.push(log) });

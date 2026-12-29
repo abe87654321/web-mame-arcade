@@ -85,12 +85,14 @@ Player names, live score overlay, chat (same WS), viewer count, "watch from star
   games.
 - The relay fans every binary `input` frame to all members except the sender, so viewers
   get the stream (and players get it as redundancy). The viewer's pure playback buffer
-  (docs/contracts/ws-messages.md, `netplay/playback.ts`) stays 33 ms behind the inputs.
-  Each late input pushes it back by up to 50 ms (3 s in all), and after 5 s without any it returns two frames
-  per second. It bends its speed by up to 10% to hold that distance, and catches up in bounded bursts when it is
-  more than 0.2 s off. A display at about the game's rate gets one frame per refresh, not none and then two
-  (T65, T79). Measured in browser pages on one machine (`e2e/drop-out.e2e.ts`): 0-17 ms behind the host, before
-  T79 83-100 ms. Live score overlay/chat/viewer count are later (T32/T36).
+  (docs/contracts/ws-messages.md, `netplay/playback.ts`) starts 33 ms behind the inputs and then goes by its
+  reserve, the inputs still in hand after a step. What was never needed for 1.5 s is caught up; without a
+  reserve it plays 5% slower until there is one. It catches up in bounded bursts when it is more than 0.2 s off,
+  and a display at about the game's rate gets one frame per refresh, not none and then two (T65, T79, T80).
+  Until T80 each short wait between the players pushed it back for seconds: with a real Twin Cobra in three
+  pages on a busy machine it was 6-47 frames behind the host, now 0-4. The relay keeps every viewer's delay,
+  pauses and page version in the match's input log (`diagnostics`, docs/contracts/input-log.md).
+  Live score overlay/chat/viewer count are later (T32/T36).
 - A collaborative pause (T29, `player.pause`) is fanned to viewers too: no fresh inputs arrive
   while the room is paused, so the viewer simply drains its buffer and waits — no separate
   pause handling is needed in the playback loop.

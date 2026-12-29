@@ -490,6 +490,7 @@ export function createApp(deps: AppDeps): AppController {
         renderViewer();
       },
       onNewMatch: () => deps.env.reload?.(),
+      version: pageVersion(),
       log: (event, fields) => console.warn("[viewer]", event, fields),
     });
     renderViewer();
@@ -1566,6 +1567,12 @@ function pageEnv(): PageEnv {
     env: (import.meta as unknown as { env?: PageEnv["env"] }).env ?? {},
     loc: (globalThis as { location?: PageEnv["loc"] }).location,
   };
+}
+
+/** Version of this page's code; `pnpm arcade` sets it (T80). */
+function pageVersion(): string {
+  const { env } = pageEnv();
+  return typeof env.VITE_WMA_VERSION === "string" ? env.VITE_WMA_VERSION : "unknown";
 }
 
 /**
