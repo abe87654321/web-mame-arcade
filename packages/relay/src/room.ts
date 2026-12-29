@@ -295,7 +295,12 @@ export class RoomManager {
     // Same user reconnecting on a new socket: reattach in place, preserving the
     // existing slot when the role is unchanged. Allocate before mutating so a
     // rejected role switch (room_full) does not drop the prior membership.
-    const reconnect = [...room.members.values()].find((m) => m.sub === claims.sub);
+    // A viewer comes back as another one (T82): it may as well be the same user on
+    // a second device, and the two would keep taking the place from each other.
+    const again = request.role === "viewer" && streamRoomName(room.id) === null;
+    const reconnect = [...room.members.values()].find(
+      (m) => m.sub === claims.sub && !(again && m.role === "viewer"),
+    );
     if (reconnect) {
       const slot =
         request.role === "player" ? (reconnect.slot ?? this.freeSlot(room)) : null;

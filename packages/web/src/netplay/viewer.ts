@@ -81,6 +81,8 @@ export interface Viewer {
 const DEFAULT_BUFFER_MS = 33;
 const DEFAULT_FRAME_MS = 1000 / 60;
 const RETRY_MS = 1000;
+/** Without any input for this long, the connection is taken for dead (T82). */
+const SILENCE_MS = 5000;
 
 export function createViewer(deps: ViewerDeps): Viewer {
   const bufferMs = deps.bufferMs ?? DEFAULT_BUFFER_MS;
@@ -95,6 +97,16 @@ export function createViewer(deps: ViewerDeps): Viewer {
   let watching = false;
   /** When to ask for another snapshot after one could not be loaded (T74). */
   let retryAt: number | null = null;
+  /** When to connect again after the connection was lost (T82). */
+  let reconnectAt: number | null = null;
+  /** Time of the last `tick`, and when an input last came in (T82). */
+  let clock = 0;
+  let heardAt = 0;
+  let paused = false;
+  /** Number of the connection, so a state fetched for an earlier one is dropped. */
+  let attempt = 0;
+  /** Whether the core has run or loaded a match, so it no longer is at its start. */
+  let used = false;
   let closed = false;
   /** Whether the core has stopped drawing frames a second time (T80). */
   let drawsOnce = false;
@@ -138,75 +150,116 @@ export function createViewer(deps: ViewerDeps): Viewer {
     if (playback) return; // already watching; a re-send is just a refresh
     const snapshot = message.snapshot;
     if (!snapshot) {
+      if (used) {
+        // The match starts now, and only a fresh core is at its start.
+        deps.onNewMatch?.();
+        return;
+      }
+      used = true;
       startPlayback(message.startFrame);
       return;
     }
+    const mine = attempt;
     void fetchSnapshot(snapshot.blobUrl)
       .then((bytes) => {
-        if (closed) return;
+        if (closed || mine !== attempt) return;
+        used = true;
         deps.core.load(bytes, snapshot.frame);
         startPlayback(snapshot.frame + 1);
         deps.log?.("viewer-snapshot", { frame: snapshot.frame });
       })
       .catch((error: unknown) => {
+        if (mine !== attempt) return;
         // The host sends no snapshots on its own, so ask for another (T74).
-        retryAt = deps.now() + RETRY_MS;
+        retryAt = clock + RETRY_MS;
         deps.log?.("viewer-snapshot-error", { error: String(error) });
       });
   }
 
   function applyRoomState(message: RoomState): void {
-    if (status === "ended" || status === "disconnected") return;
+    if (status === "ended") return;
+    // Connected again; the match itself follows (T82).
+    if (status === "disconnected") setStatus("connecting");
     if (message.status === "ended") setStatus("ended");
   }
 
-  const client: RelayClient = createRelayClient({
-    url: deps.config.relayUrl,
-    join: { room: deps.config.room, role: "viewer", token: deps.config.token },
-    socketFactory: deps.socketFactory,
-    onMessage: (message: ServerMessage) => {
-      switch (message.t) {
-        case "viewer.state":
-          applyViewerState(message);
-          return;
-        case "player.left":
-          left.set(message.player, message.frame);
-          playback?.leave(message.player, message.frame);
-          return;
-        case "room.state":
-          applyRoomState(message);
-          return;
-        case "livekit.access":
-          // The relay handed us LiveKit credentials for the host's A/V (T41).
-          void deps.video?.start(message.url, message.token, (stream) =>
-            deps.onVideo?.(stream),
-          );
-          return;
-        case "video.set":
-          if (!message.enabled) {
-            deps.video?.stop();
-            deps.onVideo?.(null);
-          }
-          return;
-        case "score.live":
-          // A player's live score fanned out by the relay (T32): display only.
-          if (message.player === undefined) return;
-          scoreboard.set(message.player, message.score);
-          deps.onScores?.(scoreboard.rows());
-          return;
-        default:
-          return;
-      }
-    },
-    onBinary: (data) => {
-      const bytes = new Uint8Array(data);
-      if (playback) playback.onBytes(bytes);
-      else pending.push(bytes);
-    },
-    onClose: () => {
-      if (!closed) setStatus("disconnected");
-    },
-  });
+  /** A connection of its own: what an earlier one still says is ignored. */
+  function connect(): RelayClient {
+    const mine = createRelayClient({
+      url: deps.config.relayUrl,
+      join: { room: deps.config.room, role: "viewer", token: deps.config.token },
+      socketFactory: deps.socketFactory,
+      onMessage: (message: ServerMessage) => {
+        if (closed || mine !== client) return;
+        switch (message.t) {
+          case "viewer.state":
+            applyViewerState(message);
+            return;
+          case "player.left":
+            left.set(message.player, message.frame);
+            playback?.leave(message.player, message.frame);
+            return;
+          case "room.state":
+            applyRoomState(message);
+            return;
+          case "player.pause":
+            paused = message.paused;
+            heardAt = clock;
+            return;
+          case "livekit.access":
+            // The relay handed us LiveKit credentials for the host's A/V (T41).
+            void deps.video?.start(message.url, message.token, (stream) =>
+              deps.onVideo?.(stream),
+            );
+            return;
+          case "video.set":
+            if (!message.enabled) {
+              deps.video?.stop();
+              deps.onVideo?.(null);
+            }
+            return;
+          case "score.live":
+            // A player's live score fanned out by the relay (T32): display only.
+            if (message.player === undefined) return;
+            scoreboard.set(message.player, message.score);
+            deps.onScores?.(scoreboard.rows());
+            return;
+          default:
+            return;
+        }
+      },
+      onBinary: (data) => {
+        if (mine !== client) return;
+        heardAt = clock;
+        const bytes = new Uint8Array(data);
+        if (playback) playback.onBytes(bytes);
+        else pending.push(bytes);
+      },
+      onClose: () => {
+        if (closed || mine !== client || status === "ended") return;
+        setStatus("disconnected");
+        reconnectAt = clock + RETRY_MS;
+      },
+    });
+    return mine;
+  }
+
+  let client = connect();
+
+  /** Join again after the connection was lost, and start from a new state (T82). */
+  function reconnect(): void {
+    watching = false;
+    playback = null;
+    paused = false;
+    heardAt = clock;
+    retryAt = null;
+    pending.length = 0;
+    left.clear();
+    attempt += 1;
+    const before = client;
+    client = connect();
+    before.close();
+  }
 
   const report = createViewerReport({
     version: deps.version ?? "unknown",
@@ -227,12 +280,26 @@ export function createViewer(deps: ViewerDeps): Viewer {
 
   return {
     tick(now: number): void {
+      if (closed) return;
+      // A page that was hidden has not listened either; give it time again.
+      if (now - clock > RETRY_MS) heardAt = now;
+      clock = now;
+      // A phone can lose its connection without being told, so go by the inputs.
+      const silent =
+        now - heardAt > SILENCE_MS &&
+        (status === "disconnected" || (status === "playing" && !paused));
+      if (silent || (reconnectAt !== null && now >= reconnectAt)) {
+        reconnectAt = null;
+        setStatus("disconnected");
+        reconnect();
+      }
       if (retryAt !== null && now >= retryAt) {
         retryAt = null;
         watching = false;
         client.send({ t: "viewer.snapshot.request" });
       }
       if (!playback) return;
+      // The inputs still in hand are played while the connection is gone.
       const first = playback.frame();
       const frames = playback.tick(now);
       const started = deps.now();

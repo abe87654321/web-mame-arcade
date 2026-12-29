@@ -208,6 +208,104 @@ describe("createViewer", () => {
     expect(core.setMuted).toHaveBeenCalledExactlyOnceWith(false);
   });
 
+  describe("connection lost (T82)", () => {
+    function phone() {
+      const sockets: FakeWebSocket[] = [];
+      const core = fakeCore();
+      const onNewMatch = vi.fn();
+      const viewer = createViewer({
+        core,
+        config,
+        socketFactory: {
+          create: () => {
+            sockets.push(new FakeWebSocket());
+            return sockets.at(-1)!;
+          },
+        },
+        now: () => 0,
+        frameMs: 20,
+        fetchSnapshot: async () => new Uint8Array([7]),
+        onNewMatch,
+      });
+      let at = 0;
+      /** Let `ms` pass; with `from`, inputs come in on the newest socket. */
+      const run = async (ms: number, from?: number): Promise<void> => {
+        for (let end = at + ms; at < end; at += 20) {
+          if (from !== undefined) {
+            for (const p of [0, 1]) sockets.at(-1)!.emitMessage(bytes(p, from, [0]));
+            from += 1;
+          }
+          viewer.tick(at);
+          await flush();
+        }
+      };
+      const watch = async (frame: number): Promise<void> => {
+        sockets.at(-1)!.open();
+        sockets
+          .at(-1)!
+          .emitMessage(JSON.stringify(viewerState({ frame, blobUrl: "http://relay/s" })));
+        await flush();
+      };
+      return { sockets, core, viewer, onNewMatch, run, watch };
+    }
+
+    it("joins again and goes on from a new state", async () => {
+      const { sockets, core, viewer, run, watch } = phone();
+      await watch(100);
+      await run(1000, 101);
+      expect(viewer.status()).toBe("playing");
+      sockets[0]!.close();
+      expect(viewer.status()).toBe("disconnected");
+      await run(1100);
+      expect(sockets).toHaveLength(2);
+      await watch(300);
+      await run(1000, 301);
+      expect(viewer.status()).toBe("playing");
+      expect(core.steps.at(-1)!.frame).toBeGreaterThan(340);
+      // The old connection has no say any more.
+      sockets[0]!.onclose?.();
+      expect(viewer.status()).toBe("playing");
+    });
+
+    it("notices a connection that went silent, but waits during a pause", async () => {
+      const { sockets, viewer, run, watch } = phone();
+      await watch(100);
+      await run(1000, 101);
+      sockets[0]!.emitMessage(JSON.stringify({ t: "player.pause", paused: true, player: 0 }));
+      await run(8000);
+      expect(sockets).toHaveLength(1);
+      sockets[0]!.emitMessage(JSON.stringify({ t: "player.pause", paused: false, player: 0 }));
+      await run(4000);
+      expect(sockets).toHaveLength(1);
+      await run(1500);
+      expect(sockets).toHaveLength(2);
+      expect(viewer.status()).toBe("disconnected");
+      // No answer to that one either.
+      await run(5500);
+      expect(sockets).toHaveLength(3);
+    });
+
+    it("opens a fresh page for a match that starts just then", async () => {
+      const { sockets, onNewMatch, run, watch } = phone();
+      await watch(100);
+      await run(1000, 101);
+      sockets[0]!.close();
+      await run(1100);
+      sockets[1]!.open();
+      sockets[1]!.emitMessage(JSON.stringify(viewerState()));
+      expect(onNewMatch).toHaveBeenCalledOnce();
+    });
+
+    it("stays closed after the match or the page has ended", async () => {
+      const { sockets, viewer, run, watch } = phone();
+      await watch(100);
+      await run(1000, 101);
+      viewer.close();
+      await run(8000);
+      expect(sockets).toHaveLength(1);
+    });
+  });
+
   it("destroys the core on close", () => {
     const { core, viewer } = harness();
     viewer.close();

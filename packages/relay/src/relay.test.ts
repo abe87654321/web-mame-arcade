@@ -428,6 +428,16 @@ describe("createRelay (input log, T30)", () => {
     }
   });
 
+  it("lets one user watch on two devices, both with the inputs (T82)", () => {
+    const r = relay();
+    r.handle("c1", join("c1", "alice"));
+    for (const id of ["v1", "v2"]) r.handle(id, { ...join(id, "carol"), role: "viewer" });
+    r.handle("c1", gameSet);
+    r.handle("c1", { t: "game.start", startFrame: 0, inputDelay: 2 });
+    const bytes = encodeInput({ version: 1, player: 0, ackFrame: 0, firstFrame: 2, inputs: [1] });
+    expect(r.input("c1", bytes).map((o) => o.connectionId).sort()).toEqual(["v1", "v2"]);
+  });
+
   it("keeps the viewers' reports in the log and forwards them to nobody (T80)", () => {
     const logs: ClosedLog[] = [];
     const r = createRelay({

@@ -90,7 +90,8 @@ Player names, live score overlay, chat (same WS), viewer count, "watch from star
   reserve it plays 5% slower until there is one. It catches up in bounded bursts when it is more than 0.2 s off,
   and a display at about the game's rate gets one frame per refresh, not none and then two (T65, T79, T80).
   Until T80 each short wait between the players pushed it back for seconds: with a real Twin Cobra in three
-  pages on a busy machine it was 6-47 frames behind the host, now 0-4. The relay keeps every viewer's delay,
+  pages on a busy machine it was 6-47 frames behind the host, now 0-4. A viewer that lost its connection, or got
+  no input for 5 s outside a pause, joins again by itself and starts from a new state (T82). The relay keeps every viewer's delay,
   pauses and page version in the match's input log (`diagnostics`, docs/contracts/input-log.md).
   Live score overlay/chat/viewer count are later (T32/T36).
 - A collaborative pause (T29, `player.pause`) is fanned to viewers too: no fresh inputs arrive

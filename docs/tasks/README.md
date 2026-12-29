@@ -398,6 +398,15 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   Leave after hearing that the other one had left. Closing the tab, reloading, leaving at about the same time or
   stopping the arcade lost it. The relay now saves the log whenever the last player goes. The log also has the match's
   start and end time and who left when. Docs: contracts/input-log. Depends: T30, T57, T80.
+- [x] **T82 Watching phones stuck at 7-15 pictures a second (bug)** – the log of a Gemini Wing match with two watching
+  phones (T80) showed frames played in clumps of 4 to 8, each frame taking 16.4 ms. That was MAME's own speed limit,
+  which makes every step last 1/60 s although the game needs about 2 ms: a page held up once was busy all the time and
+  could never catch up. The page already paces the game, so the cores now run with `-nothrottle`. With the real Gemini
+  Wing in three pages and the watcher held up for 0.4 s: before, 8 refreshes a second and 15-26 frames behind for
+  good; after, 41 and 3-4. The save states (geminij, raiden, twincobr, tankfrce at frames 300, 600 and 900) and the
+  sound (geminij, raiden, 600 frames) are identical with and without it. One phone's connection also died in that match
+  and it stayed "disconnected"; a watcher now joins again by itself. Not run: real phones. Docs: 02, 04.
+  Depends: T31, T55, T80.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

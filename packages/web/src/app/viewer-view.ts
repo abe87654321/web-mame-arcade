@@ -39,7 +39,7 @@ function statusText(status: ViewerViewState["status"]): string {
     case "ended":
       return "match ended";
     case "disconnected":
-      return "disconnected";
+      return "reconnecting";
   }
 }
 

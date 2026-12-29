@@ -277,6 +277,35 @@ for (const how of ["leave", "close their tabs", "leave together"]) {
   });
 }
 
+test("a watcher whose connection drops comes back by itself (T82)", async ({ browser }) => {
+  const room = "watcher-drops";
+  const [alice] = await startMatch(browser, room, "lockstep");
+  const carol = await open(browser, "carol", room, "lockstep");
+  await carol.addInitScript(() => {
+    const sockets: WebSocket[] = [];
+    (window as unknown as { sockets: WebSocket[] }).sockets = sockets;
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        if (String(url).endsWith("/ws")) sockets.push(this);
+      }
+    };
+  });
+  await carol.evaluate(() => (location.hash += "/watch"));
+  await expect(carol.locator(".viewer-status")).toHaveClass(/playing/);
+  await carol.evaluate(() =>
+    (window as unknown as { sockets: WebSocket[] }).sockets.at(-1)!.close(),
+  );
+  await expect(carol.locator(".viewer-status")).toHaveClass(/disconnected/);
+  await expect(carol.locator(".viewer-status")).toHaveClass(/playing/);
+  await alice.waitForTimeout(1000);
+  const [a, c] = [await game(alice), await game(carol)];
+  expect(a.next - c.next).toBeLessThan(20);
+  const shown = Object.keys(c.states).map(Number).filter((f) => f < a.next).slice(-30);
+  for (const f of shown) expect(c.states[f], `frame ${f}`).toBe(a.states[f]);
+  for (const context of browser.contexts()) await context.close();
+});
+
 test("after leaving, both can play again alone", async ({ browser }) => {
   const [alice, bob] = await startMatch(browser, "drop-then-alone");
   await leave(bob);

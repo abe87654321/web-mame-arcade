@@ -177,7 +177,7 @@ ROM are the same.
 - `netplay_post.js` resolves `cwrap` lazily, at call time: newer Emscripten returns the wasm export
   directly from `cwrap`, and the post-js runs before the async wasm instance assigns `Module._netplay_*`.
 - Loads the core, mounts the ROM zip into Emscripten's FS, starts MAME with identical options on every peer:
-  `-skip_gameinfo`, empty per-session `-nvram_directory`, no `.ini`, DIP values from the room host.
+  `-skip_gameinfo`, `-nothrottle` (the page paces the game, T82), empty per-session `-nvram_directory`, no `.ini`, DIP values from the room host.
 - Exposes a typed `Core` interface: `load()`, `step(frame, inputs)`, `save()`, `load(state)`, `hash()`,
   `readScore(slot)`.
 - `readScore(slot)` (T32b) reads a driver's score bytes through the native `netplay_read_bytes` hook from
