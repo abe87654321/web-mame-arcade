@@ -367,6 +367,13 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   no core was rebuilt.
   Docs: 02 ("Touch controls"). Depends: T13, T59.
   Test: `pnpm --filter @wma/e2e test:e2e touch` (real core and ROM, emulated phone). Not run: a real phone.
+- [x] **T78 Play alone ignores the page's keys and gamepad (bug)** – alone, MAME ran itself and read its own default
+  keys (Ctrl and Alt fire) and no gamepad; the page sampled its controls and dropped them. The arrows are the same in
+  both, so only they worked. The page now runs the core frame by frame alone too, with every local player's buttons.
+  At most one frame per display refresh, and the core's second drawing of each frame is off, so a slow computer keeps
+  its speed. No core was rebuilt. Docs: 02. Depends: T12, T20, T76.
+  Test: `pnpm --filter @wma/e2e test:e2e play-alone` (real cores and ROMs, all twelve games, a simulated gamepad).
+  Not run: a real gamepad.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

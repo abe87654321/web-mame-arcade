@@ -128,7 +128,7 @@ describe("createPlayController", () => {
     controller.destroy();
   });
 
-  it("samples inputs per frame and never steps the stock core", () => {
+  it("samples inputs per frame and leaves stepping the core to the lockstep", () => {
     const scheduler = fakeScheduler();
     const keyboard = fakeKeyboard();
     const core = fakeCore();
@@ -170,7 +170,7 @@ describe("createPlayController", () => {
     keyboard.fire("keydown", { code: "KeyZ", preventDefault: vi.fn() });
     scheduler.runNext();
 
-    expect(lockstep.tick).toHaveBeenCalledWith(BUTTON_BITS.b1);
+    expect(lockstep.tick).toHaveBeenCalledWith(BUTTON_BITS.b1, [BUTTON_BITS.b1, 0, 0, 0]);
     expect(core.step).not.toHaveBeenCalled();
   });
 

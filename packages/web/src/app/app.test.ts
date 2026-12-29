@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PLAYER_SLOTS } from "@wma/protocol";
+import { BUTTON_BITS, PLAYER_SLOTS } from "@wma/protocol";
 import type { Core } from "../core/types";
 import type { GameEntry } from "../catalogue";
 import type { GamepadsProvider } from "../input/gamepad";
@@ -264,7 +264,7 @@ describe("createApp", () => {
     h.hash.value = "#/game/gridlee";
     h.fire();
     await flush();
-    expect(h.loadCore).toHaveBeenLastCalledWith(entry, { netplay: false });
+    expect(h.loadCore).toHaveBeenLastCalledWith(entry, { netplay: true });
     expect(touchScreen.prepare).not.toHaveBeenCalled();
 
     h.hash.value = "#/game/raiden";
@@ -313,7 +313,7 @@ describe("createApp", () => {
     h.fire();
     await flush();
 
-    expect(h.loadCore).toHaveBeenCalledWith(entry, { netplay: false });
+    expect(h.loadCore).toHaveBeenCalledWith(entry, { netplay: true });
     expect(findByClass(h.root, "screen")).toBeDefined();
     // Playing alone has its own way back to the lobby (T59).
     findByClass(h.root, "lobby-menu")!.click();
@@ -322,6 +322,27 @@ describe("createApp", () => {
     h.fire();
     await flush();
     expect(h.status.textContent).toContain("Gridlee");
+    app.destroy();
+  });
+
+  it("gives a game played alone the page's own fire key (T78)", async () => {
+    const h = harness();
+    let tick = (): void => {};
+    h.env.scheduler = { request: (next) => ((tick = next), 1), cancel: () => {} };
+    let down: ((event: unknown) => void) | undefined;
+    h.env.keyboard = {
+      addEventListener: (type: string, listener: (event: unknown) => void) => {
+        if (type === "keydown") down = listener;
+      },
+      removeEventListener: () => {},
+    } as unknown as KeyboardTarget;
+    const app = createApp({ env: h.env, games: [entry], loadCore: h.loadCore });
+    h.hash.value = "#/game/gridlee";
+    h.fire();
+    await flush();
+    down!({ code: "KeyZ", preventDefault() {} });
+    tick();
+    expect(h.cores[0]!.step).toHaveBeenCalledWith(0, [BUTTON_BITS.b1, 0, 0, 0]);
     app.destroy();
   });
 

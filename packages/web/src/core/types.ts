@@ -70,6 +70,11 @@ export interface Core {
    * throws on a core without the hook. Optional: test stand-ins have no memory.
    */
   readMemory?(cpu: string, space: string, addr: number, len: number): Uint8Array;
+  /**
+   * One line about the scheduler's clock (T46). "no-machine" until MAME has
+   * built the game; optional, and "" on an older core.
+   */
+  debugInfo?(): string;
   /** Soft-reset the machine. */
   reset(): void;
   /** Shut the core down and release its resources. */

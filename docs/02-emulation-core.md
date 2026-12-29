@@ -97,7 +97,8 @@ as `netplay_patch` in `manifest.json`, tying a `core_hash` back to the exact sou
    without stepping. A netplay core is **armed at load** (`netplay_enable()` from the JS glue during
    runtime init, before `main()` starts the loop); `netplay_input_active()` activates lazily on the first
    tick, so the machine is frozen at frame 0 and cannot free-run ahead of the lockstep (T24, docs/03).
-   Solo loads the same build without arming it, so the stock loop still runs.
+   Playing alone arms it too (T78, `solo-game.ts`): the stock loop would read MAME's own default keys and no
+   gamepad, not the page's controls. MAME's own keys (Tab menu, P for pause) do nothing in an armed core.
 2. **Input injection** – `netplay_set_inputs(frame, p1, p2, p3, p4)`; masks are written into the bound
    `ioport_field`s (bits 0-3 joystick, 4-9 B1-B6, 10 start, 11 coin, by `field.player()`), and while
    netplay is active `ioport_field::frame_update()` ignores the local OSD sequence so only injected
@@ -109,7 +110,7 @@ as `netplay_patch` in `manifest.json`, tying a `core_hash` back to the exact sou
    `commando`, `rygar`) an upright board reads only player one's controls, so an armed core selects the
    board's cocktail setting, where each player uses their own. The driver then skips
    turning the picture round for player two
-   (`TURN_TAKING_DRIVERS` in `netplay.cpp`, `0020-own-controls.patch`). Solo play is unchanged.
+   (`TURN_TAKING_DRIVERS` in `netplay.cpp`, `0020-own-controls.patch`).
 3. **State buffers** – `netplay_state_size()` + `netplay_save_state(ptr)` / `netplay_load_state(ptr)` on
    `save_manager::write_buffer/read_buffer` (a new `save_manager::buffer_size()` sizes the buffer).
    Save, load and hash first run any timer that is already due (T62): device resets leave temporary
