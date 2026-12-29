@@ -21,7 +21,7 @@ import {
 } from "@wma/protocol";
 import type { Core } from "../core/types";
 import { selectInputDelay, selectRollbackDelay } from "./delay";
-import { createLockstep, type LockstepDeps, type NetplayLoop } from "./lockstep";
+import { createLockstep, type LocalInput, type LockstepDeps, type NetplayLoop } from "./lockstep";
 import { createMetrics, type Metrics, type MetricsSnapshot } from "./metrics";
 import { GAME_FRAME_MS } from "./pacer";
 import type { PerfMeter, PerfSnapshot } from "./perf";
@@ -174,8 +174,11 @@ export interface MatchDeps {
 }
 
 export interface NetplayMatch {
-  /** One animation tick with this browser's own input mask; no-op before start. */
-  tick(localMask: number): void;
+  /**
+   * One animation tick with this browser's own input mask, or a function that
+   * gives it for each frame about to be sent; no-op before start.
+   */
+  tick(localMask: LocalInput): void;
   /** Next frame to simulate, or `startFrame` before the match starts. */
   frame(): number;
   status(): MatchStatus;
@@ -1096,7 +1099,7 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       // A boot failure is surfaced by the play page's own load handling.
     });
 
-  function tickLockstep(localMask: number): void {
+  function tickLockstep(localMask: LocalInput): void {
     if (!lockstep) {
       // T53 fail-open: a missing/failed boot snapshot must not wedge the
       // lobby forever. Start from this peer's own frozen state and let the

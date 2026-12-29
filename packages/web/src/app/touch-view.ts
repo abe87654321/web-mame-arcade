@@ -1,0 +1,228 @@
+import type { Bounds, Point, TouchSettings } from "../input/touch";
+import type { TouchPhase } from "./touch-game";
+import type { StorageLike } from "../input/remap";
+
+/**
+ * What a phone player sees and touches (T76): an invisible layer over the whole
+ * page that takes the fingers, a hint, and the Config menu with the coin, start
+ * and settings. The strip below the picture belongs to the layer too, so a thumb
+ * there steers the ship without covering it. Uses the real DOM, because
+ * `UiElement` has no pointers.
+ */
+
+export interface TouchViewSettings extends TouchSettings {
+  /** How fast everything but the player goes; 1 is the arcade machine's speed. */
+  enemySpeed: number;
+  /** Go on by itself when a game is lost. */
+  autoContinue: boolean;
+}
+
+export interface TouchViewOptions {
+  /** An online match: nobody can slow the enemies, and it starts out hidden. */
+  online?: boolean;
+  picture: Bounds;
+  /** Width by height of the picture, which MAME centers on the canvas; 3/4 if not given. */
+  aspect?: number;
+  /** What a second finger does, e.g. "for a bomb"; nothing if not given. */
+  second?: string;
+  /** The game's enemies can be slower than its player. */
+  slowEnemies?: boolean;
+  onDown: (id: number, at: Point, time: number) => void;
+  onMove: (id: number, at: Point) => void;
+  onUp: (id: number, time: number, cancelled: boolean) => void;
+  onCoin: () => void;
+  onStart: () => void;
+  onPause: (on: boolean) => void;
+}
+
+export interface TouchView {
+  /** This browser's settings; the menu changes them in place. */
+  settings: TouchViewSettings;
+  /** Also shows the controls, if they were hidden. */
+  show: (phase: TouchPhase, credits: number, missing: number) => void;
+  destroy: () => void;
+}
+
+export interface TouchScreen {
+  /** Get the picture ready; call before the core boots. */
+  prepare(): void;
+  mount(options: TouchViewOptions): TouchView;
+}
+
+const KEY = "wma.touch";
+const DEFAULTS: TouchViewSettings = {
+  enemySpeed: 1,
+  sensitivity: 1,
+  speed: 1,
+  autoContinue: true,
+};
+const RANGES = {
+  enemySpeed: { label: "Enemy speed", min: 0.5, max: 1, step: 0.05 },
+  sensitivity: { label: "Finger sensitivity", min: 0.5, max: 3, step: 0.1 },
+  speed: { label: "Top speed of the ship", min: 0.3, max: 1, step: 0.1 },
+} as const;
+const SLIDERS = ["enemySpeed", "sensitivity", "speed"] as const;
+
+/** This browser's settings; anything missing or out of range is the default. */
+export function loadTouchSettings(storage?: Pick<StorageLike, "getItem">): TouchViewSettings {
+  let saved: Partial<Record<keyof TouchViewSettings, unknown>> = {};
+  try {
+    saved = (JSON.parse(storage?.getItem(KEY) ?? "{}") as typeof saved | null) ?? {};
+  } catch {
+    // Not ours, or damaged.
+  }
+  const settings = { ...DEFAULTS };
+  for (const name of SLIDERS) {
+    const value = saved[name];
+    const { min, max } = RANGES[name];
+    if (typeof value === "number" && value >= min && value <= max) settings[name] = value;
+  }
+  if (typeof saved.autoContinue === "boolean") settings.autoContinue = saved.autoContinue;
+  return settings;
+}
+
+export function createTouchScreen(
+  container: HTMLElement,
+  screen: HTMLElement,
+  storage?: StorageLike,
+): TouchScreen {
+  const doc = container.ownerDocument;
+  const settings = loadTouchSettings(storage);
+  const save = (): void => storage?.setItem(KEY, JSON.stringify(settings));
+  const prepare = (): void => {
+    screen.className = "touch-canvas";
+    // MAME takes the mouse pointer while it boots, and then every touch reports
+    // the position 0, 0. The page is new after a game, so this ends with it.
+    Object.defineProperty(screen, "requestPointerLock", { value: undefined });
+  };
+  const mount: TouchScreen["mount"] = (options) => {
+    const { picture, onDown, onMove, onUp, onCoin, onStart, onPause } = options;
+    const add = <K extends keyof HTMLElementTagNameMap>(
+      parent: HTMLElement,
+      tag: K,
+      className: string,
+      text = "",
+    ): HTMLElementTagNameMap[K] => {
+      const el = doc.createElement(tag);
+      el.className = className;
+      el.textContent = text;
+      parent.append(el);
+      return el;
+    };
+    const root = add(container, "div", "touch-game");
+    root.hidden = options.online === true;
+    const layer = add(root, "div", "touch-layer");
+    const hint = add(root, "div", "touch-hint");
+    const title = add(hint, "strong", "");
+    add(
+      hint,
+      "span",
+      "",
+      `Drag or tap to move.${options.second ? ` Press with a second finger ${options.second}.` : ""}`,
+    );
+    const toggle = add(root, "button", "lobby-menu touch-config", "Config");
+    const panel = add(root, "div", "touch-panel");
+    panel.hidden = true;
+    const setPanel = (open: boolean): void => {
+      panel.hidden = !open;
+      toggle.textContent = open ? "Close" : "Config";
+      onPause(open);
+    };
+    toggle.addEventListener("click", () => setPanel(panel.hidden));
+
+    const buttons = add(panel, "div", "touch-buttons");
+    const coin = add(buttons, "button", "", "Coin");
+    const start = add(buttons, "button", "", "Start");
+    const paid = add(buttons, "span", "");
+    coin.addEventListener("click", onCoin);
+    start.addEventListener("click", () => {
+      onStart();
+      setPanel(false);
+    });
+
+    for (const name of SLIDERS) {
+      if (name === "enemySpeed" && (options.online || !options.slowEnemies)) continue;
+      const { label, min, max, step } = RANGES[name];
+      const row = add(panel, "label", "");
+      add(row, "span", "", label);
+      const value = add(row, "span", "");
+      const input = add(row, "input", "");
+      input.type = "range";
+      input.min = String(min * 100);
+      input.max = String(max * 100);
+      input.step = String(step * 100);
+      input.value = String(settings[name] * 100);
+      const print = (): void => {
+        value.textContent = `${input.value}%`;
+      };
+      print();
+      input.addEventListener("input", () => {
+        settings[name] = Number(input.value) / 100;
+        print();
+        save();
+      });
+    }
+    const row = add(panel, "label", "");
+    add(row, "span", "", "Auto continue");
+    const auto = add(row, "input", "");
+    auto.type = "checkbox";
+    auto.checked = settings.autoContinue;
+    auto.addEventListener("change", () => {
+      settings.autoContinue = auto.checked;
+      save();
+    });
+
+    const print = (phase: TouchPhase, credits: number, missing: number): void => {
+      paid.textContent = `Credits: ${credits}`;
+      start.disabled = phase === "starting" || phase === "playing" || missing > 0;
+      title.textContent =
+        phase === "starting"
+          ? "Starting…"
+          : phase === "continuing"
+            ? "Continuing…"
+          : missing > 0
+            ? `Open Config and press Coin${missing > 1 ? " twice" : ""}`
+            : "Open Config and press Start";
+      root.classList.toggle("playing", phase === "playing");
+    };
+    print("ready", 0, 1);
+    const show: TouchView["show"] = (phase, credits, missing) => {
+      root.hidden = false;
+      print(phase, credits, missing);
+    };
+
+    const at = (event: PointerEvent): Point => {
+      const box = screen.getBoundingClientRect();
+      const { aspect = 3 / 4 } = options;
+      const width = Math.min(box.width, box.height * aspect);
+      const height = width / aspect;
+      const x = event.clientX - box.left - (box.width - width) / 2;
+      const y = event.clientY - box.top - (box.height - height) / 2;
+      return {
+        x: (x / width) * (picture.right - picture.left),
+        y: (y / height) * (picture.bottom - picture.top),
+      };
+    };
+    layer.addEventListener("pointerdown", (event) => {
+      if (!panel.hidden) {
+        setPanel(false);
+        return;
+      }
+      onDown(event.pointerId, at(event), event.timeStamp);
+    });
+    layer.addEventListener("pointermove", (event) => onMove(event.pointerId, at(event)));
+    layer.addEventListener("pointerup", (event) => {
+      onMove(event.pointerId, at(event));
+      onUp(event.pointerId, event.timeStamp, false);
+    });
+    layer.addEventListener("pointercancel", (event) =>
+      onUp(event.pointerId, event.timeStamp, true),
+    );
+    // No zooming, scrolling, text selection or long-press menu during a game.
+    layer.addEventListener("touchstart", (event) => event.preventDefault(), { passive: false });
+    layer.addEventListener("contextmenu", (event) => event.preventDefault());
+
+    return { settings, show, destroy: () => root.remove() };
+  };
+  return { prepare, mount };
+}

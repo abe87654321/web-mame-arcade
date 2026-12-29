@@ -61,15 +61,17 @@ std::vector<ioport_port *> s_ports;
 // by wire bits: B5 turns one way (MAME's decrement), B6 the other. MAME reads
 // these from the local keyboard, whose default keys (Z/X, N/M) are also our
 // default fire keys, so an unbound dial turns on one peer only and desyncs.
+// Trackballs (Gridlee) work the same way, one binding per axis, rolled by the
+// direction bits (T75).
 struct dial_binding
 {
 	ioport_field *field;
 	int player;
+	int dec_bit;
+	int inc_bit;
 	bool dec;
 	bool inc;
 };
-constexpr int DIAL_DEC_BIT = 8;
-constexpr int DIAL_INC_BIT = 9;
 std::vector<dial_binding> s_dials;
 
 dial_binding *find_dial(ioport_field const &field)
@@ -108,6 +110,58 @@ int wire_player(ioport_field &field)
 	if (type >= IPT_COIN1 && type <= IPT_COIN12)
 		return int(type) - int(IPT_COIN1);
 	return field.player();
+}
+
+// The wire bits that step a relative control, as {decrement, increment}; {-1, -1}
+// when the field is not one.
+std::pair<int, int> dial_bits(ioport_field &field)
+{
+	switch (field.type())
+	{
+	case IPT_POSITIONAL:
+	case IPT_POSITIONAL_V:   return { 8, 9 };
+	case IPT_TRACKBALL_X:    return { 2, 3 };
+	case IPT_TRACKBALL_Y:    return { 0, 1 };
+	default:                 return { -1, -1 };
+	}
+}
+
+// Games where two players take turns. As an upright cabinet (the default) the
+// board reads player one's controls for both of them, so player two's own are
+// dead. Its cocktail setting reads each player's controls on their turn, but also
+// turns the picture round for the player across the table. Online both sit
+// upright, so the drivers skip that while s_own_controls is set (T75). Turning the
+// finished picture back instead gives Gridlee the wrong colours: it changes
+// palettes by screen line.
+constexpr char const *TURN_TAKING_DRIVERS[] = { "gridlee", "commando", "rygar" };
+bool s_own_controls = false;
+
+void select_own_controls(running_machine &machine)
+{
+	s_own_controls = false;
+	if (std::none_of(std::begin(TURN_TAKING_DRIVERS), std::end(TURN_TAKING_DRIVERS),
+			[&machine] (char const *name) { return !std::strcmp(machine.system().name, name); }))
+		return;
+
+	for (auto const &port : machine.ioport().ports())
+	{
+		simple_list<ioport_field> &fields =
+				const_cast<simple_list<ioport_field> &>(port.second->fields());
+		for (ioport_field &field : fields)
+		{
+			if (field.type() != IPT_DIPSWITCH || field.name() != "Cabinet")
+				continue;
+			for (ioport_setting const &setting : field.settings())
+			{
+				if (std::strcmp(setting.name(), "Cocktail"))
+					continue;
+				field.live().value = setting.value();
+				// the board may read its switches before the first input update
+				port.second->update_defvalue(false);
+				s_own_controls = true;
+			}
+		}
+	}
 }
 
 // Map an ioport field to its wire bit, or -1 if it is not a player control.
@@ -166,21 +220,22 @@ void build_bindings(running_machine &machine)
 		}
 	}
 
-	// Second pass, once every button is known: a dial only takes B5/B6 when the
-	// game has no such buttons for that player.
+	// Second pass, once every button is known: a dial only takes B5/B6, and a
+	// trackball the directions, when the game has no such controls for that player.
 	for (auto const &port : machine.ioport().ports())
 	{
 		simple_list<ioport_field> &fields =
 				const_cast<simple_list<ioport_field> &>(port.second->fields());
 		for (ioport_field &field : fields)
 		{
-			if (field.type() != IPT_POSITIONAL && field.type() != IPT_POSITIONAL_V)
+			auto const [dec_bit, inc_bit] = dial_bits(field);
+			if (dec_bit < 0)
 				continue;
 			int const player = field.player();
 			if (player < 0 || player > 3 || field.live().analog == nullptr)
 				continue;
-			if (s_fields[player][DIAL_DEC_BIT].empty() && s_fields[player][DIAL_INC_BIT].empty())
-				s_dials.push_back(dial_binding{ &field, player, false, false });
+			if (s_fields[player][dec_bit].empty() && s_fields[player][inc_bit].empty())
+				s_dials.push_back(dial_binding{ &field, player, dec_bit, inc_bit, false, false });
 		}
 	}
 }
@@ -227,6 +282,7 @@ void try_activate()
 	if (machine == nullptr)
 		return;
 	build_bindings(*machine);
+	select_own_controls(*machine);
 	s_active = true;
 	s_next_frame = 0;
 }
@@ -246,8 +302,8 @@ void inject(frame_inputs const &inputs)
 	for (dial_binding &dial : s_dials)
 	{
 		uint16_t const mask = inputs[dial.player];
-		dial.dec = ((mask >> DIAL_DEC_BIT) & 1) != 0;
-		dial.inc = ((mask >> DIAL_INC_BIT) & 1) != 0;
+		dial.dec = ((mask >> dial.dec_bit) & 1) != 0;
+		dial.inc = ((mask >> dial.inc_bit) & 1) != 0;
 	}
 }
 
@@ -313,6 +369,17 @@ bool netplay_dial_pressed(ioport_field const &field, bool increment)
 {
 	dial_binding const *const dial = find_dial(field);
 	return dial != nullptr && (increment ? dial->inc : dial->dec);
+}
+
+
+//-------------------------------------------------
+//  netplay_keep_upright - true when a cocktail
+//  board must not turn the picture for player two
+//-------------------------------------------------
+
+bool netplay_keep_upright()
+{
+	return netplay_input_active() && s_own_controls;
 }
 
 

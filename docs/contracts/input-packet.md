@@ -26,6 +26,9 @@ while B6 (bit 9) is held the other. The core binds a dial this way only when the
 buttons for that player (`core/patches/netplay/netplay.cpp`), and then ignores the local keyboard and
 mouse for it, because MAME's default dial keys (Z/X, N/M) include this app's default fire keys.
 
+**Trackballs (T75).** A trackball (Gridlee) is rolled the same way by the four direction bits, one step per
+frame while the bit is held. It too ignores the local keyboard and mouse.
+
 Implementation: `packages/protocol/src/input.ts` — button bits plus `encodeInput`/`decodeInput`
 (little-endian, `INPUT_HEADER_SIZE = 11`, `MAX_FRAMES = 8`). `decodeInput` rejects a wrong
 `version`, a `player` outside 0-3, a `count` outside 1-8, and any length that disagrees with `count`.

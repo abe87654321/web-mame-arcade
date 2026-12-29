@@ -56,6 +56,8 @@ export interface Core {
    * player already saw (T40). Optional: older cores render normally.
    */
   setSilent?(on: boolean): void;
+  /** Run frames without their sound, but with their picture. */
+  setMuted?(on: boolean): void;
   /** Render the corrected current frame after a silent re-simulation (T40). */
   renderNow?(): void;
   /**
@@ -63,6 +65,16 @@ export interface Core {
    * (T32b). Throws `CoreCapabilityError` on a core/driver with no scoremap.
    */
   readScore(slot: number): number;
+  /**
+   * Read `len` bytes of a CPU's memory. A pure read that never steps the machine;
+   * throws on a core without the hook. Optional: test stand-ins have no memory.
+   */
+  readMemory?(cpu: string, space: string, addr: number, len: number): Uint8Array;
+  /**
+   * One line about the scheduler's clock (T46). "no-machine" until MAME has
+   * built the game; optional, and "" on an older core.
+   */
+  debugInfo?(): string;
   /** Soft-reset the machine. */
   reset(): void;
   /** Shut the core down and release its resources. */

@@ -356,6 +356,30 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   games in three pages (`e2e/watch.e2e.ts`: tankfrce, twinbee, raiden) the host sent the start state, then exactly
   one more for the watcher, who saw the same game (three hashes each) 2-3 s after opening the page. Not run: separate
   machines. Docs: 03, 04, contracts/ws-messages. Depends: T31, T65, T72.
+- [x] **T75 Player two cannot move in Gridlee, Commando and Rygar (bug)** – players take turns in these games, and an
+  upright cabinet (MAME's default) reads player one's controls for both, so player two's were ignored. Gridlee's
+  trackball was not on the wire at all: each page moved its own copy from the local keyboard, and the next resync
+  put it back. An armed core now selects the board's cocktail setting, where each player uses their own controls on
+  their own turn, and skips the picture flip that comes with it; the direction bits roll the trackball
+  (`0020-own-controls.patch`, `netplay.cpp`). Rygar scrolls its foreground 160 pixels short on a cocktail's flipped
+  turn, which is made up for. MAME's smoothing of analog controls is off for wire-driven ones: its timing is not in
+  the save state, so Gridlee drifted after a load. The bug predates the rebuilt cores of T73. `tigerh` also takes
+  turns, but reads both sticks on either turn, so it is unchanged. Evidence: `e2e/own-controls.e2e.ts` (new) fails
+  on the T73 cores and passes on the new ones for all three. Docs: 02, input-packet. Depends: T63, T73.
+- [x] **T76 Shooters with fingers on a phone** – Raiden, Raiden II, Twin Cobra, Jackal, Gemini Wing, Tiger-Heli and
+  Gridlee on a phone or tablet, alone or online, is steered with fingers: drag or
+  tap to move, a second finger for a bomb (Jackal: grenade, Gemini Wing: gun, Gridlee: nothing), automatic fire, and a Config menu with Coin, Start, enemy speed, sensitivity,
+  the ship's top speed and auto continue. Enemy speed is for playing Raiden alone. A computer keeps its controls, and
+  no core was rebuilt.
+  Docs: 02 ("Touch controls"). Depends: T13, T59.
+  Test: `pnpm --filter @wma/e2e test:e2e touch` (real core and ROM, emulated phone). Not run: a real phone.
+- [x] **T78 Play alone ignores the page's keys and gamepad (bug)** – alone, MAME ran itself and read its own default
+  keys (Ctrl and Alt fire) and no gamepad; the page sampled its controls and dropped them. The arrows are the same in
+  both, so only they worked. The page now runs the core frame by frame alone too, with every local player's buttons.
+  At most one frame per display refresh, and the core's second drawing of each frame is off, so a slow computer keeps
+  its speed. No core was rebuilt. Docs: 02. Depends: T12, T20, T76.
+  Test: `pnpm --filter @wma/e2e test:e2e play-alone` (real cores and ROMs, all twelve games, a simulated gamepad).
+  Not run: a real gamepad.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

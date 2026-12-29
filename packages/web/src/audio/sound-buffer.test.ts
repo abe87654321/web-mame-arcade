@@ -63,7 +63,7 @@ describe("createSoundBuffer", () => {
     expect(dropouts(listen(5000, steady), TARGET_MS + 20)).toBe(0);
   });
 
-  it.each([1, 0.95, 0.8, 0.7, 1.1, 1.2])("stays whole and in tune at %f speed", (speed) => {
+  it.each([1, 0.95, 0.8, 0.7, 0.5, 1.1, 1.2])("stays whole and in tune at %f speed", (speed) => {
     const heard = listen(10_000, (at) => steady(at) * speed);
     expect(dropouts(heard, 200)).toBe(0);
     expect(biggestStep(heard)).toBeLessThan(0.05);

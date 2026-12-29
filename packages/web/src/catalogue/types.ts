@@ -21,6 +21,11 @@ export interface RomZipRef {
 export interface GameEntry {
   /** MAME driver name, e.g. "gridlee". Unique across the catalogue. */
   driver: string;
+  /**
+   * "phone": on a phone or tablet the game is steered with fingers on the
+   * screen (T76). On a computer it has the usual controls.
+   */
+  controls?: "phone";
   title: string;
   /** Short description for the lobby, e.g. "Vertical shooter" (T59). */
   genre?: string;

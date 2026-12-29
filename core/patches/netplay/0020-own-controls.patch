@@ -1,0 +1,105 @@
+diff --git a/src/emu/driver.cpp b/src/emu/driver.cpp
+--- a/src/emu/driver.cpp
++++ b/src/emu/driver.cpp
+@@ -11,6 +11,7 @@
+ #include "emu.h"
+ #include "image.h"
+ #include "drivenum.h"
++#include "netplay.h"
+ #include "tilemap.h"
+ 
+ 
+@@ -292,6 +293,10 @@
+ 
+ void driver_device::flip_screen_set(int state)
+ {
++	// online, both players of a turn-taking game sit upright
++	if (netplay_keep_upright())
++		state = 0;
++
+ 	// normalize to all 1
+ 	if (state)
+ 		state = 0xff;
+diff --git a/src/emu/ioport.cpp b/src/emu/ioport.cpp
+--- a/src/emu/ioport.cpp
++++ b/src/emu/ioport.cpp
+@@ -4016,7 +4016,9 @@
+ 	s32 value = m_accum;
+ 
+ 	// interpolate if appropriate and if time has passed since the last update
+-	if (m_interpolate)
++	// (a netplay-driven control moves once a frame; the timing used here is not in
++	// the save state, so a peer that loaded one would read other positions)
++	if (m_interpolate && !netplay_dial_bound(m_field))
+ 		value = manager().frame_interpolate(m_previous, m_accum);
+ 
+ 	// apply standard analog settings
+diff --git a/src/mame/tecmo/tecmo.cpp b/src/mame/tecmo/tecmo.cpp
+--- a/src/mame/tecmo/tecmo.cpp
++++ b/src/mame/tecmo/tecmo.cpp
+@@ -240,6 +240,7 @@
+ 
+ #include "emupal.h"
++#include "netplay.h"
+ #include "screen.h"
+ #include "speaker.h"
+ #include "tilemap.h"
+ 
+@@ -501,6 +502,11 @@
+ void tecmo_state::flipscreen_w(uint8_t data)
+ {
+ 	flip_screen_set(BIT(data, 0));
++
++	// Rygar scrolls the foreground (only) 160 pixels short when it turns the picture
++	// for player two; make up for it when the picture stays upright
++	if (netplay_keep_upright())
++		m_fg_tilemap->set_scrolldx(BIT(data, 0) ? (-48 - 160) : -48, 256 + 48);
+ }
+ 
+ 
+diff --git a/src/mame/bally/gridlee_v.cpp b/src/mame/bally/gridlee_v.cpp
+--- a/src/mame/bally/gridlee_v.cpp
++++ b/src/mame/bally/gridlee_v.cpp
+@@ -12,6 +12,8 @@
+ 
+ #include "emu.h"
+ #include "gridlee.h"
++
++#include "netplay.h"
+ 
+ 
+ /*************************************
+@@ -130,11 +132,14 @@
+ {
+ 	pen_t const *const pens = &m_palette->pen(m_palettebank_vis * 32);
+ 
++	/* online, both players sit upright */
++	bool const flip = m_cocktail_flip && !netplay_keep_upright();
++
+ 	/* draw scanlines from the VRAM directly */
+ 	for (int y = cliprect.min_y; y <= cliprect.max_y; y++)
+ 	{
+ 		/* non-flipped: draw directly from the bitmap */
+-		if (!m_cocktail_flip)
++		if (!flip)
+ 			draw_scanline8(bitmap, 0, y, 256, &m_local_videoram[(y - GRIDLEE_VBEND) * 256], pens + 16);
+ 
+ 		/* flipped: x-flip the scanline into a temp buffer and draw that */
+@@ -167,7 +172,7 @@
+ 			int currxor = 0;
+ 
+ 			/* adjust for flip */
+-			if (m_cocktail_flip)
++			if (flip)
+ 			{
+ 				ypos = 271 - ypos;
+ 				currxor = 0xff;
+@@ -199,7 +204,7 @@
+ 				src += 4;
+ 
+ 			/* de-adjust for flip */
+-			if (m_cocktail_flip)
++			if (flip)
+ 				ypos = 271 - ypos;
+ 		}
+ 	}
