@@ -23,7 +23,7 @@ const entry = {
   netplayMode: "${mode}", maxPlayers: 2, screen: "vertical", romLicensed: true,
   coreBaseUrl: "/none", romZipUrl: "/none",
 };
-const game = { state: ${boot.state}, next: 0, states: {}, raf: 0 };
+const game = { state: ${boot.state}, next: 0, states: {}, times: {}, raf: 0 };
 const count = () => { game.raf += 1; requestAnimationFrame(count); };
 count();
 window.game = game;
@@ -41,6 +41,7 @@ await startApp({
       for (const mask of inputs) game.state = (Math.imul(game.state ^ mask, 16777619) + 1) >>> 0;
       game.next = frame + 1;
       game.states[frame] = game.state;
+      game.times[frame] = performance.timeOrigin + performance.now();
     },
     save: () => {
       const bytes = new Uint8Array(${boot.bytes});
@@ -63,6 +64,8 @@ interface Game {
   raf: number;
   next: number;
   states: Record<number, number>;
+  /** When each frame ran, by the machine's clock. */
+  times: Record<number, number>;
 }
 async function game(page: Page): Promise<Game> {
   for (;;) {
@@ -147,10 +150,14 @@ for (const mode of ["lockstep", "rollback"]) {
   }
 }
 
-async function startMatch(browser: Browser, room: string): Promise<[Page, Page]> {
-  const alice = await open(browser, "alice", room, "rollback");
+async function startMatch(
+  browser: Browser,
+  room: string,
+  mode = "rollback",
+): Promise<[Page, Page]> {
+  const alice = await open(browser, "alice", room, mode);
   await expect(alice.locator(".lobby-slot")).toHaveCount(1);
-  const bob = await open(browser, "bob", room, "rollback");
+  const bob = await open(browser, "bob", room, mode);
   await bob.locator(".ready-toggle").click();
   await alice.locator(".start-game").click();
   await expect.poll(async () => (await game(bob)).next).toBeGreaterThan(120);
@@ -182,6 +189,31 @@ test("after leaving, Bob can watch Alice's game", async ({ browser }) => {
   if (process.env.SHOTS) await bob.screenshot({ path: `${process.env.SHOTS}/watch.png` });
   for (const context of browser.contexts()) await context.close();
 });
+
+for (const mode of ["lockstep", "rollback"]) {
+  test(`${mode}: a watcher sees each frame soon after the players, one by one (T79)`, async ({
+    browser,
+  }) => {
+    const [alice] = await startMatch(browser, `watch-delay-${mode}`, mode);
+    const carol = await open(browser, "carol", `watch-delay-${mode}`, mode);
+    await carol.locator(".watch").click();
+    await expect(carol.locator(".viewer-status")).toHaveClass(/playing/);
+    await carol.waitForTimeout(8000);
+    const [a, c] = [await game(alice), await game(carol)];
+    const frames = Object.keys(c.times).map(Number).slice(-240);
+    const behind = frames.map((f) => c.times[f]! - a.times[f]!).sort((x, y) => x - y);
+    const median = behind[120]!;
+    // Two frames drawn at once: the viewer sees one of them, and then a gap.
+    const pairs = (g: Game) => frames.filter((f) => g.times[f]! - g.times[f - 1]! < 4).length;
+    console.log(
+      `${mode}: watcher ${median.toFixed(0)} ms behind (p95 ${behind[228]!.toFixed(0)}), ` +
+        `frames shown in pairs: watcher ${pairs(c)}, player ${pairs(a)} of 240`,
+    );
+    expect(median).toBeLessThan(80);
+    expect(pairs(c)).toBeLessThan(24);
+    for (const context of browser.contexts()) await context.close();
+  });
+}
 
 test("Watch instead, straight from the panel of a running match", async ({ browser }) => {
   // The one who watches may be the host or the guest.

@@ -2,7 +2,7 @@
 
 ## Path 1 – input-replay (default, ~1 KB/s per viewer)
 - Viewer loads the same core version, gets the latest state from the relay, subscribes to the room's input stream.
-- Runs about 0.1 s behind live (jitter buffer, T65). It used to be a fixed 3 s, also so that players could not
+- Runs about two frames behind the newest inputs (jitter buffer, T65, T79). It used to be a fixed 3 s, also so that players could not
   gain from the spectator feed. They cannot anyway: everyone in an arcade game sees the same screen.
 - Pixel-perfect; replays come free (start state + input log).
 - Fan-out: relay on uWebSockets.js; Redis pub/sub between relay nodes to scale out.
@@ -85,10 +85,12 @@ Player names, live score overlay, chat (same WS), viewer count, "watch from star
   games.
 - The relay fans every binary `input` frame to all members except the sender, so viewers
   get the stream (and players get it as redundancy). The viewer's pure playback buffer
-  (docs/contracts/ws-messages.md, `netplay/playback.ts`) stays 100 ms behind live. Late
-  inputs push it back by as much as they were late (up to 3 s), and after 10 s without any it returns a frame
+  (docs/contracts/ws-messages.md, `netplay/playback.ts`) stays 33 ms behind the inputs.
+  Each late input pushes it back by up to 50 ms (3 s in all), and after 5 s without any it returns two frames
   per second. It bends its speed by up to 10% to hold that distance, and catches up in bounded bursts when it is
-  more than 0.5 s off (T65). Live score overlay/chat/viewer count are later (T32/T36).
+  more than 0.2 s off. A display at about the game's rate gets one frame per refresh, not none and then two
+  (T65, T79). Measured in browser pages on one machine (`e2e/drop-out.e2e.ts`): 0-17 ms behind the host, before
+  T79 83-100 ms. Live score overlay/chat/viewer count are later (T32/T36).
 - A collaborative pause (T29, `player.pause`) is fanned to viewers too: no fresh inputs arrive
   while the room is paused, so the viewer simply drains its buffer and waits — no separate
   pause handling is needed in the playback loop.

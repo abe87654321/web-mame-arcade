@@ -380,6 +380,12 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   its speed. No core was rebuilt. Docs: 02. Depends: T12, T20, T76.
   Test: `pnpm --filter @wma/e2e test:e2e play-alone` (real cores and ROMs, all twelve games, a simulated gamepad).
   Not run: a real gamepad.
+- [x] **T79 A room's watcher looks late and uneven (bug)** – reported with Raiden, next to the players and to a stream's
+  watcher. The viewer kept 100 ms of inputs in reserve, plus the whole length of any hiccup for at least ten seconds,
+  and it counted milliseconds, so on a 60 Hz display it showed no frame and then two up to eight times a second. It
+  now keeps 33 ms, falls back at most 50 ms per hiccup and returns sooner, and shows one frame per refresh. In pages
+  on one machine it went from 83-100 ms behind the host to 0-17 ms, and from up to 32 doubled frames in 240 to at
+  most 1. Not run: separate machines, and Raiden itself at full speed. Docs: 04. Depends: T65.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

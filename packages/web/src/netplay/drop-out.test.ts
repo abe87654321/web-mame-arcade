@@ -127,7 +127,7 @@ describe.each([
     await sim.run(8000);
     for (let i = 0; i < 20; i++) {
       await sim.run(100);
-      expect(alice!.match.frame() - watching.viewer.frame()).toBeLessThanOrEqual(12);
+      expect(alice!.match.frame() - watching.viewer.frame()).toBeLessThanOrEqual(8);
     }
     // The match ends: the viewer still sees all of it.
     alice!.leave();

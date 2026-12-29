@@ -37,7 +37,7 @@ export interface ViewerDeps {
   socketFactory: WebSocketFactory;
   /** Wall clock for the buffer cadence. */
   now: () => number;
-  /** Playback buffer in ms while inputs arrive in time (docs/04); default 100. */
+  /** Playback buffer in ms while inputs arrive in time (docs/04); default 33. */
   bufferMs?: number;
   /** Emulated frame duration in ms; default 1000/60. */
   frameMs?: number;
@@ -74,7 +74,8 @@ export interface Viewer {
   close(): void;
 }
 
-const DEFAULT_BUFFER_MS = 100;
+/** Two frames, about what a stream's watcher waits for the picture (T79). */
+const DEFAULT_BUFFER_MS = 33;
 const DEFAULT_FRAME_MS = 1000 / 60;
 const RETRY_MS = 1000;
 

@@ -3,10 +3,14 @@
  * input stream into the exact `FrameInputs` a viewer's frozen core must step,
  * staying a few frames behind live so network jitter rarely stops the picture.
  *
- * The distance starts at `bufferMs`. When the inputs come late it grows by as much
- * as they were late, and it shrinks again while the connection behaves. Small
- * differences are closed by playing slightly faster or slower, large ones (joining
- * from a snapshot, a hidden tab) in bounded bursts.
+ * The distance starts at `bufferMs`. Each time the inputs come late it grows a
+ * little, and it shrinks again while the connection behaves, so one hiccup does not
+ * leave the viewer far behind (T79). Small differences are closed by playing slightly
+ * faster or slower, large ones (joining from a snapshot, a hidden tab, a hiccup) in
+ * bounded bursts.
+ *
+ * A display that runs at about the game's rate gets one frame per refresh. Counting
+ * milliseconds instead gave it none and then two several times a second (T79).
  *
  * Determinism: stepping is driven only by the inputs the relay recorded, and a
  * frame is emitted only when every required player's mask is present, so the
@@ -49,12 +53,18 @@ const DEFAULT_MAX_PER_TICK = 8;
 const MAX_BUFFER_MS = 3000;
 /** Inputs missing for longer than this mean a paused game, not a slow network. */
 const PAUSE_MS = 1000;
+/** Most the distance grows for one late input; it may have been a one-off. */
+const MAX_GROWTH_MS = 50;
 /** After this long without late inputs, give the extra distance back, */
-const SHRINK_AFTER_MS = 10_000;
+const SHRINK_AFTER_MS = 5000;
 /** one frame per this many ms. */
-const SHRINK_EVERY_MS = 1000;
+const SHRINK_EVERY_MS = 500;
 /** Further behind than this (in ms, beyond the buffer) is caught up in bursts. */
-const BURST_MS = 500;
+const BURST_MS = 200;
+/** Longest time between two ticks that is played back; longer means a hidden tab. */
+const MAX_ELAPSED_MS = 500;
+/** How far the display's rate may be off the game's to get one frame per refresh. */
+const SAME_RATE = 0.03;
 /** Most the playback speed is bent to close a small difference. */
 const MAX_BEND = 0.1;
 /** How long the measured distance is averaged over, so jitter does not bend the speed. */
@@ -75,6 +85,8 @@ export function createPlayback(deps: PlaybackDeps): Playback {
   let target = minFrames;
   let average = 0;
   let owed = 0;
+  /** Average time between ticks, to recognise the display's rate. */
+  let tickMs = 0;
   let lastTick: number | null = null;
   /** Filling the buffer: at the start and after running dry. */
   let filling = true;
@@ -91,6 +103,15 @@ export function createPlayback(deps: PlaybackDeps): Playback {
     dryAt = null;
   }
 
+  /** Frames the game played since the last tick. */
+  function framesPassed(elapsed: number): number {
+    const frames = elapsed / frameMs;
+    // A single long tick says nothing about the display.
+    if (frames > 0.5 && frames < 1.5) tickMs += (elapsed - tickMs) * (tickMs === 0 ? 1 : 0.05);
+    const same = Math.abs(tickMs / frameMs - 1) < SAME_RATE;
+    return same && frames > 0.5 ? Math.round(frames) : frames;
+  }
+
   /** Whether the buffer may start to play. */
   function filled(now: number, buffered: number): boolean {
     if (buffered === 0) return false;
@@ -99,7 +120,8 @@ export function createPlayback(deps: PlaybackDeps): Playback {
       const lateMs = now - dryAt;
       dryAt = null;
       if (lateMs < PAUSE_MS) {
-        target = Math.min(maxFrames, target + Math.ceil(lateMs / frameMs));
+        const growth = Math.ceil(Math.min(lateMs, MAX_GROWTH_MS) / frameMs);
+        target = Math.min(maxFrames, target + growth);
       }
     }
     // The time limit plays the last frames of a match that ended meanwhile.
@@ -128,8 +150,9 @@ export function createPlayback(deps: PlaybackDeps): Playback {
     tick(now: number): FrameInputs[] {
       // After a hidden tab the burst below catches up, to the buffer and not past it.
       const elapsed =
-        lastTick === null ? 0 : Math.max(0, Math.min(now - lastTick, BURST_MS));
+        lastTick === null ? 0 : Math.max(0, Math.min(now - lastTick, MAX_ELAPSED_MS));
       lastTick = now;
+      const passed = framesPassed(elapsed);
       while (readyEnd <= liveFrame && table.ready(readyEnd)) readyEnd += 1;
       const buffered = readyEnd - playFrame;
 
@@ -144,7 +167,7 @@ export function createPlayback(deps: PlaybackDeps): Playback {
         average += (buffered - average) * Math.min(1, elapsed / AVERAGE_MS);
         const off = average - target;
         const bend = Math.abs(off) < 1 ? 0 : off / target;
-        owed += (elapsed / frameMs) * (1 + Math.max(-MAX_BEND, Math.min(MAX_BEND, bend)));
+        owed += passed * (1 + Math.max(-MAX_BEND, Math.min(MAX_BEND, bend)));
       }
       if (target > minFrames && now - calmSince >= SHRINK_AFTER_MS) {
         target -= 1;
@@ -156,7 +179,7 @@ export function createPlayback(deps: PlaybackDeps): Playback {
         owed = Math.max(owed, behind);
         average = target;
       }
-      const due = Math.min(Math.floor(owed), buffered, maxPerTick);
+      const due = Math.min(Math.floor(owed + 1e-6), buffered, maxPerTick);
       const stepped: FrameInputs[] = [];
       for (let i = 0; i < due; i++) {
         stepped.push(table.get(playFrame));

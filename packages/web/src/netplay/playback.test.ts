@@ -89,12 +89,13 @@ describe("createPlayback", () => {
     expect(worst(live(playback(), 20_000))).toBeLessThanOrEqual(4);
   });
 
-  it("falls back once by as much as the inputs were late, then returns (T65)", () => {
+  it("falls back while the inputs are late, then returns within seconds (T65, T79)", () => {
     const behind = live(playback(), 60_000, (frame) => (frame === 500 ? 300 : 0));
     expect(worst(behind.slice(0, 490))).toBeLessThanOrEqual(4);
     expect(worst(behind.slice(500, 700))).toBeGreaterThan(10);
     expect(worst(behind.slice(500, 700))).toBeLessThanOrEqual(20);
-    expect(worst(behind.slice(2500))).toBeLessThanOrEqual(5);
+    expect(worst(behind.slice(700, 750))).toBeLessThanOrEqual(8);
+    expect(worst(behind.slice(1000))).toBeLessThanOrEqual(5);
   });
 
   it("stops running dry on a connection that is late again and again (T65)", () => {
@@ -102,8 +103,20 @@ describe("createPlayback", () => {
     const behind = live(pb, 30_000, (frame) => (frame % 50 === 49 ? 160 : 0));
     // A frame shown later than the one before it means the picture stopped.
     const stops = behind.slice(1).filter((value, i) => value > behind[i]! + 1.5).length;
-    expect(stops).toBeLessThan(6);
+    expect(stops).toBeLessThan(8);
     expect(worst(behind.slice(-200))).toBeLessThanOrEqual(16);
+  });
+
+  it("plays one frame per refresh although the refreshes wobble (T79)", () => {
+    const frameMs = 1000 / 60;
+    const pb = playback({ players: [0], frameMs, bufferMs: 33 });
+    const steps: number[] = [];
+    for (let i = 0; i < 1200; i++) {
+      pb.onBytes(packet(0, i, [1]));
+      // A 60 Hz display, up to 1.5 ms early or late, on a clock of whole ms.
+      steps.push(pb.tick(Math.floor(i * frameMs + 10 + 1.5 * Math.sin(i * 1.7))).length);
+    }
+    expect(steps.slice(60).filter((count) => count !== 1)).toEqual([]);
   });
 
   it("follows a game whose clock differs from the viewer's (T65)", () => {
