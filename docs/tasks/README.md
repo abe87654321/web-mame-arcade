@@ -414,6 +414,13 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   Docs: 02 ("Touch controls"). Depends: T56, T76.
   Test: `pnpm --filter @wma/e2e test:e2e touch-stream` (real cores and ROMs, emulated phones). Not run: a real
   phone, so whether one is fast enough to run a game and send its picture is not known.
+- [x] **T84 TwinBee with fingers on a phone** – alone, online and in stream play: drag to move, a second finger bombs
+  the ground without stopping the ship, a double tap turns automatic fire off and on (a label shows which). It types
+  the names after a game by itself, and Start in the Config menu can take one of the partner's lives. The first of the
+  five games in `docs/superpowers/specs/2026-12-29-one-finger-touch-design.md`. No core was rebuilt.
+  Docs: 02 ("Touch controls"). Depends: T76, T83.
+  Test: `pnpm --filter @wma/e2e test:e2e touch -g twinbee` (real core and ROM, emulated phone). Not run: a real phone,
+  and a whole first stage.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

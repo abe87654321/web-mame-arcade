@@ -18,6 +18,7 @@
   },
   {
     "driver": "twinbee",
+    "controls": "phone",
     "title": "TwinBee",
     "genre": "Vertical shooter",
     "art": "bee",

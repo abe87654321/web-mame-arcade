@@ -1,0 +1,181 @@
+import { describe, expect, it } from "vitest";
+import { BUTTON_BITS } from "./buttons";
+import type { Point } from "./touch";
+import { createActionControls, DOUBLE_TAP_MS } from "./touch-actions";
+
+/** A ship that flies `step` pixels a frame wherever the stick points. */
+function setup(step = 1) {
+  let now = 1000;
+  let ship: Point | null = { x: 100, y: 200 };
+  const controls = createActionControls({
+    reach: { left: 10, right: 214, top: 40, bottom: 248 },
+    settings: () => ({ sensitivity: 1, speed: 1 }),
+  });
+  const run = (frames: number): number[] =>
+    Array.from({ length: frames }, () => {
+      now += 16;
+      const mask = controls.steer(ship, now, undefined, step);
+      if (ship) {
+        const way = (more: number, less: number): number =>
+          (mask & more ? step : 0) - (mask & less ? step : 0);
+        ship = {
+          x: ship.x + way(BUTTON_BITS.right, BUTTON_BITS.left),
+          y: ship.y + way(BUTTON_BITS.down, BUTTON_BITS.up),
+        };
+      }
+      return mask;
+    });
+  return {
+    run,
+    ship: () => ship,
+    setShip: (at: Point | null) => (ship = at),
+    down: (id: number, x: number, y: number) => controls.down(id, { x, y }, now),
+    move: (id: number, x: number, y: number) => controls.move(id, { x, y }),
+    up: (id: number, cancelled = false) => controls.up(id, now, cancelled),
+    wait: (ms: number) => (now += ms),
+    bomb: () => controls.takeBomb(),
+    firing: () => controls.firing(),
+    tap(ms = 70) {
+      controls.down(1, { x: 50, y: 300 }, now);
+      now += ms;
+      controls.up(1, now);
+    },
+  };
+}
+
+describe("action controls", () => {
+  it("moves the ship as far as the finger, and lets it arrive after the finger lifts", () => {
+    const g = setup();
+    g.down(1, 50, 300);
+    g.run(5);
+    expect(g.ship()).toEqual({ x: 100, y: 200 });
+    g.move(1, 80, 280);
+    g.run(10);
+    g.up(1);
+    g.run(60);
+    expect(Math.abs(g.ship()!.x - 130)).toBeLessThanOrEqual(1);
+    expect(Math.abs(g.ship()!.y - 180)).toBeLessThanOrEqual(1);
+  });
+
+  it("does not move the ship for a tap", () => {
+    const g = setup();
+    g.tap();
+    expect(g.run(40).every((mask) => mask === 0)).toBe(true);
+  });
+
+  it("bombs as soon as a second finger lands, and flies on", () => {
+    const g = setup();
+    g.down(1, 50, 300);
+    g.move(1, 100, 300);
+    g.run(10);
+    expect(g.bomb()).toBe(false);
+    g.down(2, 200, 300);
+    expect(g.bomb()).toBe(true);
+    expect(g.bomb()).toBe(false);
+    g.move(2, 100, 100);
+    expect(g.run(10).every((mask) => mask === BUTTON_BITS.right)).toBe(true);
+    g.up(2);
+    g.down(2, 200, 300);
+    expect(g.bomb()).toBe(true);
+    g.run(40);
+    expect(Math.abs(g.ship()!.x - 150)).toBeLessThanOrEqual(1);
+    expect(g.ship()!.y).toBe(200);
+  });
+
+  it("does not let the second finger take over when the first one lifts", () => {
+    const g = setup();
+    g.down(1, 50, 300);
+    g.down(2, 200, 300);
+    g.up(1);
+    g.move(2, 100, 100);
+    expect(g.run(20).every((mask) => mask === 0)).toBe(true);
+    // The next finger to land steers, and is not a bomb.
+    g.bomb();
+    g.down(3, 50, 300);
+    g.move(3, 90, 300);
+    expect(g.run(1)).toEqual([BUTTON_BITS.right]);
+    expect(g.bomb()).toBe(false);
+  });
+
+  it("turns automatic fire off and on with a double tap", () => {
+    const g = setup();
+    expect(g.firing()).toBe(true);
+    g.tap();
+    g.wait(150);
+    expect(g.firing()).toBe(true);
+    g.tap();
+    expect(g.firing()).toBe(false);
+    // The third tap in a row is a first one again.
+    g.wait(100);
+    g.tap();
+    expect(g.firing()).toBe(false);
+    g.wait(100);
+    g.tap();
+    expect(g.firing()).toBe(true);
+  });
+
+  it("does not take other touches for a double tap", () => {
+    const g = setup();
+    const never = (second: () => void): void => {
+      g.wait(1000);
+      g.tap();
+      g.wait(100);
+      second();
+      expect(g.firing()).toBe(true);
+    };
+    never(() => {
+      g.wait(DOUBLE_TAP_MS);
+      g.tap();
+    });
+    never(() => g.tap(400));
+    never(() => g.tap(5));
+    never(() => {
+      // Out and back: a drag, although it ends where it began.
+      g.down(1, 50, 300);
+      g.move(1, 70, 300);
+      g.move(1, 50, 300);
+      g.wait(70);
+      g.up(1);
+    });
+    never(() => {
+      g.down(1, 50, 300);
+      g.down(2, 200, 300);
+      g.wait(70);
+      g.up(2);
+      g.up(1);
+    });
+    never(() => {
+      g.down(1, 50, 300);
+      g.wait(70);
+      g.up(1, true);
+    });
+  });
+
+  it("starts from the new ship when the old one was lost under the finger", () => {
+    const g = setup();
+    g.down(1, 50, 300);
+    g.move(1, 90, 300);
+    g.run(10);
+    g.setShip(null);
+    expect(g.run(5).every((mask) => mask === 0)).toBe(true);
+    g.move(1, 60, 300);
+    g.run(1);
+    g.setShip({ x: 112, y: 171 });
+    expect(g.run(20).every((mask) => mask === 0)).toBe(true);
+    g.move(1, 80, 300);
+    g.run(40);
+    expect(Math.abs(g.ship()!.x - 132)).toBeLessThanOrEqual(1);
+    expect(g.ship()!.y).toBe(171);
+  });
+
+  it("rests at the target at every speed", () => {
+    for (const step of [1.25, 1.75, 3.25, 8]) {
+      const g = setup(step);
+      g.down(1, 50, 300);
+      g.move(1, 87, 281);
+      g.run(80);
+      expect(g.run(20).every((mask) => mask === 0)).toBe(true);
+      expect(Math.abs(g.ship()!.x - 137)).toBeLessThanOrEqual(Math.max(1, step / 2));
+    }
+  });
+});

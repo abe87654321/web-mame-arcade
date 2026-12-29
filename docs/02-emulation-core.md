@@ -142,7 +142,7 @@ the check.
 
 ## Touch controls (T76)
 A game with `controls: "phone"` in the catalogue (Raiden, Raiden II, Twin Cobra, Jackal, Gemini
-Wing, Tiger-Heli, Gridlee) opens the touch page when the device's main pointer is a
+Wing, Tiger-Heli, Gridlee, TwinBee) opens the touch page when the device's main pointer is a
 finger, alone and in an online match. A computer keeps the usual controls, so the two can play together. The core and
 ROM are the same.
 - `input/touch.ts` turns fingers into directions and bombs: drag moves the ship by the distance the finger moves, a
@@ -176,6 +176,14 @@ ROM are the same.
   guest's phone sends its fingers and what its Config menu does, and gets back the phase and the credits to show.
   `netplay/stream.ts` carries both as JSON over a reliable data channel that the guest opens; the host checks every
   message, forgets the fingers of a guest that is gone, and presses nothing for one whose page is hidden.
+- TwinBee (T84, `input/touch-actions.ts`) sets `doubleTap`: a tap does not move the ship, a second finger presses
+  button 2 as it lands while the ship goes on following the first one, and a double tap turns automatic fire off and
+  on. The page always shows which it is. The ship gets faster with a bell, so its step is read from memory. Holding
+  button 1 fires once, so the fire is quick tapping here too.
+- In TwinBee nobody can join a game, and only player 2's Start begins one for two, so it has `turns` although both
+  play at once. After a game it waits up to a minute for names; the controls tap button 1 through that. When a player
+  has lost the last life and the partner has one to spare, Start in the Config menu takes it. The machine warms up for
+  about 45 seconds before it takes a coin, and the controls try the coin until then.
 - A game that starts up fills its memory with test patterns. The controls wait until its credits stand still.
 
 ## Browser wrapper (`web/src/core/`)

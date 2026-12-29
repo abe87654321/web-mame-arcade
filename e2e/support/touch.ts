@@ -35,12 +35,16 @@ export async function touchGame(page: Page, driver: string, host: Page = page) {
         (window as unknown as PlayWindow).__WMA_CORE__.readMemory(":maincpu", "program", at, 1)[0]!,
       addr,
     );
-  const { picture: size, aspect = 3 / 4 } = await page.evaluate(async (name) => {
+  const { picture: size, aspect = 3 / 4, doubleTap } = await page.evaluate(async (name) => {
     const path = "/src/app/touch-maps.ts";
     const { TOUCH_GAMES } = (await import(path)) as {
-      TOUCH_GAMES: Record<string, { picture: { right: number; bottom: number }; aspect?: number }>;
+      TOUCH_GAMES: Record<
+        string,
+        { picture: { right: number; bottom: number }; aspect?: number; doubleTap?: boolean }
+      >;
     };
-    return { picture: TOUCH_GAMES[name]!.picture, aspect: TOUCH_GAMES[name]!.aspect };
+    const { picture, aspect, doubleTap } = TOUCH_GAMES[name]!;
+    return { picture, aspect, doubleTap };
   }, driver);
   const canvas =
     host === page
@@ -71,7 +75,22 @@ export async function touchGame(page: Page, driver: string, host: Page = page) {
     (x * picture.width) / size.right,
     (y * picture.height) / size.bottom,
   ];
-  return { send, tap, state, read, picture, px };
+  /** Sends the ship of `slot` to a place: with a tap, or with a drag where taps do not move it. */
+  const flyTo = async (at: readonly [number, number], slot: number): Promise<void> => {
+    if (!doubleTap) {
+      const [x, y] = px(...at);
+      return tap(picture.x + x, picture.y + y);
+    }
+    const { ship } = await state(slot);
+    if (!ship) return;
+    const [dx, dy] = px(at[0] - ship.x, at[1] - ship.y);
+    // Below the picture, so that the drag does not start on the ship.
+    await send("touchStart", [[195, 610]]);
+    await send("touchMove", [[195 + dx, 610 + dy]]);
+    await page.waitForTimeout(100);
+    await send("touchEnd", []);
+  };
+  return { send, tap, flyTo, state, read, picture, px };
 }
 
 /** The game as player `slot` has it, on any page that runs it. */

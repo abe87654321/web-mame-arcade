@@ -1,8 +1,8 @@
 /**
  * Every game with touch controls (T76) on an emulated phone, played alone with the
  * real core and ROM: Coin and Start in the Config menu start a game, a tap and a
- * drag move the ship to the right place, a second finger uses the second button
- * without moving it, and a lost game continues. Where the enemies can be slowed, the ship is not.
+ * drag move the ship to the right place (in TwinBee only a drag, and a double tap
+ * turns the fire off), a second finger uses the second button without moving it, and a lost game continues. Where the enemies can be slowed, the ship is not.
  *
  * Needs the built cores and the ROMs (both gitignored); a game without them is
  * skipped, as in CI. Run: pnpm --filter @wma/e2e test:e2e touch-games.e2e.ts
@@ -27,6 +27,7 @@ const PLANS: Record<string, { at: [number, number]; by: [number, number]; second
   geminij: { at: [70, 190], by: [40, 20], second: 0xc302 },
   tigerh: { at: [90, 200], by: [30, -20], second: 0xc221 },
   gridlee: { at: [90, 170], by: [50, 20] },
+  twinbee: { at: [80, 200], by: [40, 25] },
 };
 
 /** Where the game counts its scrolling, a word that is big-endian in Twin Cobra. */
@@ -45,7 +46,7 @@ async function begin(page: Page, driver: string, coreVersion: string) {
   await page.goto(`/#/game/${driver}`);
   await page.locator(".touch-layer").waitFor({ state: "attached", timeout: 120_000 });
   const touch = await touchGame(page, driver);
-  const { tap, state, px, picture } = touch;
+  const { flyTo, state } = touch;
 
   // The coin goes in as soon as the game takes one, and a tap does not start it.
   await page.getByRole("button", { name: "Config" }).tap();
@@ -54,11 +55,10 @@ async function begin(page: Page, driver: string, coreVersion: string) {
   await page.getByRole("button", { name: "Start" }).tap();
   await expect(page.locator(".touch-game")).toHaveClass(/playing/, { timeout: 60_000 });
 
-  // The ship cannot be steered at once in every game, so tap until it obeys.
+  // The ship cannot be steered at once in every game, so try until it obeys.
   const { at } = PLANS[driver]!;
   await expect(async () => {
-    const [x, y] = px(...at);
-    await tap(picture.x + x, picture.y + y);
+    await flyTo(at, 0);
     await page.waitForTimeout(1500);
     const { ship } = await state(0);
     near(ship!.x, at[0]);
@@ -73,7 +73,7 @@ for (const { driver, coreVersion } of games.filter((game) => game.controls === "
   test(`${driver}: is played with fingers`, async ({ page }) => {
     test.setTimeout(420_000);
     const plan = PLANS[driver]!;
-    const { send, state, px, read } = await begin(page, driver, coreVersion);
+    const { send, tap, state, px, read } = await begin(page, driver, coreVersion);
     const game = page.locator(".touch-game");
 
     // The finger is below the picture; only the distance it moves counts.
@@ -97,18 +97,59 @@ for (const { driver, coreVersion } of games.filter((game) => game.controls === "
     }
     // Jackal's jeep goes to and fro by a step.
     expect(Math.max(...rest) - Math.min(...rest)).toBeLessThanOrEqual(driver === "jackal" ? 4 : 2);
+    if (driver === "twinbee") {
+      // It follows the first finger while the second one bombs.
+      const still = (await state(0)).ship!;
+      const [mx, my] = px(-30, -20);
+      await send("touchStart", [[100 + dx, 600 + dy], [300, 400]]);
+      await expect
+        .poll(async () => (await read(0x1ef10)) + (await read(0x1ef20)), { intervals: [30] })
+        .toBeGreaterThan(0);
+      await send("touchMove", [[100 + dx + mx, 600 + dy + my], [340, 300]]);
+      await page.waitForTimeout(800);
+      const { ship } = await state(0);
+      near(ship!.x, still.x - 30);
+      near(ship!.y, still.y - 20);
+    }
     const before = plan.second ? await read(plan.second) : 0;
     const still = (await state(0)).ship!;
-    await send("touchStart", [[100 + dx, 600 + dy], [300, 400]]);
-    await page.waitForTimeout(80);
-    await send("touchMove", [[60, 540], [340, 300]]);
-    await page.waitForTimeout(400);
-    const { ship } = await state(0);
-    near(ship!.x, still.x);
-    near(ship!.y, still.y);
+    if (driver !== "twinbee") {
+      await send("touchStart", [[100 + dx, 600 + dy], [300, 400]]);
+      await page.waitForTimeout(80);
+      await send("touchMove", [[60, 540], [340, 300]]);
+      await page.waitForTimeout(400);
+      const { ship } = await state(0);
+      near(ship!.x, still.x);
+      near(ship!.y, still.y);
+    }
     if (plan.second) expect(await read(plan.second)).toBe(before - 1);
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${driver}.png` });
     await send("touchEnd", []);
+
+    if (driver === "twinbee") {
+      // Three shots at most are in the air; with the fire off there are soon none.
+      const shots = async (): Promise<number> => {
+        let count = 0;
+        for (let i = 0; i < 20; i += 1) {
+          for (const at of [0x1edd0, 0x1ede0, 0x1edf0]) count += (await read(at)) & 1;
+          await page.waitForTimeout(30);
+        }
+        return count;
+      };
+      const doubleTap = async (): Promise<void> => {
+        await tap(195, 610);
+        await page.waitForTimeout(100);
+        await tap(195, 610);
+      };
+      await expect(page.locator(".touch-fire")).toHaveText("Auto fire on");
+      expect(await shots()).toBeGreaterThan(0);
+      await doubleTap();
+      await expect(page.locator(".touch-fire")).toHaveText("Auto fire off");
+      await page.waitForTimeout(1500);
+      expect(await shots()).toBe(0);
+      await doubleTap();
+      await expect(page.locator(".touch-fire")).toHaveText("Auto fire on");
+    }
 
     // Nobody steers any more, so all the ships are soon lost.
     await expect(game).not.toHaveClass(/playing/, { timeout: 240_000 });

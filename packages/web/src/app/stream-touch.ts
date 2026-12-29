@@ -1,9 +1,14 @@
 import { CoreCapabilityError } from "../core/errors";
 import type { Core } from "../core/types";
-import { createTouchControls, type Point, type TouchControls } from "../input/touch";
-import { createTouchMatchPlayer, type TouchMatchPlayer, type TouchPhase } from "./touch-game";
+import type { Point, TouchControls } from "../input/touch";
+import {
+  createGameControls,
+  createTouchMatchPlayer,
+  type TouchMatchPlayer,
+  type TouchPhase,
+} from "./touch-game";
 import type { TouchGameMap } from "./touch-maps";
-import type { TouchViewSettings } from "./touch-view";
+import type { TouchView, TouchViewSettings } from "./touch-view";
 
 /**
  * Finger controls in stream play (T83). Only the host runs the game, so only it
@@ -28,9 +33,14 @@ export interface TouchReport {
   phase: TouchPhase;
   credits: number;
   missing: number;
+  /** Automatic fire, in a game where it can be off. */
+  firing?: boolean;
 }
 
-const PHASES: readonly unknown[] = ["ready", "continuing", "starting", "playing"];
+/** Fingers this close together are one gesture, such as a double tap. */
+const PAUSE_MS = 1000;
+
+const PHASES: readonly unknown[] = ["ready", "continuing", "starting", "playing", "asked"];
 
 const isNumber = (value: unknown): value is number => Number.isFinite(value);
 
@@ -72,11 +82,17 @@ export function readTouchMessage(data: unknown): TouchMessage | null {
 /** What the host says about the guest's game, or null when it is not that. */
 export function readTouchReport(data: unknown): TouchReport | null {
   if (typeof data !== "object" || data === null) return null;
-  const { t, phase, credits, missing } = data as Record<string, unknown>;
+  const { t, phase, credits, missing, firing } = data as Record<string, unknown>;
   if (t !== "state" || !PHASES.includes(phase) || !isNumber(credits) || !isNumber(missing)) {
     return null;
   }
-  return { t, phase: phase as TouchPhase, credits, missing };
+  return {
+    t,
+    phase: phase as TouchPhase,
+    credits,
+    missing,
+    ...(typeof firing === "boolean" ? { firing } : {}),
+  };
 }
 
 export interface StreamTouch {
@@ -84,7 +100,7 @@ export interface StreamTouch {
   addSelf(
     slot: number,
     settings: () => Settings,
-    onChange: (phase: TouchPhase, credits: number, missing: number) => void,
+    onChange: TouchView["show"],
   ): { controls: TouchControls; player: TouchMatchPlayer };
   /** A message from the guest in `slot`; the first one makes it a finger player. */
   receive(slot: number, data: unknown): void;
@@ -110,9 +126,9 @@ export function createStreamTouch(deps: {
   const add = (
     slot: number,
     settings: () => Settings,
-    onChange: (phase: TouchPhase, credits: number, missing: number) => void,
+    onChange: TouchView["show"],
   ) => {
-    const controls = createTouchControls({ ...map, settings });
+    const controls = createGameControls(map, settings);
     const player = createTouchMatchPlayer({
       core,
       map,
@@ -126,8 +142,17 @@ export function createStreamTouch(deps: {
     return { controls, player };
   };
 
-  /** The phones' clocks: what to add for ours, set by the first finger of a gesture. */
-  const offsets = new Map<number, number>();
+  /**
+   * The phones' clocks: what to add for ours. Set by the first finger after a pause, so
+   * that two taps are as far apart here as on the phone. `last` is on the phone's clock.
+   */
+  const offsets = new Map<number, { add: number; last: number }>();
+  const ourTime = (slot: number, time: number): number => {
+    const known = offsets.get(slot);
+    if (!known) return time;
+    known.last = time;
+    return time + known.add;
+  };
   const fingers = new Map<number, Set<number>>();
 
   return {
@@ -147,8 +172,14 @@ export function createStreamTouch(deps: {
           return;
         }
         const settings = { sensitivity, speed, autoContinue };
-        const report = (phase: TouchPhase, credits: number, missing: number): void =>
-          send(slot, { t: "state", phase, credits, missing });
+        const report: TouchView["show"] = (phase, credits, missing, firing) =>
+          send(slot, {
+            t: "state",
+            phase,
+            credits,
+            missing,
+            ...(firing === undefined ? {} : { firing }),
+          });
         players.set(slot, { ...add(slot, () => settings, report), settings });
         fingers.set(slot, new Set());
         // The game has begun for this phone, which shows its controls now.
@@ -162,16 +193,18 @@ export function createStreamTouch(deps: {
       switch (message.t) {
         case "down":
           // Between two fingers the phone's own clock counts, not the network's.
-          if (down.size === 0) offsets.set(slot, now() - message.time);
+          if (down.size === 0 && !(message.time - (offsets.get(slot)?.last ?? -Infinity) < PAUSE_MS)) {
+            offsets.set(slot, { add: now() - message.time, last: message.time });
+          }
           down.add(message.id);
-          controls.down(message.id, message.at, message.time + (offsets.get(slot) ?? 0));
+          controls.down(message.id, message.at, ourTime(slot, message.time));
           return;
         case "move":
           controls.move(message.id, message.at);
           return;
         case "up":
           down.delete(message.id);
-          controls.up(message.id, message.time + (offsets.get(slot) ?? 0), message.cancelled);
+          controls.up(message.id, ourTime(slot, message.time), message.cancelled);
           return;
         case "coin":
           player.coin();

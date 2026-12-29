@@ -75,10 +75,10 @@ import {
   type Route,
   type RouterTarget,
 } from "./router";
-import { createTouchControls } from "../input/touch";
 import { createPacer } from "../netplay/pacer";
 import { createSoloGame } from "./solo-game";
 import {
+  createGameControls,
   createTouchGame,
   createTouchMatchPlayer,
   type TouchGame,
@@ -584,6 +584,7 @@ export function createApp(deps: AppDeps): AppController {
         ...(map.aspect ? { aspect: map.aspect } : {}),
         online: true,
         ...(map.second ? { second: map.second } : {}),
+        ...(map.doubleTap ? { doubleTap: true } : {}),
         onPause: (on) => {
           configOpen = on;
           placePanel();
@@ -592,8 +593,8 @@ export function createApp(deps: AppDeps): AppController {
       stopTouch = mounted.destroy;
       return mounted;
     };
-    const showTouch: TouchView["show"] = (phase, credits, missing) => {
-      view?.show(phase, credits, missing);
+    const showTouch: TouchView["show"] = (phase, credits, missing, firing) => {
+      view?.show(phase, credits, missing, firing);
       // The touch view says what to do in its place.
       if (!shown) setStatus("");
       shown = true;
@@ -760,7 +761,7 @@ export function createApp(deps: AppDeps): AppController {
                 if (!report) return;
                 // The recorder waits for Start, which the host presses for a phone.
                 if (report.phase === "playing") recorder?.buttons(BUTTON_BITS.start);
-                showTouch(report.phase, report.credits, report.missing);
+                showTouch(report.phase, report.credits, report.missing, report.firing);
               },
               onClose: (from) => touch.drop(from),
             },
@@ -1211,6 +1212,7 @@ export function createApp(deps: AppDeps): AppController {
             online: running !== null,
             slowEnemies: touchMap.player !== undefined,
             ...(touchMap.second ? { second: touchMap.second } : {}),
+            ...(touchMap.doubleTap ? { doubleTap: true } : {}),
             onDown: (id, at, time) => controls.down(id, at, time),
             onMove: (id, at) => controls.move(id, at),
             onUp: (id, time, cancelled) => controls.up(id, time, cancelled),
@@ -1218,7 +1220,7 @@ export function createApp(deps: AppDeps): AppController {
             onStart: () => menu?.start(),
             onPause: (on) => touch?.pause(on),
           });
-          const controls = createTouchControls({ ...touchMap, settings: () => view.settings });
+          const controls = createGameControls(touchMap, () => view.settings);
           stopTouch = view.destroy;
           const player = {
             core,

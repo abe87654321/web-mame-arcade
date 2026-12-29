@@ -8,7 +8,7 @@ const map = TOUCH_GAMES.raiden!;
 const SETTINGS = { t: "settings", sensitivity: 1, speed: 1, autoContinue: false };
 
 /** Raiden with player 2's ship in the air, and a network that delays each message. */
-function setup() {
+function setup(game = map) {
   const ram = new Uint8Array(0x2000);
   const put = (addr: number, word: number): void => {
     ram[addr] = word & 0xff;
@@ -32,7 +32,7 @@ function setup() {
         return ram.slice(addr, addr + len);
       },
     },
-    map,
+    map: game,
     now: () => clock,
     send: (slot, report) => sent.push([slot, report]),
   });
@@ -76,6 +76,23 @@ describe("stream touch", () => {
     expect(g.run(4).some((mask) => mask & BUTTON_BITS.left)).toBe(true);
   });
 
+  it("takes two taps for a double tap by the phone's clock, and reports the fire", () => {
+    const g = setup({ ...map, doubleTap: true });
+    g.touch.receive(1, SETTINGS);
+    g.run(20);
+    expect(g.sent.at(-1)![1].firing).toBe(true);
+    const tap = (time: number): void => {
+      g.touch.receive(1, { t: "down", id: 1, at: { x: 40, y: 200 }, time });
+      g.touch.receive(1, { t: "up", id: 1, time: time + 80, cancelled: false });
+    };
+    tap(100);
+    // The network holds the second one up.
+    g.wait(500);
+    tap(300);
+    g.run(1);
+    expect(g.sent.at(-1)![1]).toMatchObject({ phase: "playing", firing: false });
+  });
+
   it("forgets a guest that is gone", () => {
     const g = setup();
     g.touch.receive(1, SETTINGS);
@@ -105,5 +122,9 @@ describe("stream touch", () => {
     expect(readTouchReport({ t: "state", phase: "won", credits: 1, missing: 0 })).toBeNull();
     const report = { t: "state", phase: "playing", credits: 1, missing: 0 };
     expect(readTouchReport(report)).toEqual(report);
+    expect(readTouchReport({ ...report, phase: "asked", firing: false })).toMatchObject({
+      phase: "asked", firing: false,
+    });
+    expect(readTouchReport({ ...report, firing: 1 })).toEqual(report);
   });
 });
