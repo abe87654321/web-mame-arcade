@@ -171,6 +171,11 @@ ROM are the same.
 - Jackal scrolls when the jeep drives, so a tapped place moves with the ground and lifting the finger stops the jeep.
 - In Tiger-Heli and Gridlee two players take turns. Player 1's Start is for one player and player 2's for both, so
   online player 2 pays two coins, and only player 2's Auto continue works.
+- In Jackal player 2's Start begins a game for both, so it needs two credits unless player 1 is already playing.
+- In stream play (T83, `app/stream-touch.ts`) only the host has the game's memory, so it steers for every phone. A
+  guest's phone sends its fingers and what its Config menu does, and gets back the phase and the credits to show.
+  `netplay/stream.ts` carries both as JSON over a reliable data channel that the guest opens; the host checks every
+  message, forgets the fingers of a guest that is gone, and presses nothing for one whose page is hidden.
 - A game that starts up fills its memory with test patterns. The controls wait until its credits stand still.
 
 ## Browser wrapper (`web/src/core/`)

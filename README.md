@@ -170,7 +170,8 @@ gamepads.
 | Start | `1` |
 | Full screen | `F11` |
 
-On a phone or tablet, the games marked "Yes" under [Supported games](#supported-games) use fingers:
+On a phone or tablet, the games marked "Yes" under [Supported games](#supported-games) use fingers,
+alone, online and in stream play:
 
 - **Drag** to move, or **tap** a place to go there. Firing is automatic.
 - **Touch with a second finger** for a bomb (a grenade in Jackal, the tail gun in Gemini Wing, nothing in

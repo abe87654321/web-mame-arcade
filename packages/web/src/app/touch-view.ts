@@ -20,6 +20,8 @@ export interface TouchViewSettings extends TouchSettings {
 export interface TouchViewOptions {
   /** An online match: nobody can slow the enemies, and it starts out hidden. */
   online?: boolean;
+  /** A stream's guest: the picture is the host's video. */
+  guest?: boolean;
   picture: Bounds;
   /** Width by height of the picture, which MAME centers on the canvas; 3/4 if not given. */
   aspect?: number;
@@ -46,6 +48,8 @@ export interface TouchView {
 export interface TouchScreen {
   /** Get the picture ready; call before the core boots. */
   prepare(): void;
+  /** The same for a stream's host: the canvas is also what guests see, so it has the game's shape. */
+  prepareStream(shape: "vertical" | "horizontal" | undefined): void;
   mount(options: TouchViewOptions): TouchView;
 }
 
@@ -95,6 +99,10 @@ export function createTouchScreen(
     // the position 0, 0. The page is new after a game, so this ends with it.
     Object.defineProperty(screen, "requestPointerLock", { value: undefined });
   };
+  const prepareStream: TouchScreen["prepareStream"] = (shape) => {
+    prepare();
+    if (shape === "horizontal") screen.className = "touch-canvas wide";
+  };
   const mount: TouchScreen["mount"] = (options) => {
     const { picture, onDown, onMove, onUp, onCoin, onStart, onPause } = options;
     const add = <K extends keyof HTMLElementTagNameMap>(
@@ -110,6 +118,7 @@ export function createTouchScreen(
       return el;
     };
     const root = add(container, "div", "touch-game");
+    if (options.guest) container.classList.add("touch-guest");
     root.hidden = options.online === true;
     const layer = add(root, "div", "touch-layer");
     const hint = add(root, "div", "touch-hint");
@@ -191,8 +200,28 @@ export function createTouchScreen(
       print(phase, credits, missing);
     };
 
+    /** Where MAME's canvas is on this page; a guest sees the host's inside its video. */
+    const pictureBox = (): Pick<DOMRect, "left" | "top" | "width" | "height"> => {
+      const video = options.guest
+        ? container.querySelector<HTMLVideoElement>(".stream-video")
+        : null;
+      const box = (video ?? screen).getBoundingClientRect();
+      const painted = container.querySelector<HTMLCanvasElement>(".stream-picture");
+      const sent = painted ?? { width: video?.videoWidth ?? 0, height: video?.videoHeight ?? 0 };
+      if (!video || !sent.width || !sent.height) return box;
+      const scale = Math.min(box.width / sent.width, box.height / sent.height);
+      const width = sent.width * scale;
+      const height = sent.height * scale;
+      return {
+        left: box.left + (box.width - width) / 2,
+        // `object-position: top` in index.html.
+        top: box.top,
+        width,
+        height,
+      };
+    };
     const at = (event: PointerEvent): Point => {
-      const box = screen.getBoundingClientRect();
+      const box = pictureBox();
       const { aspect = 3 / 4 } = options;
       const width = Math.min(box.width, box.height * aspect);
       const height = width / aspect;
@@ -222,7 +251,11 @@ export function createTouchScreen(
     layer.addEventListener("touchstart", (event) => event.preventDefault(), { passive: false });
     layer.addEventListener("contextmenu", (event) => event.preventDefault());
 
-    return { settings, show, destroy: () => root.remove() };
+    const destroy = (): void => {
+      root.remove();
+      container.classList.remove("touch-guest");
+    };
+    return { settings, show, destroy };
   };
-  return { prepare, mount };
+  return { prepare, prepareStream, mount };
 }

@@ -175,6 +175,52 @@ describe("createStream host", () => {
     expect(core.steps.map((s) => s.frame)).toEqual(core.steps.map((_, i) => i));
   });
 
+  it("exchanges messages with a seated guest and lets the page change its buttons (T83)", async () => {
+    const got: unknown[] = [];
+    const h = harness({
+      messages: {
+        onMessage: (from, data) => got.push([from, data]),
+        onClose: (from) => got.push([from, "gone"]),
+      },
+      buttons: (slot, _frame, held) => (slot === 1 ? held | 0x40 : held),
+    });
+    await h.room(0, [0, 1]);
+    const core = recorder();
+    h.stream.setCore(core);
+    h.stream.tick(0);
+    h.advance(17);
+    // Its page is silent, so nobody presses anything for it.
+    h.stream.tick(0);
+    expect(core.steps.at(-1)!.inputs).toEqual([0, 0, 0, 0]);
+    h.pcs[0]!.dataChannels[0]!.emitMessage(buttons(0, [0x20]));
+    h.advance(17);
+    h.stream.tick(1);
+    expect(core.steps.at(-1)!.inputs).toEqual([1, 0x60, 0, 0]);
+
+    const channel = new FakeDataChannel("stream-messages");
+    h.pcs[0]!.ondatachannel!({ channel });
+    for (const data of ['{"t":"coin"}', "not json", new ArrayBuffer(4), `"${"x".repeat(3000)}"`]) {
+      channel.onmessage!({ data });
+    }
+    h.stream.message({ t: "state" }, 1);
+    h.stream.message({ t: "state" }, 2);
+    expect(channel.sent).toEqual(['{"t":"state"}']);
+    await h.room(0, [0]);
+    channel.onmessage!({ data: '{"t":"late"}' });
+    expect(got).toEqual([[1, { t: "coin" }], [1, "gone"]]);
+  });
+
+  it("does not let a watcher send messages (T83)", async () => {
+    const got: unknown[] = [];
+    const h = harness({ messages: { onMessage: (from) => got.push(from) } });
+    await h.room(0, [0]);
+    await h.receive({ t: "rtc.signal", from: 9, to: 0 });
+    const channel = new FakeDataChannel("stream-messages");
+    h.pcs[0]!.ondatachannel!({ channel });
+    channel.onmessage?.({ data: '{"t":"coin"}' });
+    expect(got).toEqual([]);
+  });
+
   it("attaches audio that starts after the guest connected", async () => {
     let audio: MediaStreamTrack | null = null;
     const h = harness({ getAudioTrack: () => audio });

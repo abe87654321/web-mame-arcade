@@ -407,6 +407,13 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   sound (geminij, raiden, 600 frames) are identical with and without it. One phone's connection also died in that match
   and it stayed "disconnected"; a watcher now joins again by itself. Not run: real phones. Docs: 02, 04.
   Depends: T31, T55, T80.
+- [x] **T83 Fingers in stream play** – a phone that opens or joins a stream of the seven shooters (T76) has the
+  finger controls and the Config menu; before, it could not play there at all. The host steers for all phones. Also
+  fixed, in online matches too: player 2's ship in Raiden II was not found while player 1 was not playing, and
+  Jackal's menu asked player 2 for one coin where the game wants two. No core was rebuilt.
+  Docs: 02 ("Touch controls"). Depends: T56, T76.
+  Test: `pnpm --filter @wma/e2e test:e2e touch-stream` (real cores and ROMs, emulated phones). Not run: a real
+  phone, so whether one is fast enough to run a game and send its picture is not known.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is
