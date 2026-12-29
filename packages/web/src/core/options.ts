@@ -33,6 +33,9 @@ export function buildMameArgs(input: MameArgsInput): string[] {
     "-nvram_directory", input.sessionPath,
     "-inipath", input.sessionPath,
     "-noreadconfig",
+    // The page decides when a frame runs. MAME's own limit makes each one take
+    // 1/60 s, so a page that fell behind for a moment could never catch up (T82).
+    "-nothrottle",
   ];
   if (input.dipArgs) {
     args.push(...input.dipArgs);

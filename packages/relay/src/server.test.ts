@@ -435,6 +435,11 @@ describe("createRelayServer", () => {
 
       const v = await client();
       v.send({ t: "room.join", room: "r", role: "viewer", token: "watch" });
+      for (let i = 0; i < 20; i++) {
+        if ((await a.next()).t === "viewer.snapshot.request") break;
+      }
+      const blobUrl = "http://relay.test/rooms/r/snapshot/1";
+      a.send({ t: "viewer.snapshot", frame: 1, blobUrl });
       let handshake: Record<string, unknown> | undefined;
       for (let i = 0; i < 10 && !handshake; i++) {
         const message = await v.next();
@@ -449,14 +454,14 @@ describe("createRelayServer", () => {
           { slot: 0, name: "player" },
           { slot: 1, name: "player" },
         ],
-        snapshot: null,
+        snapshot: { frame: 1, blobUrl },
       });
       expect(decodeInput(await v.nextBinary())).toEqual({
         version: 1,
         player: 0,
         ackFrame: 0,
-        firstFrame: 0,
-        inputs: [0, 0, 1, 4],
+        firstFrame: 2,
+        inputs: [1, 4],
       });
     });
 
@@ -554,6 +559,43 @@ describe("createRelayServer", () => {
       } finally {
         await srv.close();
       }
+    });
+
+    it("saves a match that a shutdown cuts off (T81)", async () => {
+      const kept = createMemoryLogStore();
+      const srv = await createRelayServer({
+        port: 0,
+        verifier: fakeVerifier,
+        // A slow disk: closing must wait for it.
+        logStore: {
+          put: async (key, bytes) => {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            await kept.put(key, bytes);
+          },
+        },
+      });
+      const a = new TestClient(srv.port);
+      clients.push(a);
+      await a.open();
+      a.send(join("alice"));
+      await a.next();
+      a.send({
+        t: "game.set",
+        driver: "gridlee",
+        coreHash: "a".repeat(64),
+        mameCommit: "b".repeat(40),
+        romHash: "c".repeat(64),
+        dips: {},
+      });
+      a.send({ t: "game.start", startFrame: 0, inputDelay: 2 });
+      a.sendRaw(
+        encodeInput({ version: 1, player: 0, ackFrame: 0, firstFrame: 2, inputs: [1, 4] }),
+      );
+      a.send({ t: "input.request", fromFrame: 0 });
+      for (;;) if ((await a.next()).t === "input.resync") break;
+      await srv.close();
+      expect(kept.keys()).toHaveLength(1);
+      expect(gunzipInputLog(kept.get(kept.keys()[0]!)!).frames).toEqual([[0], [0], [1], [4]]);
     });
   });
 });

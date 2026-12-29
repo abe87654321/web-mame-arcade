@@ -53,7 +53,7 @@ describe("buildViewer", () => {
     expect(textFor("connecting")).toBe("connecting");
     expect(textFor("buffering")).toBe("buffering");
     expect(textFor("ended")).toBe("match ended");
-    expect(textFor("disconnected")).toBe("disconnected");
+    expect(textFor("disconnected")).toBe("reconnecting");
   });
 
   it("invokes onLeave from the leave button", () => {

@@ -18,6 +18,7 @@ describe("buildMameArgs", () => {
       "-nvram_directory", "/session",
       "-inipath", "/session",
       "-noreadconfig",
+      "-nothrottle",
     ]);
   });
 

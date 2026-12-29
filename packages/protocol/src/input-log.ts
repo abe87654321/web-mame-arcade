@@ -14,6 +14,7 @@ const hash = z.string().regex(/^[0-9a-f]{64}$/, "lowercase sha256 hex");
 const slot = z.number().int().min(0).max(PLAYER_SLOTS - 1);
 const mask = z.number().int().min(0).max(0xffff);
 const frame = z.number().int().min(0).max(0xffffffff);
+const count = z.number().int().min(0);
 
 export const inputLogMeta = z.strictObject({
   driver: z.string().min(1),
@@ -37,6 +38,48 @@ export const inputLogEnd = z.strictObject({
   scores: z.array(z.strictObject({ slot, score: z.number().int() })),
 });
 
+/** What a viewer measured since its previous report (T80). */
+export const viewerSampleFields = {
+  /** Frame on the viewer's screen. */
+  frame,
+  /** Newest frame the viewer has every player's input for. */
+  newest: frame,
+  /** Frames the viewer played, and refreshes of its display. */
+  steps: count,
+  refreshes: count,
+  /** Times it ran out of inputs, and the longest time without a new frame, ms. */
+  stops: count,
+  longest: count,
+  /** Average time the computer worked on a frame, ms. */
+  busy: z.number().min(0),
+};
+
+/**
+ * How the match went for its viewers (T80), to look into a report. Nothing here
+ * takes part in replaying or verifying the match.
+ */
+export const inputLogDiagnostics = z.strictObject({
+  /** Version of the relay's code. */
+  version: z.string(),
+  /** When the match started and ended, by the relay's clock (T81). */
+  started: z.iso.datetime(),
+  ended: z.iso.datetime(),
+  /** Players that left, with the first frame each no longer played (T81). */
+  left: z.array(z.strictObject({ slot, frame })),
+  viewers: z.array(
+    z.strictObject({
+      /** The relay's number for the viewer; the log can be public, so no name. */
+      viewer: z.number().int().min(0),
+      /** Version of the viewer's page, or null if it never reported. */
+      version: z.string().nullable(),
+      /** Newest input frame when the viewer came. */
+      joined: frame,
+      /** `relay` is the newest input frame the relay had when the report came in. */
+      samples: z.array(z.strictObject({ relay: frame, ...viewerSampleFields })),
+    }),
+  ),
+});
+
 export const inputLog = z
   .strictObject({
     v: z.literal(INPUT_LOG_VERSION),
@@ -45,6 +88,7 @@ export const inputLog = z
     start: inputLogStart,
     end: inputLogEnd,
     frames: z.array(z.array(mask)),
+    diagnostics: inputLogDiagnostics.optional(),
   })
   .superRefine((log, ctx) => {
     const expected = log.end.frame - log.start.frame + 1;
@@ -88,6 +132,7 @@ export const inputLog = z
 export type InputLogMeta = z.infer<typeof inputLogMeta>;
 export type InputLogStart = z.infer<typeof inputLogStart>;
 export type InputLogEnd = z.infer<typeof inputLogEnd>;
+export type InputLogDiagnostics = z.infer<typeof inputLogDiagnostics>;
 export type InputLog = z.infer<typeof inputLog>;
 
 /** The match identity a `game.set` provides (docs/contracts/ws-messages.md). */
