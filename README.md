@@ -11,7 +11,9 @@
 
 [![CI](https://github.com/abe87654321/web-mame-arcade/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/abe87654321/web-mame-arcade/actions/workflows/ci.yml)
 
+[What's new](#whats-new) ·
 [Getting started](#getting-started) ·
+[Controls](#controls) ·
 [Supported games](#supported-games) ·
 [Architecture](#architecture) ·
 [Documentation](#documentation)
@@ -20,21 +22,43 @@
 
 Web MAME Arcade runs [MAME](https://www.mamedev.org/), compiled to WebAssembly, in each player's
 browser. Players in a room exchange button inputs instead of video, so every browser computes the
-same game. Viewers follow a match by replaying those same inputs a few seconds later.
+same game. Watchers follow a match live by replaying those same inputs.
 
 ## Features
 
 - **Play in the browser.** The emulator and the game run on the player's own machine, with keyboard
   and gamepad support and remappable controls.
+- **Play on a phone.** Seven shooting games are steered with your fingers, alone or online. A phone and
+  a computer can play together.
 - **Lobby.** One page with every game, the open rooms, a player or watcher choice, and scoreboards.
 - **Play online.** Inputs travel directly between browsers over WebRTC. Matches run in lockstep, or
-  with rollback on selected games, and recover from a detected desync.
-- **Watch live.** Viewers replay the match from the relay's input stream. The host can also share
-  video through LiveKit.
+  with rollback on selected games, and recover from a detected desync. If one player leaves, the other
+  keeps playing.
+- **Stream play.** One computer runs the game and sends picture and sound to the others, who need no
+  ROM. Each guest can switch between ordinary video and
+  [PyroWave](https://github.com/Themaister/pyrowave), which has less delay but needs a fast network.
+- **Watch live.** Open rooms and streams have a Watch button, also when every seat is taken. In an online
+  match, the host can also share video through LiveKit.
 - **Watch again.** Every online match is recorded as a small input log that can be replayed from the
   start.
 - **Verified scores (in development).** The server will replay each match in native MAME before a
   score reaches the leaderboard.
+
+## What's new
+
+December 2026:
+
+- **Finger controls** for seven shooting games on phones and tablets, with a Config menu.
+- **Games lobby** with accounts, open rooms, scoreboards and optional pictures of the real games.
+- **Two more online games:** Twin Cobra and Guerrilla War. All 12 games can now be played online.
+- **Stream play**, with watchers and the PyroWave picture.
+- **Less delay online.** Button delay no longer builds up during a match, and watchers no longer run
+  3 seconds behind.
+- **Steadier matches.** Fixes for games drifting apart, for player 2's controls in Gridlee, Commando and
+  Rygar, and for music cutting out.
+- **Play alone** now uses the same keys and gamepad settings as online play.
+
+The [task list](docs/tasks/README.md) has the details of each change.
 
 ## Project status
 
@@ -42,7 +66,8 @@ The project is under active development and has no production release yet.
 
 | Area | Status |
 | --- | --- |
-| Solo play, online play, spectating and replays | Implemented |
+| Solo play, online play, stream play, spectating and replays | Implemented |
+| Finger controls on phones and tablets | Implemented for seven games |
 | Accounts, game catalogue and leaderboard API | Implemented |
 | Score verification | In progress: the native replay step does not work yet (T48) |
 | Production deployment | Planned (T42) |
@@ -51,20 +76,20 @@ Task numbers refer to the [task list](docs/tasks/README.md).
 
 ## Supported games
 
-| Game | Driver | Online play |
-| --- | --- | --- |
-| Commando | `commando` | Lockstep |
-| Gemini Wing | `geminij` | Lockstep |
-| Gridlee | `gridlee` | Lockstep |
-| Guerrilla War | `gwar` | Lockstep |
-| Jackal | `jackal` | Lockstep |
-| Raiden | `raiden` | Rollback |
-| Raiden II | `raiden2` | Lockstep |
-| Rygar | `rygar` | Lockstep |
-| Tank Force | `tankfrce` | Lockstep |
-| Tiger-Heli | `tigerh` | Lockstep |
-| Twin Cobra | `twincobr` | Lockstep |
-| TwinBee | `twinbee` | Lockstep |
+| Game | Driver | Online play | Finger controls |
+| --- | --- | --- | --- |
+| Commando | `commando` | Lockstep | No |
+| Gemini Wing | `geminij` | Lockstep | Yes |
+| Gridlee | `gridlee` | Lockstep | Yes |
+| Guerrilla War | `gwar` | Lockstep | No |
+| Jackal | `jackal` | Lockstep | Yes |
+| Raiden | `raiden` | Rollback | Yes |
+| Raiden II | `raiden2` | Lockstep | Yes |
+| Rygar | `rygar` | Lockstep | No |
+| Tank Force | `tankfrce` | Lockstep | No |
+| Tiger-Heli | `tigerh` | Lockstep | Yes |
+| Twin Cobra | `twincobr` | Lockstep | Yes |
+| TwinBee | `twinbee` | Lockstep | No |
 
 Online matches are for two players. Gridlee is the only game here whose ROM is free to download, so
 it is the best one to start with. The catalogue lives in
@@ -102,6 +127,10 @@ core/build-wasm.sh gridlee     # compiles MAME, which takes a while
 core/publish-web.sh gridlee    # copies the core into the web app and updates the catalogue
 ```
 
+Repeat steps 2 and 3 with the driver name of each game you want to play. Gemini Wing also needs
+`roms/gemini.zip`, and Tiger-Heli also needs `roms/m68705p5.zip`. After an update that changes a
+game's `coreVersion` in the catalogue, build and publish that game again, or it will not load.
+
 ### 4. Play
 
 ```sh
@@ -112,7 +141,7 @@ This starts the database in Docker, the API, the relay and the web app. Open <ht
 create an account and choose a game. On the game's page you choose to be a player or a watcher, and open
 or join a room. Your best scores appear on the home page.
 
-- **Another computer:** open `http://<this computer's address>:5173` there. Every open room is listed on
+- **Another computer or a phone:** open `http://<this computer's address>:5173` there. Every open room is listed on
   the page, so there is no link to send.
 - **Two players on one computer:** use two browser windows. Each window keeps its own account: sign out
   in one of them and sign in as the other player.
@@ -127,6 +156,28 @@ The lobby shows a drawn picture for each game. To show the real game instead, pu
 
 To play alone without an account, `pnpm --filter @wma/web dev` is enough.
 
+## Controls
+
+These are the default keys for player 1. The **Controls** button in a game changes the keys and assigns
+gamepads.
+
+| Action | Key |
+| --- | --- |
+| Move | Arrow keys |
+| Buttons 1 to 4 (fire, bomb and so on) | `Z` `X` `C` `V` |
+| Buttons 5 and 6 (turn the aim in Guerrilla War) | `A` `S` |
+| Insert coin | `5` |
+| Start | `1` |
+| Full screen | `F11` |
+
+On a phone or tablet, the games marked "Yes" under [Supported games](#supported-games) use fingers:
+
+- **Drag** to move, or **tap** a place to go there. Firing is automatic.
+- **Touch with a second finger** for a bomb (a grenade in Jackal, the tail gun in Gemini Wing, nothing in
+  Gridlee).
+- **Config** opens a menu with Coin, Start, finger sensitivity, top speed and auto continue. When you play
+  Raiden alone, it can also slow the enemies.
+
 ## Architecture
 
 ```mermaid
@@ -134,13 +185,14 @@ flowchart LR
   P1["Player 1<br/>MAME in WebAssembly"] <-->|"inputs, WebRTC"| P2["Player 2<br/>MAME in WebAssembly"]
   P1 -->|"inputs, WebSocket"| R["Relay"]
   P2 -->|"inputs, WebSocket"| R
-  R -->|"input stream"| V["Viewers<br/>MAME in WebAssembly"]
+  R -->|"input stream"| V["Watchers<br/>MAME in WebAssembly"]
   R -->|"input log"| W["Verifier<br/>native MAME"]
   W -->|"verified scores"| DB[("PostgreSQL")]
   A["API"] <--> DB
 ```
 
-This is the target design. The path from the relay through the verifier is still in progress.
+This is the target design for online matches. The path from the relay through the verifier is still in
+progress. Stream play works differently: only the host runs MAME, and the others receive its picture.
 
 - **Determinism** makes it work. The same core, ROM, settings and inputs must always give the same
   result, so the MAME commit and toolchain are pinned in
@@ -153,7 +205,7 @@ This is the target design. The path from the relay through the verifier is still
 
 | Path | Contents |
 | --- | --- |
-| [`packages/web`](packages/web) | Browser app: emulator wrapper, controls, online play, viewer and replays |
+| [`packages/web`](packages/web) | Browser app: lobby, emulator wrapper, controls, online play, streaming, viewer and replays |
 | [`packages/relay`](packages/relay) | WebSocket relay: rooms, signalling, input logs and spectators |
 | [`packages/api`](packages/api) | REST API: accounts, catalogue, matches and leaderboards |
 | [`packages/verifier`](packages/verifier) | Score verification worker |
@@ -172,6 +224,7 @@ This is the target design. The path from the relay through the verifier is still
 | Run the unit tests | `pnpm test` |
 | Test one package | `pnpm --filter @wma/web test` |
 | Run the browser tests (needs cores and ROMs) | `pnpm --filter @wma/e2e test:e2e` |
+| Run the stream and drop-out browser tests (no ROMs needed) | `pnpm --filter @wma/e2e test:stream`, `pnpm --filter @wma/e2e test:drop-out` |
 | List ROMs missing from the catalogue | `pnpm onboard --list` |
 | Check a game's ROM and online support | `pnpm onboard --check <driver>` |
 
@@ -186,7 +239,7 @@ tasks, one branch each. Read [DEVELOPMENT.md](DEVELOPMENT.md) for the workflow a
 | Goals and overall design | [Overview](docs/00-overview.md) |
 | WebAssembly build and MAME patches | [Emulation core](docs/02-emulation-core.md) |
 | Lockstep, rollback and recovery | [Netplay protocol](docs/03-netplay-protocol.md) |
-| Live viewing | [Spectating](docs/04-spectating.md) |
+| Live viewing and stream play | [Spectating](docs/04-spectating.md) |
 | Scores and anti-cheat | [Leaderboard and verifier](docs/05-leaderboard-verifier.md) |
 | Services and hosting | [Backend and deployment](docs/06-backend-deploy.md) |
 | ROM rules and security | [ROMs, licensing and security](docs/07-roms-licensing-security.md) |
