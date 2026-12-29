@@ -21,6 +21,12 @@ export interface TouchViewOptions {
   /** An online match: nobody can slow the enemies, and it starts out hidden. */
   online?: boolean;
   picture: Bounds;
+  /** Width by height of the picture, which MAME centers on the canvas; 3/4 if not given. */
+  aspect?: number;
+  /** What a second finger does, e.g. "for a bomb"; nothing if not given. */
+  second?: string;
+  /** The game's enemies can be slower than its player. */
+  slowEnemies?: boolean;
   onDown: (id: number, at: Point, time: number) => void;
   onMove: (id: number, at: Point) => void;
   onUp: (id: number, time: number, cancelled: boolean) => void;
@@ -33,7 +39,7 @@ export interface TouchView {
   /** This browser's settings; the menu changes them in place. */
   settings: TouchViewSettings;
   /** Also shows the controls, if they were hidden. */
-  show: (phase: TouchPhase, credits: number) => void;
+  show: (phase: TouchPhase, credits: number, missing: number) => void;
   destroy: () => void;
 }
 
@@ -108,7 +114,12 @@ export function createTouchScreen(
     const layer = add(root, "div", "touch-layer");
     const hint = add(root, "div", "touch-hint");
     const title = add(hint, "strong", "");
-    add(hint, "span", "", "Drag or tap to move. Press with a second finger for a bomb.");
+    add(
+      hint,
+      "span",
+      "",
+      `Drag or tap to move.${options.second ? ` Press with a second finger ${options.second}.` : ""}`,
+    );
     const toggle = add(root, "button", "lobby-menu touch-config", "Config");
     const panel = add(root, "div", "touch-panel");
     panel.hidden = true;
@@ -130,7 +141,7 @@ export function createTouchScreen(
     });
 
     for (const name of SLIDERS) {
-      if (name === "enemySpeed" && options.online) continue;
+      if (name === "enemySpeed" && (options.online || !options.slowEnemies)) continue;
       const { label, min, max, step } = RANGES[name];
       const row = add(panel, "label", "");
       add(row, "span", "", label);
@@ -161,32 +172,35 @@ export function createTouchScreen(
       save();
     });
 
-    let played = false;
-    const print = (phase: TouchPhase, credits: number): void => {
-      if (phase !== "ready") played = phase === "playing";
+    const print = (phase: TouchPhase, credits: number, missing: number): void => {
       paid.textContent = `Credits: ${credits}`;
-      start.disabled = phase !== "ready" || credits === 0;
+      start.disabled = phase === "starting" || phase === "playing" || missing > 0;
       title.textContent =
         phase === "starting"
           ? "Starting…"
-          : played && settings.autoContinue
+          : phase === "continuing"
             ? "Continuing…"
-          : credits === 0
-            ? "Open Config and press Coin"
+          : missing > 0
+            ? `Open Config and press Coin${missing > 1 ? " twice" : ""}`
             : "Open Config and press Start";
       root.classList.toggle("playing", phase === "playing");
     };
-    print("ready", 0);
-    const show: TouchView["show"] = (phase, credits) => {
+    print("ready", 0, 1);
+    const show: TouchView["show"] = (phase, credits, missing) => {
       root.hidden = false;
-      print(phase, credits);
+      print(phase, credits, missing);
     };
 
     const at = (event: PointerEvent): Point => {
       const box = screen.getBoundingClientRect();
+      const { aspect = 3 / 4 } = options;
+      const width = Math.min(box.width, box.height * aspect);
+      const height = width / aspect;
+      const x = event.clientX - box.left - (box.width - width) / 2;
+      const y = event.clientY - box.top - (box.height - height) / 2;
       return {
-        x: ((event.clientX - box.left) / box.width) * (picture.right - picture.left),
-        y: ((event.clientY - box.top) / box.height) * (picture.bottom - picture.top),
+        x: (x / width) * (picture.right - picture.left),
+        y: (y / height) * (picture.bottom - picture.top),
       };
     };
     layer.addEventListener("pointerdown", (event) => {

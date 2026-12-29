@@ -3,7 +3,8 @@ import type { FrameInputs } from "../core/types";
 import { BUTTON_BITS } from "../input/buttons";
 import { createTouchControls } from "../input/touch";
 import { createPacer } from "../netplay/pacer";
-import { createTouchGame, TOUCH_GAMES } from "./touch-game";
+import { createTouchGame } from "./touch-game";
+import { TOUCH_GAMES } from "./touch-maps";
 
 const SHIP = 0x11ba;
 const record = (i: number): number => SHIP + i * 0x70;
@@ -12,6 +13,8 @@ const ENEMY = record(8);
 const SCROLL = 0xd4e;
 /** Where the stand-in keeps its memory in a saved state. */
 const OFFSET = 100;
+/** Frames before the controls notice a game. */
+const START = 7;
 
 /** A stand-in for Raiden: a ship, one shot, one enemy and the scrolling. */
 function setup(speed: number) {
@@ -35,6 +38,8 @@ function setup(speed: number) {
   let next = 0;
   let muted = false;
   let hit = false;
+  /** Nothing moves until the controls have noticed the game. */
+  let starting = true;
   const heard: number[] = [];
   const masks: number[] = [];
   let clock = 0;
@@ -42,9 +47,10 @@ function setup(speed: number) {
     expect(frame).toBe(next);
     next += 1;
     if (!muted) {
-      heard.push(frame);
+      heard.push(frame - START);
       masks.push(inputs[0]);
     }
+    if (starting) return;
     put(SCROLL, get(SCROLL) + 1);
     put(ENEMY + 4, get(ENEMY + 4) - 2);
     put(SHIP + 4, get(SHIP + 4) + 1);
@@ -85,6 +91,10 @@ function setup(speed: number) {
       clock += 10;
     }
   };
+  run(START);
+  starting = false;
+  heard.length = 0;
+  masks.length = 0;
   return { run, get, heard, masks, setHit: () => (hit = true) };
 }
 
@@ -106,7 +116,7 @@ describe("enemy speed", () => {
   it("fires as often as at full speed", () => {
     const g = setup(0.5);
     g.run(16);
-    expect(g.masks.map((mask) => (mask & BUTTON_BITS.b1 ? 1 : 0))).toEqual([0, 1, 0, 1, 0, 1, 0, 1]);
+    expect(g.masks.map((mask) => (mask & BUTTON_BITS.b1 ? 1 : 0))).toEqual([1, 0, 1, 0, 1, 0, 1, 0]);
   });
 
   it("leaves a hit to the frame in which the enemy feels it", () => {

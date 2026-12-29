@@ -140,7 +140,8 @@ were assumed but only wired into the build here — the T11 tests use fakes, so 
 the check.
 
 ## Touch controls (T76)
-A game with `controls: "phone"` in the catalogue (Raiden) opens the touch page when the device's main pointer is a
+A game with `controls: "phone"` in the catalogue (Raiden, Raiden II, Twin Cobra, Jackal, Gemini
+Wing, Tiger-Heli, Gridlee) opens the touch page when the device's main pointer is a
 finger, alone and in an online match. A computer keeps the usual controls, so the two can play together. The core and
 ROM are the same.
 - `input/touch.ts` turns fingers into directions and bombs: drag moves the ship by the distance the finger moves, a
@@ -159,8 +160,13 @@ ROM are the same.
   state, into which the ship, its shots, the camera and the sprite list are copied first. A shot that hits something
   in such a frame is left alone, so it hits in the next full one. Bombs go at the enemies' pace. The sound comes from
   the full frames only; it is stretched and keeps its pitch (`audio/sound-buffer.ts`).
-- Another game needs a `TouchGameMap`: the picture, where the ship can go, how to read it from RAM, and which RAM is the
-  player's.
+- What differs between the games is in `app/touch-maps.ts`, one `TouchGameMap` each: the picture, where the ship can go,
+  and how to read the ship, the credits and "a paid game is running" from RAM. With `player`, the RAM that is the
+  player's, the menu also has Enemy speed; only Raiden has it.
+- Jackal scrolls when the jeep drives, so a tapped place moves with the ground and lifting the finger stops the jeep.
+- In Tiger-Heli and Gridlee two players take turns. Player 1's Start is for one player and player 2's for both, so
+  online player 2 pays two coins, and only player 2's Auto continue works.
+- A game that starts up fills its memory with test patterns. The controls wait until its credits stand still.
 
 ## Browser wrapper (`web/src/core/`)
 - `loadBrowserCore` must be handed the render canvas; it sets `Module.canvas` and the canvas is

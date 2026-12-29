@@ -1,6 +1,7 @@
 [
   {
     "driver": "gridlee",
+    "controls": "phone",
     "title": "Gridlee",
     "genre": "Arena shooter",
     "art": "critter",
@@ -51,6 +52,7 @@
   },
   {
     "driver": "raiden2",
+    "controls": "phone",
     "title": "Raiden II",
     "genre": "Vertical shooter",
     "art": "jet-blue",
@@ -67,6 +69,7 @@
   },
   {
     "driver": "twincobr",
+    "controls": "phone",
     "title": "Twin Cobra",
     "genre": "Vertical shooter",
     "art": "helicopter-blue",
@@ -99,6 +102,7 @@
   },
   {
     "driver": "jackal",
+    "controls": "phone",
     "title": "Jackal",
     "genre": "Vehicle action",
     "art": "jeep",
@@ -163,6 +167,7 @@
   },
   {
     "driver": "geminij",
+    "controls": "phone",
     "title": "Gemini Wing",
     "genre": "Vertical shooter",
     "art": "jet-green",
@@ -185,6 +190,7 @@
   },
   {
     "driver": "tigerh",
+    "controls": "phone",
     "title": "Tiger-Heli",
     "genre": "Vertical shooter",
     "art": "helicopter",

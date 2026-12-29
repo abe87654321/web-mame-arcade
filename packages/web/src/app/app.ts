@@ -78,10 +78,10 @@ import { createPacer } from "../netplay/pacer";
 import {
   createTouchGame,
   createTouchMatchPlayer,
-  TOUCH_GAMES,
   type TouchGame,
   type TouchMenu,
 } from "./touch-game";
+import { TOUCH_GAMES } from "./touch-maps";
 import { createTouchScreen, type TouchScreen } from "./touch-view";
 import { createScoreRecorder, type ScoreRecorder } from "./score-recorder";
 import { createSessionStore, type SessionStorageLike } from "./session";
@@ -1053,7 +1053,10 @@ export function createApp(deps: AppDeps): AppController {
           let menu: TouchMenu | null = null;
           const view = touchScreen.mount({
             picture: touchMap.picture,
+            ...(touchMap.aspect ? { aspect: touchMap.aspect } : {}),
             online: running !== null,
+            slowEnemies: touchMap.player !== undefined,
+            ...(touchMap.second ? { second: touchMap.second } : {}),
             onDown: (id, at, time) => controls.down(id, at, time),
             onMove: (id, at) => controls.move(id, at),
             onUp: (id, time, cancelled) => controls.up(id, time, cancelled),
@@ -1082,7 +1085,7 @@ export function createApp(deps: AppDeps): AppController {
               tick: (held) =>
                 running.tick((frame) => {
                   // The first frame: the match has begun.
-                  if (!shown) view.show("ready", 0);
+                  if (!shown) view.show("ready", 0, 1);
                   shown = true;
                   const mask = online.buttons(frame, held);
                   recorder?.buttons(mask);

@@ -221,4 +221,38 @@ describe("touch controls", () => {
     g.up(2, true);
     expect(g.frames(30)).toBe(0);
   });
+
+  it("drives to a place on the ground, and only as long as the finger drags", () => {
+    // Jackal: the jeep stops at 120, and from there the ground moves down.
+    const controls = createTouchControls({
+      reach: REACH,
+      picture: { left: 0, right: 224, top: 0, bottom: 256 },
+      settings: () => ({ sensitivity: 1, speed: 1 }),
+    });
+    let time = 0;
+    let y = 140;
+    let ground = 250;
+    const run = (count: number): number => {
+      const from = ground;
+      for (let i = 0; i < count; i += 1) {
+        time += FRAME;
+        const mask = controls.steer({ x: 112, y }, time, { x: 0, y: ground & 0xff });
+        if (!(mask & BUTTON_BITS.up)) continue;
+        if (y > 120) y -= 1;
+        else ground += 1;
+      }
+      return ground - from;
+    };
+    controls.down(1, { x: 112, y: 60 }, time);
+    run(5);
+    controls.up(1, time);
+    // 80 pixels away: 20 to its limit, and 60 of ground, less the last pixel.
+    expect(run(200)).toBe(59);
+    controls.down(1, { x: 112, y: 230 }, time);
+    run(5);
+    controls.move(1, { x: 112, y: 150 });
+    expect(run(200)).toBe(200);
+    controls.up(1, time);
+    expect(run(50)).toBe(0);
+  });
 });

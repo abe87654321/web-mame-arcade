@@ -1,9 +1,10 @@
 import { CoreCapabilityError } from "../core/errors";
 import type { Core } from "../core/types";
 import { BUTTON_BITS } from "../input/buttons";
-import type { Bounds, Point, TouchControls } from "../input/touch";
+import type { TouchControls } from "../input/touch";
 import type { Pacer } from "../netplay/pacer";
-import { createEnemyHold, type HoldCore, type PlayerMemory } from "./enemy-hold";
+import { createEnemyHold, type HoldCore } from "./enemy-hold";
+import type { TouchGameMap, TouchGameState } from "./touch-maps";
 
 /**
  * Plays a game with touch controls, alone or online (T76). The core runs one
@@ -11,107 +12,8 @@ import { createEnemyHold, type HoldCore, type PlayerMemory } from "./enemy-hold"
  * towards the finger. Where the ship is comes from the game's memory.
  */
 
-/** What the game is doing, as far as the controls care. */
-export interface TouchGameState {
-  /** A person's game is running, not the demo or a title screen. */
-  playing: boolean;
-  /** The ship in picture pixels, or null when there is none to steer. */
-  ship: Point | null;
-  /** Games paid for and not started yet. */
-  credits: number;
-}
-
-export interface TouchGameMap {
-  picture: Bounds;
-  /** Where the ship can go. */
-  reach: Bounds;
-  /** The game as player `slot` (from 0) has it. */
-  read(core: Pick<Core, "readMemory">, slot: number): TouchGameState;
-  /** What belongs to player 1, so that the enemies can be slower. */
-  player: PlayerMemory;
-}
-
-/** Raiden keeps everything that moves in records of this size, player 1 first. */
-const RECORDS = 0x11ba;
-const RECORD_SIZE = 0x70;
-/** The camera, which follows the ship sideways. */
-const CAMERA = RECORDS + 3 * RECORD_SIZE;
-/** Player 1's shots, missiles and bombs: these records, with the last. */
-const FIRST_SHOT = 28;
-const LAST_SHOT = 64;
-const SCROLL_Y = 0xd4e;
-
-/**
- * In a record: 0 flags, 2 and 4 the place in the world, 0xa the kind (in the
- * ship's, which way it leans), 0xc the hits left in it, 0x14 the routine that
- * runs it. The world scrolls up under the ship, so without the enemies' step the
- * ship and its shots must not take that part along.
- */
-const keepPlayer: PlayerMemory["keep"] = (before, after, held) => {
-  const word = (ram: Uint8Array, addr: number): number => ram[addr]! | (ram[addr + 1]! << 8);
-  const put = (addr: number, value: number): void => {
-    held[addr] = value & 0xff;
-    held[addr + 1] = (value >> 8) & 0xff;
-  };
-  const same = (record: number, fields: number[]): boolean =>
-    fields.every((at) => word(before, record + at) === word(after, record + at));
-  const scrolled = word(after, SCROLL_Y) - word(before, SCROLL_Y);
-
-  // Not when it was hit or is out of the player's hands.
-  if (same(RECORDS, [0, 0x14]) && before[RECORDS + 0xa] !== 0 && after[RECORDS + 0xa] !== 0) {
-    put(RECORDS + 2, word(after, RECORDS + 2));
-    put(RECORDS + 4, word(after, RECORDS + 4) - scrolled);
-    put(CAMERA + 2, word(after, CAMERA + 2));
-  }
-  for (let i = FIRST_SHOT; i <= LAST_SHOT; i += 1) {
-    const shot = RECORDS + i * RECORD_SIZE;
-    // Not a bomb: at the enemies' pace it does them all of its damage.
-    if (word(before, shot) === 0 || before[shot + 0xb] !== 1) continue;
-    // One that hit something waits, and hits it when the enemies move too.
-    if (!same(shot, [0, 0xa, 0xc, 0x14])) continue;
-    held.set(after.subarray(shot, shot + RECORD_SIZE), shot);
-    put(shot + 4, word(after, shot + 4) - scrolled);
-  }
-};
-
-/**
- * Raiden (`seibu/raiden.cpp`, set `raiden`), main CPU work RAM, found by moving
- * the ship and comparing. Words are little-endian. The world is wider than the
- * screen, so the ship's place in it needs the scroll position taken off.
- */
-const RAIDEN: TouchGameMap = {
-  picture: { left: 0, right: 224, top: 0, bottom: 256 },
-  reach: { left: 12, right: 212, top: 24, bottom: 240 },
-  player: { ramSize: 0x7000, sprites: { addr: 0x7000, size: 0x1000 }, keep: keepPlayer },
-  read(core, slot) {
-    const words = (addr: number, count: number): number[] => {
-      const bytes = core.readMemory!(":maincpu", "program", addr, count * 2);
-      return Array.from({ length: count }, (_, i) => bytes[i * 2]! | (bytes[i * 2 + 1]! << 8));
-    };
-    const signed = (word: number): number => (word << 16) >> 16;
-    // Bit 0 of the flags: the player is in the game. The sixth word is 0 while the
-    // ship explodes. The demo has players too, but 0x40a, the step of the title
-    // screens, is 0 only in a real game.
-    const [flags, x, y, , , moving] = words(RECORDS + slot * RECORD_SIZE, 6) as [
-      number, number, number, number, number, number,
-    ];
-    const [scrollX, scrollY] = words(SCROLL_Y - 2, 2) as [number, number];
-    const playing = (flags & 1) !== 0 && (words(0x40a, 1)[0]! & 0xff) === 0;
-    return {
-      playing,
-      ship:
-        playing && (moving & 0xff) !== 0
-          ? { x: signed(x - scrollX) - 16, y: 256 - signed(y - scrollY) }
-          : null,
-      credits: words(0x404, 1)[0]! & 0xff,
-    };
-  },
-};
-
-/** Games that can be played by touch, by MAME driver. */
-export const TOUCH_GAMES: Readonly<Record<string, TouchGameMap>> = { raiden: RAIDEN };
-
-export type TouchPhase = "ready" | "starting" | "playing";
+/** "continuing": a game was lost, and the next one starts by itself. */
+export type TouchPhase = "ready" | "continuing" | "starting" | "playing";
 
 /** Frames a button is held for the game to notice it. */
 const PRESS = 4;
@@ -120,6 +22,15 @@ const PRESS_EVERY = 30;
 const GIVE_UP = 1200;
 /** Let a lost game be seen before it continues by itself. */
 const AFTER_GAME = 90;
+/** What the game says is true when it has said it for this many frames. */
+const STEADY = 8;
+/**
+ * A game that starts up tests its memory with patterns, which look like credits.
+ * It takes coins only after its credits stood still this long.
+ */
+const SETTLED = 60;
+/** Patterns that stay for a while are far more than anybody pays at once. */
+const MOST_COINS = 4;
 /** More frames than a match ever goes back. */
 const KEEP_SENT = 60;
 
@@ -141,14 +52,14 @@ export interface TouchGame extends TouchMenu {
 interface PlayerDeps {
   controls: TouchControls;
   now: () => number;
-  /** The phase or the number of credits changed. */
-  onChange: (phase: TouchPhase, credits: number) => void;
+  /** The phase or the number of credits changed; `missing` coins are needed to start. */
+  onChange: (phase: TouchPhase, credits: number, missing: number) => void;
   /** Pay for and start the next game when one is lost. */
   autoContinue: () => boolean;
 }
 
 /** Turns the fingers and the menu into one player's buttons, frame by frame. */
-function createTouchPlayer(deps: PlayerDeps) {
+function createTouchPlayer(deps: PlayerDeps & { cost?: () => number }) {
   const { controls } = deps;
   let phase: TouchPhase = "ready";
   /** Frames since the phase began. */
@@ -164,7 +75,17 @@ function createTouchPlayer(deps: PlayerDeps) {
   /** The coin going in now, in frames, and whether the game has counted it. */
   let coin: { age: number; counted: boolean } | null = null;
 
-  const report = (): void => deps.onChange(phase, credits + coins);
+  /** Coins that a game still needs. */
+  const missing = (): number => Math.max(0, (deps.cost?.() ?? 1) - credits - coins);
+  /** Frames that the game has said something new. */
+  let newCredits = { value: 0, age: 0 };
+  let newPlaying = 0;
+  let settled = false;
+
+  const report = (): void => {
+    const shown = phase === "ready" && lost && deps.autoContinue() ? "continuing" : phase;
+    deps.onChange(shown, credits + coins, missing());
+  };
 
   const enter = (next: TouchPhase): void => {
     phase = next;
@@ -176,7 +97,7 @@ function createTouchPlayer(deps: PlayerDeps) {
   const insertCoins = (): number => {
     // One that did not count, because the game was still loading, goes again.
     if (coin && coin.age >= PRESS_EVERY) coin = null;
-    if (!coin && coins > 0) coin = { age: 0, counted: false };
+    if (!coin && coins > 0 && settled) coin = { age: 0, counted: false };
     if (!coin) return 0;
     coin.age += 1;
     return coin.age <= PRESS ? BUTTON_BITS.coin : 0;
@@ -186,24 +107,33 @@ function createTouchPlayer(deps: PlayerDeps) {
     phase: () => phase,
     /** Notice what the game did, and steer. */
     steer(state: TouchGameState): number {
-      if (state.credits !== credits) {
-        if (coin && !coin.counted && state.credits > credits) {
+      if (state.credits !== newCredits.value) newCredits = { value: state.credits, age: 0 };
+      newCredits.age += 1;
+      const first = !settled;
+      settled ||= newCredits.age >= SETTLED;
+      const believed =
+        newCredits.age >= SETTLED ||
+        (newCredits.age >= STEADY && state.credits <= credits + MOST_COINS);
+      if (settled && believed && state.credits !== credits) {
+        if (!first && coin && !coin.counted && state.credits > credits) {
           coin.counted = true;
           coins -= 1;
         }
         credits = state.credits;
         report();
       }
-      if (state.playing !== (phase === "playing") && (state.playing || phase === "playing")) {
+      newPlaying = state.playing === (phase === "playing") ? 0 : newPlaying + 1;
+      if (newPlaying >= STEADY) {
+        newPlaying = 0;
         lost = !state.playing;
         enter(state.playing ? "playing" : "ready");
       }
       if (phase === "ready" && lost && age === AFTER_GAME && deps.autoContinue()) {
-        if (credits + coins === 0) coins = 1;
+        coins += missing();
         enter("starting");
       }
       rhythm += 1;
-      const mask = controls.steer(state.ship, deps.now());
+      const mask = controls.steer(state.ship, deps.now(), state.ground);
       if (controls.takeBomb() && state.ship) bombFrames = PRESS;
       return mask;
     },
@@ -219,7 +149,7 @@ function createTouchPlayer(deps: PlayerDeps) {
           enter("ready");
         }
       } else if (state.ship) {
-        // Raiden fires once per press, so automatic fire is quick tapping.
+        // These games fire once per press, so automatic fire is quick tapping.
         if (rhythm % 4 < 2) mask |= BUTTON_BITS.b1;
         if (bombFrames > 0) mask |= BUTTON_BITS.b2;
       }
@@ -232,7 +162,7 @@ function createTouchPlayer(deps: PlayerDeps) {
       report();
     },
     start(): void {
-      if (phase === "ready" && credits + coins > 0) enter("starting");
+      if (phase === "ready" && missing() === 0) enter("starting");
     },
   };
 }
@@ -265,7 +195,7 @@ export function createTouchGame(
 ): TouchGame {
   const { core, map, pacer } = deps;
   const player = createTouchPlayer(deps);
-  const runPlayerOnly = createEnemyHold(core, map.player);
+  const runPlayerOnly = map.player && createEnemyHold(core, map.player);
   let frame = 0;
   let paused = false;
   /** The part of a frame that the enemies are owed. */
@@ -275,7 +205,7 @@ export function createTouchGame(
     const state = look(map, core, 0);
     if (!state) return;
     let mask = buttons | player.steer(state);
-    if (player.phase() === "playing") {
+    if (runPlayerOnly && player.phase() === "playing") {
       enemies += deps.enemySpeed();
       // The margin is for sums like 0.1 + 0.2.
       if (enemies < 0.999) {
@@ -308,9 +238,6 @@ export function createTouchGame(
   };
 }
 
-/** The most a ship moves in one frame, in picture pixels. */
-const SHIP_STEP = 2;
-
 export interface TouchMatchPlayer extends TouchMenu {
   /** This player's buttons for `frame`, which the match is about to send. */
   buttons(frame: number, held: number): number;
@@ -333,7 +260,15 @@ export function createTouchMatchPlayer(
   },
 ): TouchMatchPlayer {
   const { core, map } = deps;
-  const player = createTouchPlayer(deps);
+  const shipStep = map.step ?? 2;
+  // When players take turns, player 1's Start is for one player only and player
+  // 2's is for both. So only player 2 can start the next game for both.
+  const forBoth = (): boolean => map.turns === true && deps.slot() > 0;
+  const player = createTouchPlayer({
+    ...deps,
+    cost: () => (forBoth() ? 2 : 1),
+    autoContinue: () => (!map.turns || forBoth()) && deps.autoContinue(),
+  });
   /** Buttons sent for frames that the core may not have run yet. */
   const sent = new Map<number, number>();
 
@@ -351,7 +286,7 @@ export function createTouchMatchPlayer(
         }
         if (at < next || !ship) continue;
         const way = (more: number, less: number): number =>
-          (mask & more ? SHIP_STEP : 0) - (mask & less ? SHIP_STEP : 0);
+          (mask & more ? shipStep : 0) - (mask & less ? shipStep : 0);
         ship = {
           x: ship.x + way(BUTTON_BITS.right, BUTTON_BITS.left),
           y: ship.y + way(BUTTON_BITS.down, BUTTON_BITS.up),

@@ -49,8 +49,9 @@ export interface TouchControls {
   /**
    * The direction bits for this frame. `ship` is null while there is no ship to
    * steer; the next one starts without the old one's target.
+   * `ground` is where the ground is, modulo 256, if driving scrolls it.
    */
-  steer(ship: Point | null, time: number): number;
+  steer(ship: Point | null, time: number, ground?: Point): number;
   /** True once per bomb gesture. */
   takeBomb(): boolean;
 }
@@ -75,8 +76,10 @@ export function createTouchControls(options: {
   /** The picture; a tap outside it is not a place to fly to. */
   picture: Bounds;
   settings: () => TouchSettings;
+  /** This close to the target counts as there. */
+  near?: number;
 }): TouchControls {
-  const { reach, picture, settings } = options;
+  const { reach, picture, settings, near = ARRIVED } = options;
   /** At most two; further fingers do not count. */
   const fingers = new Map<number, Point>();
   let drag: Drag | null = null;
@@ -88,6 +91,9 @@ export function createTouchControls(options: {
   let bomb = false;
   let step = 0;
   let lastShip: Point | null = null;
+  let lastGround: Point | undefined;
+  /** The target is a place on the ground, not one under a finger. */
+  let onGround = false;
 
   const begin = (id: number, at: Point, time: number, more: Partial<Drag> = {}): void => {
     drag = { id, since: time, from: at, ship: null, slop: SLOP, canTap: true, ...more };
@@ -115,6 +121,7 @@ export function createTouchControls(options: {
       x: clamp(x, reach.left, reach.right),
       y: clamp(y, reach.top, reach.bottom),
     };
+    onGround = false;
     // Travel past the edge is forgotten, so turning back answers at once.
     drag.ship.x += target.x - x;
     drag.ship.y += target.y - y;
@@ -166,11 +173,19 @@ export function createTouchControls(options: {
           tap = { at, due: drag.since + TWO_FINGER_MS };
         }
       }
+      // Otherwise it would drive on towards the edge of the picture for ever.
+      if (lastGround && drag?.ship) target = null;
       fingers.delete(id);
       drag = null;
     },
-    steer(ship, time) {
+    steer(ship, time, ground) {
       lastShip = ship;
+      if (ground && lastGround && target && onGround) {
+        const moved = (now: number, before: number): number => ((now - before) << 24) >> 24;
+        target.x += moved(ground.x, lastGround.x);
+        target.y += moved(ground.y, lastGround.y);
+      }
+      lastGround = ground;
       if (!ship) {
         target = null;
         tap = null;
@@ -188,6 +203,7 @@ export function createTouchControls(options: {
           y: clamp(tap.at.y, reach.top, reach.bottom),
         };
         tap = null;
+        onGround = true;
       }
       if (fingers.size === 2) return 0;
       if (drag && time - drag.since >= TWO_FINGER_MS) {
@@ -198,7 +214,7 @@ export function createTouchControls(options: {
       if (!target) return 0;
       const dx = target.x - ship.x;
       const dy = target.y - ship.y;
-      if (Math.abs(dx) <= ARRIVED && Math.abs(dy) <= ARRIVED) {
+      if (Math.abs(dx) <= near && Math.abs(dy) <= near) {
         target = null;
         return 0;
       }
@@ -206,8 +222,8 @@ export function createTouchControls(options: {
       if (step < 1) return 0;
       step %= 1;
       return (
-        (dx < -ARRIVED ? BUTTON_BITS.left : dx > ARRIVED ? BUTTON_BITS.right : 0) |
-        (dy < -ARRIVED ? BUTTON_BITS.up : dy > ARRIVED ? BUTTON_BITS.down : 0)
+        (dx < -near ? BUTTON_BITS.left : dx > near ? BUTTON_BITS.right : 0) |
+        (dy < -near ? BUTTON_BITS.up : dy > near ? BUTTON_BITS.down : 0)
       );
     },
     takeBomb() {

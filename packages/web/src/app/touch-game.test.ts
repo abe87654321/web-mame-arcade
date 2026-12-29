@@ -3,12 +3,13 @@ import { CoreCapabilityError } from "../core/errors";
 import { BUTTON_BITS } from "../input/buttons";
 import { createTouchControls } from "../input/touch";
 import { createPacer } from "../netplay/pacer";
-import { createTouchGame, createTouchMatchPlayer, TOUCH_GAMES, type TouchPhase } from "./touch-game";
+import { createTouchGame, createTouchMatchPlayer, type TouchPhase } from "./touch-game";
+import { TOUCH_GAMES } from "./touch-maps";
 
 const map = TOUCH_GAMES.raiden!;
 
 /** Raiden's work RAM, as far as the controls read it. */
-function setup() {
+function setup(started = true) {
   const ram = new Uint8Array(0x2000);
   const poke = (addr: number, word: number): void => {
     ram[addr] = word & 0xff;
@@ -66,6 +67,8 @@ function setup() {
     poke(0xd4e, 0xcb);
     poke(0x40a, 0);
   };
+  // The game has done its memory test, and stands on its title screen.
+  if (started) run(60);
   return {
     game,
     controls,
@@ -117,6 +120,42 @@ describe("touch game", () => {
     expect(g.credits()).toBe(0);
   });
 
+  it("does not take a memory test for a coin or a game", () => {
+    const g = setup(false);
+    g.setAuto(true);
+    g.game.coin();
+    g.run(2);
+    // Patterns that stay for a while, and one that comes and goes.
+    g.poke(0x404, 0x55);
+    g.play();
+    g.run(5);
+    g.poke(0x40a, 4);
+    g.run(30);
+    for (const pattern of [1, 2, 4, 8]) {
+      g.poke(0x404, pattern);
+      g.run(20);
+    }
+    g.poke(0x404, 0);
+    expect(held(g.run(55), "coin")).toBe(0);
+    expect(g.phases).toEqual([]);
+    expect(held(g.run(60), "coin")).toBeGreaterThan(0);
+    g.poke(0x404, 1);
+    g.run(40);
+    expect(held(g.run(60), "coin")).toBe(0);
+    expect(g.credits()).toBe(1);
+  });
+
+  it("takes over credits that were paid before it could count them", () => {
+    const g = setup(false);
+    g.poke(0x404, 6);
+    g.run(80);
+    expect(g.credits()).toBe(6);
+    // Nor does it lose count when many go in at the same moment.
+    g.poke(0x404, 15);
+    g.run(80);
+    expect(g.credits()).toBe(15);
+  });
+
   it("fires by itself during a game only, and drops one bomb per press", () => {
     const g = setup();
     expect(held(g.run(20), "b1")).toBe(0);
@@ -137,10 +176,10 @@ describe("touch game", () => {
       g.play();
       g.run(20);
       g.poke(0x11ba, 0);
-      expect(held(g.run(80), "coin")).toBe(0);
+      expect(held(g.run(90), "coin")).toBe(0);
       const masks = g.run(20);
       expect(held(masks, "coin")).toBe(auto ? 4 : 0);
-      expect(g.phases).toEqual(auto ? ["playing", "ready", "starting"] : ["playing", "ready"]);
+      expect(g.phases).toEqual(auto ? ["playing", "continuing", "starting"] : ["playing", "ready"]);
     }
   });
 
@@ -157,7 +196,7 @@ describe("touch game", () => {
   });
 
   it("waits while MAME loads, and stands still while a game is paused", () => {
-    const g = setup();
+    const g = setup(false);
     g.setReady(false);
     expect(g.run(5)).toEqual([]);
     g.setReady(true);
@@ -166,7 +205,7 @@ describe("touch game", () => {
     g.game.pause(true);
     expect(g.run(5, BUTTON_BITS.left)).toEqual(Array(5).fill(BUTTON_BITS.left));
     g.play();
-    g.run(1);
+    g.run(8);
     expect(g.run(5)).toEqual([]);
     g.game.pause(false);
     expect(g.run(5)).toHaveLength(5);
