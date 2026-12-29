@@ -166,6 +166,8 @@ ROM are the same.
   player's, the menu also has Enemy speed: Raiden, Raiden II, Twin Cobra and Gemini Wing (whose tail guns stay at the
   enemies' pace). Jackal scrolls with the jeep and Gridlee's trackball is in the machine's state, so neither can be put
   back for the enemies alone. Tiger-Heli's saved state of 4.5 MB takes about four times as long to save and load.
+- Tiger-Heli moves only from the second frame of a direction on, and shows it a frame later. The steering counts the
+  steps that do not show yet, or the ship would tremble under a resting finger.
 - Jackal scrolls when the jeep drives, so a tapped place moves with the ground and lifting the finger stops the jeep.
 - In Tiger-Heli and Gridlee two players take turns. Player 1's Start is for one player and player 2's for both, so
   online player 2 pays two coins, and only player 2's Auto continue works.

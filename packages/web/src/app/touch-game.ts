@@ -1,7 +1,7 @@
 import { CoreCapabilityError } from "../core/errors";
 import type { Core } from "../core/types";
 import { BUTTON_BITS } from "../input/buttons";
-import type { TouchControls } from "../input/touch";
+import type { Point, TouchControls } from "../input/touch";
 import type { Pacer } from "../netplay/pacer";
 import { createEnemyHold, type HoldCore } from "./enemy-hold";
 import type { TouchGameMap, TouchGameState } from "./touch-maps";
@@ -181,6 +181,32 @@ function look(
   }
 }
 
+/** Where buttons that do not show in the game's memory yet will take the ship. */
+function createForesight(map: TouchGameMap) {
+  const { step = 2, slowStick = false } = map;
+  const masks = new Map<number, number>();
+  return {
+    sent: (frame: number, mask: number): void => void masks.set(frame, mask),
+    /** `next` is the frame that the core runs next, `frame` the one to choose buttons for. */
+    ship(ship: Point | null, next: number, frame: number): Point | null {
+      for (const at of masks.keys()) {
+        // A correction can go back a few frames, so keep some that have run.
+        if (at < next - KEEP_SENT || at >= frame) masks.delete(at);
+      }
+      if (!ship) return null;
+      let { x, y } = ship;
+      for (let at = slowStick ? next - 1 : next; at < frame; at += 1) {
+        const mask = (masks.get(at) ?? 0) & (slowStick ? (masks.get(at - 1) ?? 0) : ~0);
+        const way = (more: number, less: number): number =>
+          (mask & more ? step : 0) - (mask & less ? step : 0);
+        x += way(BUTTON_BITS.right, BUTTON_BITS.left);
+        y += way(BUTTON_BITS.down, BUTTON_BITS.up);
+      }
+      return { x, y };
+    },
+  };
+}
+
 /** One player alone: this steps the core itself. */
 export function createTouchGame(
   deps: PlayerDeps & {
@@ -198,13 +224,19 @@ export function createTouchGame(
   const runPlayerOnly = map.player && createEnemyHold(core, map.player);
   let frame = 0;
   let paused = false;
+  /** Player-only frames leave `frame` as it is, so the ship's steps have their own count. */
+  let steps = 0;
+  const foresight = createForesight(map);
   /** The part of a frame that the enemies are owed. */
   let enemies = 0;
 
   const run = (buttons: number): void => {
     const state = look(map, core, 0);
     if (!state) return;
-    let mask = buttons | player.steer(state);
+    const ship = foresight.ship(state.ship, steps, steps);
+    let mask = buttons | player.steer({ ...state, ship });
+    foresight.sent(steps, mask);
+    steps += 1;
     if (runPlayerOnly && player.phase() === "playing") {
       enemies += deps.enemySpeed();
       // The margin is for sums like 0.1 + 0.2.
@@ -260,7 +292,6 @@ export function createTouchMatchPlayer(
   },
 ): TouchMatchPlayer {
   const { core, map } = deps;
-  const shipStep = map.step ?? 2;
   // When players take turns, player 1's Start is for one player only and player
   // 2's is for both. So only player 2 can start the next game for both.
   const forBoth = (): boolean => map.turns === true && deps.slot() > 0;
@@ -269,31 +300,15 @@ export function createTouchMatchPlayer(
     cost: () => (forBoth() ? 2 : 1),
     autoContinue: () => (!map.turns || forBoth()) && deps.autoContinue(),
   });
-  /** Buttons sent for frames that the core may not have run yet. */
-  const sent = new Map<number, number>();
+  const foresight = createForesight(map);
 
   return {
     buttons(frame, held) {
       const state = look(map, core, deps.slot());
       if (!state) return held;
-      const next = deps.nextFrame();
-      let ship = state.ship;
-      for (const [at, mask] of sent) {
-        // A correction can go back a few frames, so keep some that have run.
-        if (at < next - KEEP_SENT || at >= frame) {
-          sent.delete(at);
-          continue;
-        }
-        if (at < next || !ship) continue;
-        const way = (more: number, less: number): number =>
-          (mask & more ? shipStep : 0) - (mask & less ? shipStep : 0);
-        ship = {
-          x: ship.x + way(BUTTON_BITS.right, BUTTON_BITS.left),
-          y: ship.y + way(BUTTON_BITS.down, BUTTON_BITS.up),
-        };
-      }
+      const ship = foresight.ship(state.ship, deps.nextFrame(), frame);
       const mask = held | player.steer({ ...state, ship }) | player.press(state);
-      sent.set(frame, mask);
+      foresight.sent(frame, mask);
       return mask;
     },
     coin: player.coin,
