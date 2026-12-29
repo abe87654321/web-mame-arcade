@@ -21,6 +21,7 @@ import {
   type ScoreLive,
   type ViewerSnapshot,
   type ViewerState,
+  type ViewerStats,
 } from "@wma/protocol";
 import { InputLogRecorder } from "./input-log.ts";
 import type { TokenVerifier } from "./token.ts";
@@ -92,6 +93,10 @@ interface Room {
   log: InputLogRecorder | null;
   /** Latest host live-join snapshot: the viewer's start point (T31). */
   snapshot: { frame: number; blobUrl: string } | null;
+  /** Viewers that get their `viewer.state` once the host sent a snapshot (T74). */
+  waiting: Set<string>;
+  /** The host that was asked for that snapshot, or null. */
+  askedHost: string | null;
   /** Whether the host is sharing A/V via LiveKit (T41). */
   video: boolean;
   /** Frame the hash comparison is currently on (T25), or -1 before any hash. */
@@ -113,6 +118,15 @@ interface Room {
    * `match_players` diverge from the input log's `start.players`.
    */
   roster: RosterPlayer[] | null;
+}
+
+/** A match that ended, with its log (T30). */
+export interface FinishedMatch {
+  roomId: string;
+  log: InputLog;
+  roster: RosterPlayer[];
+  startedAt: number;
+  endedAt: number;
 }
 
 /** Outcome of a `hash` message; `mismatch` triggers a `desync` broadcast. */
@@ -142,6 +156,13 @@ export interface RoomSummary {
   status: RoomStatus;
   players: { slot: number; name: string }[];
   viewers: number;
+}
+
+/** Forget the live-join snapshot and who waits for one: the match changed. */
+function dropSnapshot(room: Room): void {
+  room.snapshot = null;
+  room.waiting.clear();
+  room.askedHost = null;
 }
 
 /** The lowest occupied player slot in a room (its host), or null if none. */
@@ -189,17 +210,29 @@ export interface RosterPlayer {
  */
 const MAX_HASH_FRAME_JUMP = 60 * 60 * 60;
 
+/**
+ * A viewer may start from a snapshot up to this many frames old (5 s) and play
+ * the inputs since then at high speed. For an older one the host is asked for a
+ * new one (T74).
+ */
+const MAX_SNAPSHOT_AGE = 300;
+
 export class RoomManager {
   private readonly rooms = new Map<string, Room>();
   private readonly byConnection = new Map<string, string>();
   private readonly verifier: TokenVerifier;
   private readonly now: () => number;
+  /** Version of the relay's code, for the input logs (T80). */
+  private readonly version: string | undefined;
   /** Departures per room that the dispatcher has not announced yet (T57). */
   private readonly departures = new Map<string, Departure[]>();
+  /** Matches whose logs the dispatcher has not stored yet (T81). */
+  private readonly finished: FinishedMatch[] = [];
 
-  constructor(verifier: TokenVerifier, now: () => number = Date.now) {
+  constructor(verifier: TokenVerifier, now: () => number = Date.now, version?: string) {
     this.verifier = verifier;
     this.now = now;
+    this.version = version;
   }
 
   /** Verify the token and seat the connection. Throws TokenError/RelayError. */
@@ -262,7 +295,12 @@ export class RoomManager {
     // Same user reconnecting on a new socket: reattach in place, preserving the
     // existing slot when the role is unchanged. Allocate before mutating so a
     // rejected role switch (room_full) does not drop the prior membership.
-    const reconnect = [...room.members.values()].find((m) => m.sub === claims.sub);
+    // A viewer comes back as another one (T82): it may as well be the same user on
+    // a second device, and the two would keep taking the place from each other.
+    const again = request.role === "viewer" && streamRoomName(room.id) === null;
+    const reconnect = [...room.members.values()].find(
+      (m) => m.sub === claims.sub && !(again && m.role === "viewer"),
+    );
     if (reconnect) {
       const slot =
         request.role === "player" ? (reconnect.slot ?? this.freeSlot(room)) : null;
@@ -307,6 +345,7 @@ export class RoomManager {
     if (room) {
       const slot = room.members.get(connectionId)?.slot ?? null;
       room.members.delete(connectionId);
+      room.waiting.delete(connectionId);
       this.vacate(room, slot);
       if (room.members.size === 0) {
         this.rooms.delete(roomId);
@@ -328,10 +367,12 @@ export class RoomManager {
     room.hashes.delete(slot);
     const host = lowestSlot(room);
     if (host === null) {
-      room.status = "ended";
-      room.log = null;
-      room.snapshot = null;
-      room.video = false;
+      // The last player closed the page or lost the connection without a
+      // `game.end` (T81): the match ends with the last frame it has inputs for.
+      const { log } = room;
+      const played = log !== null && log.lastFrame() >= room.start!.startFrame;
+      if (!played) room.log = null;
+      this.finish(room, played ? log.leave(slot) - 1 : 0);
       return;
     }
     const videoStopped = room.video && slot < host;
@@ -441,7 +482,7 @@ export class RoomManager {
     // Match start time for the matches row (T34 metadata; not the emulation path).
     room.startedAt = this.now();
     // A new match invalidates any live-join snapshot from a previous one (T31).
-    room.snapshot = null;
+    dropSnapshot(room);
     // A new match starts with A/V sharing off; the host re-opts in (T41).
     room.video = false;
     room.hashFrame = -1;
@@ -459,8 +500,9 @@ export class RoomManager {
           frame: message.startFrame,
           inputDelay: message.inputDelay,
           players: seatedPlayers(room),
-        })
+        }, this.version)
       : null;
+    this.logViewers(room);
     return { roomId: room.id, from: sender.slot };
   }
 
@@ -506,19 +548,12 @@ export class RoomManager {
   /**
    * Close the match on the host's `game.end` (T30). Only the host (lowest
    * occupied player slot) in a `playing` room may end; the room becomes
-   * `ended` and the input log (if any) is returned for storage.
+   * `ended` and the input log (if any) goes to `takeFinished` for storage.
    */
   end(
     connectionId: string,
     message: GameEnd,
-  ): {
-    roomId: string;
-    from: number;
-    log: InputLog | null;
-    roster: RosterPlayer[];
-    startedAt: number;
-    endedAt: number;
-  } {
+  ): { roomId: string; from: number } {
     const room = this.roomOf(connectionId, "game.end");
     const sender = room.members.get(connectionId);
     if (!sender || sender.slot === null) {
@@ -534,31 +569,44 @@ export class RoomManager {
         `slot ${sender.slot} cannot end; host is slot ${hostSlot}`,
       );
     }
+    this.finish(room, message.frame);
+    return { roomId: room.id, from: sender.slot };
+  }
+
+  /**
+   * The match in `room` is over; its last frame is `lastFrame`. The log, if there
+   * is one, waits in `takeFinished` for the dispatcher to store it.
+   */
+  private finish(room: Room, lastFrame: number): void {
     room.status = "ended";
-    room.snapshot = null;
+    dropSnapshot(room);
     room.video = false;
     const recorder = room.log;
     room.log = null;
+    if (!recorder) return;
     const endedAt = this.now();
+    const startedAt = room.startedAt ?? endedAt;
     // Per-slot live scores captured during the match (T32), aligned to the log's
     // start roster and defaulting an unreported slot to 0.
-    const scores = recorder
-      ? recorder.startPlayers().map((player) => ({
-          slot: player.slot,
-          score: room.scores.get(player.slot) ?? 0,
-        }))
-      : [];
-    return {
+    const scores = recorder.startPlayers().map((player) => ({
+      slot: player.slot,
+      score: room.scores.get(player.slot) ?? 0,
+    }));
+    this.finished.push({
       roomId: room.id,
-      from: sender.slot,
-      log: recorder ? recorder.close(message.frame, scores) : null,
+      log: recorder.close(lastFrame, scores, startedAt, endedAt),
       // The roster with user ids and the match window, for the verifier's
       // matches/match_players write (T34). The roster is the one frozen at
       // game.start, so it matches the input log's start players.
       roster: room.roster ?? seatedRoster(room),
-      startedAt: room.startedAt ?? endedAt,
+      startedAt,
       endedAt,
-    };
+    });
+  }
+
+  /** Matches that ended since the last call, to be stored (T81). */
+  takeFinished(): FinishedMatch[] {
+    return this.finished.splice(0);
   }
 
   /**
@@ -738,13 +786,13 @@ export class RoomManager {
 
   /**
    * Record the host's live-join snapshot (T31). Only the host (lowest occupied
-   * player slot) in a `playing` room may publish one; the relay stores it as the
-   * point a later viewer resumes from and forwards it to viewers only.
+   * player slot) in a `playing` room may publish one. Returns the viewers that
+   * waited for it and can start now (T74).
    */
   recordViewerSnapshot(
     connectionId: string,
     message: ViewerSnapshot,
-  ): { roomId: string; from: number } {
+  ): { roomId: string; waiting: string[] } {
     const room = this.roomOf(connectionId, "viewer.snapshot");
     const sender = room.members.get(connectionId);
     if (!sender || sender.slot === null) {
@@ -761,7 +809,58 @@ export class RoomManager {
       );
     }
     room.snapshot = { frame: message.frame, blobUrl: message.blobUrl };
-    return { roomId: room.id, from: sender.slot };
+    room.askedHost = null;
+    const waiting = [...room.waiting];
+    room.waiting.clear();
+    return { roomId: room.id, waiting };
+  }
+
+  /**
+   * A viewer needs a start point (T74). Returns its handshake when a recent
+   * snapshot is at hand; otherwise the viewer waits for the next one, which
+   * {@link snapshotRequest} asks for. Null as well when there is nothing to watch.
+   */
+  admitViewer(connectionId: string): ViewerState | null {
+    const state = this.viewerState(connectionId);
+    if (!state) return null;
+    const room = this.roomOf(connectionId, "viewer");
+    this.logViewers(room);
+    const last = room.log?.lastFrame() ?? state.startFrame;
+    if (state.snapshot && last - state.snapshot.frame <= MAX_SNAPSHOT_AGE) return state;
+    room.waiting.add(connectionId);
+    return null;
+  }
+
+  /** Note in the input log who watches (T80). A stream's watchers replay nothing. */
+  private logViewers(room: Room): void {
+    if (streamRoomName(room.id) !== null) return;
+    for (const member of room.members.values()) {
+      if (member.role === "viewer") room.log?.addViewer(member.peer);
+    }
+  }
+
+  /**
+   * Keep a viewer's report for the input log (T80). One that comes just after
+   * the match ended, or from somebody who is not watching, is dropped.
+   */
+  recordViewerStats(connectionId: string, stats: ViewerStats): void {
+    const room = this.roomOf(connectionId, "viewer.stats");
+    const member = room.members.get(connectionId);
+    if (member?.role === "viewer") room.log?.viewerStats(member.peer, stats);
+  }
+
+  /**
+   * The host connection to ask for a snapshot, or null when no viewer waits or
+   * this host was asked already. A new host is asked again (T74).
+   */
+  snapshotRequest(roomId: string): string | null {
+    const room = this.rooms.get(roomId);
+    if (!room || room.status !== "playing" || room.waiting.size === 0) return null;
+    const hostSlot = lowestSlot(room);
+    const host = [...room.members.values()].find((m) => m.slot === hostSlot);
+    if (!host || host.connectionId === room.askedHost) return null;
+    room.askedHost = host.connectionId;
+    return host.connectionId;
   }
 
   /** Viewer connections in a room, optionally excluding one (T31). */
@@ -927,6 +1026,8 @@ export class RoomManager {
         game: null,
         log: null,
         snapshot: null,
+        waiting: new Set(),
+        askedHost: null,
         video: false,
         hashFrame: -1,
         hashes: new Map(),

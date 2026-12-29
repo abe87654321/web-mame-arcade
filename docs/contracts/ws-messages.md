@@ -14,7 +14,9 @@ Every JSON message: `{ "t": "<type>", ...fields }`.
 | `game.start` | host → relay → all | startFrame, inputDelay | begins input log; relay fans it out and sets status `playing` |
 | `input` | player → relay → all members | binary input packet | recorded; fanned to viewers + peers as redundancy (T31) |
 | `state.snapshot` | host → relay → client | frame, blobUrl | desync recovery |
-| `viewer.snapshot` | host → relay → viewers | frame, blobUrl | live-join snapshot (T31) |
+| `viewer.snapshot` | host → relay | frame, blobUrl | live-join snapshot (T31), sent when asked for (T74) |
+| `viewer.snapshot.request` | relay → host, viewer → relay | – | a viewer needs a live-join snapshot (T74) |
+| `viewer.stats` | viewer → relay | version, frame, newest, steps, refreshes, stops, longest, busy | how the viewer is doing, for the input log (T80) |
 | `viewer.state` | relay → viewer | room, driver, coreHash, mameCommit, romHash, dips, startFrame, inputDelay, players[], snapshot (nullable), video | viewer join handshake (T31); `video` = host A/V opt-in (T41) |
 | `video.set` | host → relay → all | enabled | host opt-in for the LiveKit A/V fallback (T41) |
 | `livekit.access` | relay → client | url, room, token | per-recipient LiveKit join credentials (T41) |
@@ -144,12 +146,13 @@ rejected. `input` is binary and deliberately **not** in the JSON union — tag i
 - `viewer.snapshot` is sent host → relay (lowest occupied player slot, `not_host`
   otherwise; `not_playing` before `game.start`) and carries `frame` (the host's last
   stepped frame at save time) and `blobUrl`. Unlike `state.snapshot` it is **not** a
-  resync: the relay records it as the room's live-join point and forwards it to
-  **viewers only**. Players never receive it.
+  resync: the relay records it as the room's live-join point and names it in `viewer.state`.
+  It is not forwarded to anyone (T74).
 - A viewer that joins a `playing` room receives `viewer.state`: the match identity
   (`driver`, `coreHash`, `mameCommit`, `romHash`, `dips`), the start (`startFrame`,
   `inputDelay`), the seated roster `players[]` (`{ slot, name }` in slot order) and the
-  latest `snapshot` (`{ frame, blobUrl }`, or `null` if the host has not produced one).
+  live-join `snapshot` (`{ frame, blobUrl }`; `null` only for a viewer that was in the room at
+  `game.start`). See T74 for when it is sent.
   It is relay → client only. `mameCommit` is included here because `room.state` omits it
   (docs/contracts/core-version.md) and the viewer needs it to pin the core.
 - Immediately after `viewer.state`, the relay replays the recorded inputs from
@@ -188,6 +191,7 @@ rejected. `input` is binary and deliberately **not** in the JSON union — tag i
 - If the departure ends the room's pause, a `player.pause { paused: false }` follows; if the host left
   while sharing A/V, a `video.set { enabled: false }` follows. The next lowest slot is the host.
 - `game.end` is sent by the **last** player to leave. A host that leaves earlier just leaves.
+  When the last player goes without sending it, the relay ends the match itself (T81, docs/contracts/input-log.md).
   When the last player disappears without it, the room becomes `ended`.
 - A `room.join` as `player` into a `playing` room is refused with `match_started`, also for someone
   who was seated before. Viewers may join at any time.
@@ -201,6 +205,20 @@ rejected. `input` is binary and deliberately **not** in the JSON union — tag i
   `/rooms/<room>/snapshot/<id>` path and fetch it from the relay they are connected to.
 - `video.set { enabled: true }` without LiveKit on the relay is answered with `error unsupported`; the
   lobby then says so.
+
+## Pinned in T74
+- The host uploads a live-join state only when asked. When a viewer joins a `playing` room and the
+  relay's snapshot is missing or more than 300 frames behind the input log, the relay sends the host one
+  `viewer.snapshot.request {}` and holds the viewer's `viewer.state` back until `viewer.snapshot` arrives.
+  All viewers waiting then start from it. With a younger snapshot `viewer.state` is sent at once.
+- If the host leaves without answering, the next host is asked. The host retries a failed upload itself.
+- A viewer that cannot load its snapshot sends `viewer.snapshot.request {}` and gets a new `viewer.state`
+  under the same rule. From anyone else, or in a room that is not playing, the message is ignored.
+
+## Pinned in T80
+- A viewer sends `viewer.stats` about every two seconds while it plays. The relay keeps it in the match's input log
+  (`diagnostics`, docs/contracts/input-log.md, which explains the fields) and forwards it to nobody. From a player,
+  or in a room without an open log, it is ignored.
 
 ## Pinned in T32
 - `score.live` is sent player → relay → all and is **display only**: it never enters the

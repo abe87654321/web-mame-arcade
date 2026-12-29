@@ -3,7 +3,7 @@ import { loadCatalogue, findGame, type GameEntry } from "../catalogue";
 import { gunzip } from "../core";
 import { buildMameArgs } from "../core/options";
 import { loadBrowserCore } from "../core/browser";
-import type { Core } from "../core/types";
+import type { Core, FrameInputs } from "../core/types";
 import type { GamepadEventTarget, GamepadsProvider } from "../input/gamepad";
 import { createInputSetup, type InputSetup } from "../input/setup";
 import type { KeyboardTarget } from "../input/keyboard";
@@ -75,6 +75,7 @@ import {
 } from "./router";
 import { createTouchControls } from "../input/touch";
 import { createPacer } from "../netplay/pacer";
+import { createSoloGame } from "./solo-game";
 import {
   createTouchGame,
   createTouchMatchPlayer,
@@ -489,6 +490,7 @@ export function createApp(deps: AppDeps): AppController {
         renderViewer();
       },
       onNewMatch: () => deps.env.reload?.(),
+      version: pageVersion(),
       log: (event, fields) => console.warn("[viewer]", event, fields),
     });
     renderViewer();
@@ -842,11 +844,9 @@ export function createApp(deps: AppDeps): AppController {
     if (scoreboardHost) scoreboardHost.className = besidePicture("scoreboard-host", entry);
 
     setStatus(`loading ${entry.title}...`);
-    // Touch controls decide the buttons of every frame, so they run the core too.
-    void loadCore(entry, {
-      netplay: Boolean(route.room) || touchScreen !== undefined,
-      canvas: deps.env.screen,
-    })
+    // The page always runs the core, alone too (T78). A core that runs itself
+    // reads MAME's own keys (Ctrl and Alt fire) and no gamepad, not our controls.
+    void loadCore(entry, { netplay: true, canvas: deps.env.screen })
       .then((core) => {
         if (myToken !== token) {
           stopCore(core);
@@ -1048,7 +1048,10 @@ export function createApp(deps: AppDeps): AppController {
           active: () => !running || running.status() === "running",
         });
         let touch: TouchGame | null = null;
-        let frameLoop: { tick(localMask: number): void } | null = match;
+        const soloPacer = () =>
+          createPacer({ frameMs: GAME_FRAME_MS, now: () => performance.now(), maxDebt: 2 });
+        let frameLoop: { tick(localMask: number, inputs: FrameInputs): void } =
+          running ?? createSoloGame({ core, pacer: soloPacer() });
         if (touchScreen && touchMap) {
           let menu: TouchMenu | null = null;
           const view = touchScreen.mount({
@@ -1096,11 +1099,7 @@ export function createApp(deps: AppDeps): AppController {
           } else {
             touch = createTouchGame({
               ...player,
-              pacer: createPacer({
-                frameMs: GAME_FRAME_MS,
-                now: () => performance.now(),
-                maxDebt: 2,
-              }),
+              pacer: soloPacer(),
               enemySpeed: () => view.settings.enemySpeed,
               onButtons: (mask) => recorder?.buttons(mask),
             });
@@ -1119,7 +1118,7 @@ export function createApp(deps: AppDeps): AppController {
           ...(touch ? {} : { onStatus: setStatus }),
           onInputs: (inputs) => recorder?.buttons(inputs[0] ?? 0),
           ...(inputSetup ? { inputConfig: () => inputSetup.config() } : {}),
-          ...(frameLoop ? { lockstep: frameLoop } : {}),
+          lockstep: frameLoop,
           ...(screenUi && !touchScreen ? { screen: screenUi } : {}),
         });
         if (touch) setStatus("");
@@ -1568,6 +1567,12 @@ function pageEnv(): PageEnv {
     env: (import.meta as unknown as { env?: PageEnv["env"] }).env ?? {},
     loc: (globalThis as { location?: PageEnv["loc"] }).location,
   };
+}
+
+/** Version of this page's code; `pnpm arcade` sets it (T80). */
+function pageVersion(): string {
+  const { env } = pageEnv();
+  return typeof env.VITE_WMA_VERSION === "string" ? env.VITE_WMA_VERSION : "unknown";
 }
 
 /**

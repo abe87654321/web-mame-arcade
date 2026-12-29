@@ -350,6 +350,12 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   (600 frames) and during play (300-600 frames, compared every 10); the two-tab run agrees on every hash to
   frame 2400 (`WMA_E2E_HASHES=40`; raiden in rollback). The input fixtures now start a game and play it. Not run:
   the October builds for comparison, two separate machines. Docs: 02. Depends: T62, T71.
+- [x] **T74 No upload for watchers while nobody watches** – the host still uploaded a state every five seconds, watched
+  or not: 30-100 KB in Tank Force and 105-190 KB in TwinBee since T72 packs them, up to 0.3 Mbit/s. The relay now
+  asks for one when somebody starts to watch, and everyone who joins within five seconds shares it. With the real
+  games in three pages (`e2e/watch.e2e.ts`: tankfrce, twinbee, raiden) the host sent the start state, then exactly
+  one more for the watcher, who saw the same game (three hashes each) 2-3 s after opening the page. Not run: separate
+  machines. Docs: 03, 04, contracts/ws-messages. Depends: T31, T65, T72.
 - [x] **T75 Player two cannot move in Gridlee, Commando and Rygar (bug)** – players take turns in these games, and an
   upright cabinet (MAME's default) reads player one's controls for both, so player two's were ignored. Gridlee's
   trackball was not on the wire at all: each page moved its own copy from the local keyboard, and the next resync
@@ -367,6 +373,40 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   no core was rebuilt.
   Docs: 02 ("Touch controls"). Depends: T13, T59.
   Test: `pnpm --filter @wma/e2e test:e2e touch` (real core and ROM, emulated phone). Not run: a real phone.
+- [x] **T78 Play alone ignores the page's keys and gamepad (bug)** – alone, MAME ran itself and read its own default
+  keys (Ctrl and Alt fire) and no gamepad; the page sampled its controls and dropped them. The arrows are the same in
+  both, so only they worked. The page now runs the core frame by frame alone too, with every local player's buttons.
+  At most one frame per display refresh, and the core's second drawing of each frame is off, so a slow computer keeps
+  its speed. No core was rebuilt. Docs: 02. Depends: T12, T20, T76.
+  Test: `pnpm --filter @wma/e2e test:e2e play-alone` (real cores and ROMs, all twelve games, a simulated gamepad).
+  Not run: a real gamepad.
+- [x] **T79 A room's watcher looks late and uneven (bug)** – reported with Raiden, next to the players and to a stream's
+  watcher. The viewer kept 100 ms of inputs in reserve, plus the whole length of any hiccup for at least ten seconds,
+  and it counted milliseconds, so on a 60 Hz display it showed no frame and then two up to eight times a second. It
+  now keeps 33 ms, falls back at most 50 ms per hiccup and returns sooner, and shows one frame per refresh. In pages
+  on one machine it went from 83-100 ms behind the host to 0-17 ms, and from up to 32 doubled frames in 240 to at
+  most 1. Not run: separate machines, and Raiden itself at full speed. Docs: 04. Depends: T65.
+- [x] **T80 A room's watcher falls further and further behind (bug)** – reported with Gemini Wing and Twin Cobra after T79.
+  Whenever the players waited for each other for a moment, the viewer ran out of inputs and then kept a bigger
+  reserve for seconds, so on real computers the waits added up. The reserve now follows what was needed in the last
+  1.5 s. With the real Twin Cobra in three pages on a busy machine the watcher went from 6-47 frames behind the host
+  to 0-4. The watcher's core also stops drawing each frame a second time (as in T78), which gave it a third more
+  refreshes there. Every match log now has each watcher's delay, pauses and page version. Not run: separate
+  machines. Docs: 04, contracts/input-log, contracts/ws-messages. Depends: T30, T65, T78, T79.
+- [x] **T81 A match's log is never saved (bug)** – reported after a Gemini Wing match with two watchers, whose log was
+  nowhere to be found. Only the last player's `game.end` saved the log, and a page sent that only when its player used
+  Leave after hearing that the other one had left. Closing the tab, reloading, leaving at about the same time or
+  stopping the arcade lost it. The relay now saves the log whenever the last player goes. The log also has the match's
+  start and end time and who left when. Docs: contracts/input-log. Depends: T30, T57, T80.
+- [x] **T82 Watching phones stuck at 7-15 pictures a second (bug)** – the log of a Gemini Wing match with two watching
+  phones (T80) showed frames played in clumps of 4 to 8, each frame taking 16.4 ms. That was MAME's own speed limit,
+  which makes every step last 1/60 s although the game needs about 2 ms: a page held up once was busy all the time and
+  could never catch up. The page already paces the game, so the cores now run with `-nothrottle`. With the real Gemini
+  Wing in three pages and the watcher held up for 0.4 s: before, 8 refreshes a second and 15-26 frames behind for
+  good; after, 41 and 3-4. The save states (geminij, raiden, twincobr, tankfrce at frames 300, 600 and 900) and the
+  sound (geminij, raiden, 600 frames) are identical with and without it. One phone's connection also died in that match
+  and it stayed "disconnected"; a watcher now joins again by itself. Not run: real phones. Docs: 02, 04.
+  Depends: T31, T55, T80.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

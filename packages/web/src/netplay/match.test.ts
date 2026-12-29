@@ -628,14 +628,13 @@ describe("createMatch", () => {
     match.close();
   });
 
-  it("publishes a live-join snapshot periodically while hosting (T31)", async () => {
+  it("publishes a live-join snapshot only when the relay asks (T31, T74)", async () => {
     const createSnapshot = vi.fn(async () => "http://relay/rooms/r/snapshot/1");
     let clock = 0;
     const { socket, match } = harness(0, {
       game: GAME,
       createSnapshot,
       now: () => clock,
-      snapshotIntervalMs: 5000,
     });
     await flush();
     socket.emitMessage(JSON.stringify(roomState(0, [0])));
@@ -644,18 +643,31 @@ describe("createMatch", () => {
     await flush();
     // The boot-sync snapshot (T53) is not a live-join snapshot.
     createSnapshot.mockClear();
-    for (let i = 0; i < 5; i++) match.tick(0x01); // arms the interval, publishes nothing yet
+    for (; clock < 60_000; clock += 1000) match.tick(0x01);
     await flush();
     expect(createSnapshot).not.toHaveBeenCalled();
 
-    clock = 5000;
+    // The first upload fails; a later tick tries again, and then it is done.
+    createSnapshot.mockRejectedValueOnce(new Error("offline"));
+    socket.emitMessage(JSON.stringify({ t: "viewer.snapshot.request" }));
+    await flush();
+    expect(createSnapshot).toHaveBeenCalledTimes(1);
     match.tick(0x01);
     await flush();
-    expect(createSnapshot).toHaveBeenCalledOnce();
-    expect(jsonSent(socket).find((m) => m.t === "viewer.snapshot")).toMatchObject({
-      t: "viewer.snapshot",
-      blobUrl: "http://relay/rooms/r/snapshot/1",
-    });
+    expect(createSnapshot).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 5; i++) {
+      clock += 1000;
+      match.tick(0x01);
+      await flush();
+    }
+    expect(createSnapshot).toHaveBeenCalledTimes(2);
+    expect(jsonSent(socket).filter((m) => m.t === "viewer.snapshot")).toEqual([
+      {
+        t: "viewer.snapshot",
+        frame: expect.any(Number),
+        blobUrl: "http://relay/rooms/r/snapshot/1",
+      },
+    ]);
     match.close();
   });
 
@@ -672,6 +684,7 @@ describe("createMatch", () => {
     await flush();
     socket.emitMessage(JSON.stringify({ t: "game.start", startFrame: 0, inputDelay: 0 }));
     await flush();
+    socket.emitMessage(JSON.stringify({ t: "viewer.snapshot.request" }));
     clock = 100_000;
     match.tick(0x01);
     await flush();

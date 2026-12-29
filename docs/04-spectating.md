@@ -2,7 +2,7 @@
 
 ## Path 1 – input-replay (default, ~1 KB/s per viewer)
 - Viewer loads the same core version, gets the latest state from the relay, subscribes to the room's input stream.
-- Runs about 0.1 s behind live (jitter buffer, T65). It used to be a fixed 3 s, also so that players could not
+- Runs about two frames behind the newest inputs (jitter buffer, T65, T79). It used to be a fixed 3 s, also so that players could not
   gain from the spectator feed. They cannot anyway: everyone in an arcade game sees the same screen.
 - Pixel-perfect; replays come free (start state + input log).
 - Fan-out: relay on uWebSockets.js; Redis pub/sub between relay nodes to scale out.
@@ -76,15 +76,24 @@ Player names, live score overlay, chat (same WS), viewer count, "watch from star
 - The viewer joins the relay as role `viewer` and receives `viewer.state`: the match
   identity (`driver`/`coreHash`/`mameCommit`/`romHash`/`dips`), the start
   (`startFrame`/`inputDelay`), the roster and the latest live-join snapshot.
-- The host publishes `viewer.snapshot {frame, blobUrl}` every ~5 s (host-only, wall-clock);
-  the relay stores it and forwards it to viewers only. A joining viewer fetches the blob,
-  `core.load(bytes, frame)`, then replays the relayed inputs since that frame.
+- **A state is uploaded only when somebody starts to watch (T74).** The relay asks the host with
+  `viewer.snapshot.request`, the host answers with `viewer.snapshot {frame, blobUrl}`, and only then the
+  viewer gets its `viewer.state`. Viewers that join within 5 s of game time share one upload. The viewer
+  fetches the blob, `core.load(bytes, frame)`, then replays the relayed inputs since that frame. If it
+  cannot load the blob it asks again; if the host leaves without answering, the relay asks the next host.
+  Until T74 the host uploaded a state every 5 s, watched or not. `e2e/watch.e2e.ts` checks this with real
+  games.
 - The relay fans every binary `input` frame to all members except the sender, so viewers
   get the stream (and players get it as redundancy). The viewer's pure playback buffer
-  (docs/contracts/ws-messages.md, `netplay/playback.ts`) stays 100 ms behind live. Late
-  inputs push it back by as much as they were late (up to 3 s), and after 10 s without any it returns a frame
-  per second. It bends its speed by up to 10% to hold that distance, and catches up in bounded bursts when it is
-  more than 0.5 s off (T65). Live score overlay/chat/viewer count are later (T32/T36).
+  (docs/contracts/ws-messages.md, `netplay/playback.ts`) starts 33 ms behind the inputs and then goes by its
+  reserve, the inputs still in hand after a step. What was never needed for 1.5 s is caught up; without a
+  reserve it plays 5% slower until there is one. It catches up in bounded bursts when it is more than 0.2 s off,
+  and a display at about the game's rate gets one frame per refresh, not none and then two (T65, T79, T80).
+  Until T80 each short wait between the players pushed it back for seconds: with a real Twin Cobra in three
+  pages on a busy machine it was 6-47 frames behind the host, now 0-4. A viewer that lost its connection, or got
+  no input for 5 s outside a pause, joins again by itself and starts from a new state (T82). The relay keeps every viewer's delay,
+  pauses and page version in the match's input log (`diagnostics`, docs/contracts/input-log.md).
+  Live score overlay/chat/viewer count are later (T32/T36).
 - A collaborative pause (T29, `player.pause`) is fanned to viewers too: no fresh inputs arrive
   while the room is paused, so the viewer simply drains its buffer and waits — no separate
   pause handling is needed in the playback loop.

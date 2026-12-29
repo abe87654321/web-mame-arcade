@@ -10,6 +10,7 @@
  * (sdp/candidate stay opaque).
  */
 import { z } from "zod";
+import { viewerSampleFields } from "./input-log.ts";
 import { PLAYER_SLOTS } from "./input.ts";
 
 /** The one binary message type; everything else is JSON. */
@@ -136,9 +137,10 @@ export const stateSnapshot = z.strictObject({
 });
 
 /**
- * The host's periodic live-join snapshot (T31): unlike `state.snapshot` it is
- * not a resync, so the relay stores it and forwards it to viewers only. A
- * joining viewer loads it and replays the recorded inputs since `frame`.
+ * The host's live-join snapshot (T31), sent when the relay asks for one (T74):
+ * unlike `state.snapshot` it is not a resync. The relay keeps it and names it in
+ * the `viewer.state` of the viewers that wait for it. A joining viewer loads it
+ * and replays the recorded inputs since `frame`.
  */
 export const viewerSnapshot = z.strictObject({
   t: z.literal("viewer.snapshot"),
@@ -147,9 +149,30 @@ export const viewerSnapshot = z.strictObject({
 });
 
 /**
+ * Asks for a live-join snapshot (T74). Relay → host when a viewer needs a start
+ * point, so that nothing is uploaded while nobody joins. Viewer → relay when the
+ * snapshot it was given could not be loaded.
+ */
+export const viewerSnapshotRequest = z.strictObject({
+  t: z.literal("viewer.snapshot.request"),
+});
+
+/**
+ * How a viewer is doing, sent to the relay about every two seconds (T80). The
+ * relay keeps it in the match's input log and forwards it to nobody. The counts
+ * are since the viewer's last report.
+ */
+export const viewerStats = z.strictObject({
+  t: z.literal("viewer.stats"),
+  /** Version of the page the viewer runs. */
+  version: z.string().max(64),
+  ...viewerSampleFields,
+});
+
+/**
  * The viewer's join handshake (T31/T41): the match identity (incl.
  * `mameCommit`, absent from `room.state`), the start frame/delay, the seated
- * roster, the latest live-join snapshot (null until the host has produced one)
+ * roster, the live-join snapshot (null when the match starts with this message)
  * and whether the host is sharing LiveKit A/V (T41; the join credentials
  * follow as a separate per-recipient `livekit.access`).
  */
@@ -264,6 +287,8 @@ const jsonSchemas = [
   gameStart,
   stateSnapshot,
   viewerSnapshot,
+  viewerSnapshotRequest,
+  viewerStats,
   viewerState,
   videoSet,
   livekitAccess,
@@ -289,9 +314,11 @@ export const clientMessage = z.discriminatedUnion("t", [
   gameSet,
   gameStart,
   stateSnapshot,
-  // A host publishes the live-join snapshot; the relay stores it and forwards
-  // it to viewers only (T31).
+  // A host answers the relay's request with a live-join snapshot (T31, T74).
   viewerSnapshot,
+  viewerSnapshotRequest,
+  // A viewer reports its delay for the input log (T80).
+  viewerStats,
   // The host toggles the LiveKit A/V fallback on/off (T41).
   videoSet,
   hashMessage,
@@ -318,9 +345,9 @@ export const serverMessage = z.discriminatedUnion("t", [
   // startFrame/inputDelay before stepping (T24, docs/03).
   gameStart,
   stateSnapshot,
-  // The host's live-join snapshot is forwarded to viewers only (T31).
-  viewerSnapshot,
-  // The relay sends a joining viewer the match identity + latest snapshot (T31).
+  // The relay asks the host for a snapshot when a viewer joins (T74).
+  viewerSnapshotRequest,
+  // The relay sends a joining viewer the match identity + a snapshot (T31).
   viewerState,
   // The relay fans the host's A/V toggle out to every member and, when enabled,
   // sends each recipient its own LiveKit join credentials (T41).
@@ -343,6 +370,8 @@ export type GameSet = z.infer<typeof gameSet>;
 export type GameStart = z.infer<typeof gameStart>;
 export type StateSnapshot = z.infer<typeof stateSnapshot>;
 export type ViewerSnapshot = z.infer<typeof viewerSnapshot>;
+export type ViewerStats = z.infer<typeof viewerStats>;
+export type ViewerSnapshotRequest = z.infer<typeof viewerSnapshotRequest>;
 export type ViewerState = z.infer<typeof viewerState>;
 export type VideoSet = z.infer<typeof videoSet>;
 export type LivekitAccess = z.infer<typeof livekitAccess>;

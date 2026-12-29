@@ -77,7 +77,7 @@ describe("createViewer", () => {
     );
   });
 
-  it("boots from the start when the host has no snapshot yet", async () => {
+  it("boots from the start when the match starts with it watching", async () => {
     const { socket, core, viewer } = harness();
     await flush();
     socket.emitMessage(JSON.stringify(viewerState(null)));
@@ -151,6 +151,159 @@ describe("createViewer", () => {
     viewer.tick(1000);
     expect(core.steps.length).toBeGreaterThan(0);
     expect(core.steps[0]?.frame).toBeGreaterThanOrEqual(121);
+  });
+
+  it("asks for another snapshot when one cannot be loaded (T74)", async () => {
+    const fetchSnapshot = vi
+      .fn(async () => new Uint8Array([7]))
+      .mockRejectedValueOnce(new Error("404"));
+    const { socket, core, viewer } = harness({ fetchSnapshot });
+    const handshake = JSON.stringify(viewerState({ frame: 120, blobUrl: "http://relay/s" }));
+    const asked = () => socket.sent.filter((m) => String(m).includes("viewer.snapshot.request"));
+    await flush();
+    socket.emitMessage(handshake);
+    await flush();
+    viewer.tick(500);
+    expect(asked()).toHaveLength(0);
+    viewer.tick(1000);
+    viewer.tick(2000);
+    expect(asked()).toHaveLength(1);
+    socket.emitMessage(handshake);
+    await flush();
+    expect(core.load).toHaveBeenCalledOnce();
+    expect(viewer.status()).toBe("buffering");
+  });
+
+  it("reports its delay and version every two seconds (T80)", async () => {
+    const { socket, viewer } = harness({ version: "abc" });
+    await flush();
+    socket.emitMessage(JSON.stringify(viewerState()));
+    const reports = () =>
+      socket.sent.map((m) => JSON.parse(String(m))).filter((m) => m.t === "viewer.stats");
+    // 20 ms frames: inputs for 150 frames, so the last second has none.
+    for (let i = 0; i < 200; i++) {
+      if (i < 150) for (const p of [0, 1]) socket.emitMessage(bytes(p, i, [0]));
+      viewer.tick(i * 20);
+      if (i === 90) expect(reports()).toHaveLength(0);
+    }
+    for (let i = 200; i < 210; i++) viewer.tick(i * 20);
+    expect(reports()).toHaveLength(2);
+    const [first, second] = reports();
+    // One extra step: the reserve turned out one frame bigger than needed.
+    expect(first).toMatchObject({ version: "abc", steps: 101, refreshes: 100, stops: 0, longest: 20 });
+    expect(first.newest - first.frame).toBeLessThanOrEqual(3);
+    expect(second).toMatchObject({ frame: 149, newest: 149, stops: 1 });
+    expect(second.longest).toBeGreaterThan(900);
+  });
+
+  it("stops the core's second drawing of each frame but keeps the sound (T80)", async () => {
+    const { socket, core, viewer } = harness();
+    core.setSilent = vi.fn();
+    core.setMuted = vi.fn();
+    await flush();
+    socket.emitMessage(JSON.stringify(viewerState()));
+    for (const p of [0, 1]) socket.emitMessage(bytes(p, 0, [0, 0, 0, 0, 0, 0]));
+    for (let i = 0; i < 5; i++) viewer.tick(i * 20);
+    expect(core.setSilent).toHaveBeenCalledExactlyOnceWith(true);
+    expect(core.setMuted).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  describe("connection lost (T82)", () => {
+    function phone() {
+      const sockets: FakeWebSocket[] = [];
+      const core = fakeCore();
+      const onNewMatch = vi.fn();
+      const viewer = createViewer({
+        core,
+        config,
+        socketFactory: {
+          create: () => {
+            sockets.push(new FakeWebSocket());
+            return sockets.at(-1)!;
+          },
+        },
+        now: () => 0,
+        frameMs: 20,
+        fetchSnapshot: async () => new Uint8Array([7]),
+        onNewMatch,
+      });
+      let at = 0;
+      /** Let `ms` pass; with `from`, inputs come in on the newest socket. */
+      const run = async (ms: number, from?: number): Promise<void> => {
+        for (let end = at + ms; at < end; at += 20) {
+          if (from !== undefined) {
+            for (const p of [0, 1]) sockets.at(-1)!.emitMessage(bytes(p, from, [0]));
+            from += 1;
+          }
+          viewer.tick(at);
+          await flush();
+        }
+      };
+      const watch = async (frame: number): Promise<void> => {
+        sockets.at(-1)!.open();
+        sockets
+          .at(-1)!
+          .emitMessage(JSON.stringify(viewerState({ frame, blobUrl: "http://relay/s" })));
+        await flush();
+      };
+      return { sockets, core, viewer, onNewMatch, run, watch };
+    }
+
+    it("joins again and goes on from a new state", async () => {
+      const { sockets, core, viewer, run, watch } = phone();
+      await watch(100);
+      await run(1000, 101);
+      expect(viewer.status()).toBe("playing");
+      sockets[0]!.close();
+      expect(viewer.status()).toBe("disconnected");
+      await run(1100);
+      expect(sockets).toHaveLength(2);
+      await watch(300);
+      await run(1000, 301);
+      expect(viewer.status()).toBe("playing");
+      expect(core.steps.at(-1)!.frame).toBeGreaterThan(340);
+      // The old connection has no say any more.
+      sockets[0]!.onclose?.();
+      expect(viewer.status()).toBe("playing");
+    });
+
+    it("notices a connection that went silent, but waits during a pause", async () => {
+      const { sockets, viewer, run, watch } = phone();
+      await watch(100);
+      await run(1000, 101);
+      sockets[0]!.emitMessage(JSON.stringify({ t: "player.pause", paused: true, player: 0 }));
+      await run(8000);
+      expect(sockets).toHaveLength(1);
+      sockets[0]!.emitMessage(JSON.stringify({ t: "player.pause", paused: false, player: 0 }));
+      await run(4000);
+      expect(sockets).toHaveLength(1);
+      await run(1500);
+      expect(sockets).toHaveLength(2);
+      expect(viewer.status()).toBe("disconnected");
+      // No answer to that one either.
+      await run(5500);
+      expect(sockets).toHaveLength(3);
+    });
+
+    it("opens a fresh page for a match that starts just then", async () => {
+      const { sockets, onNewMatch, run, watch } = phone();
+      await watch(100);
+      await run(1000, 101);
+      sockets[0]!.close();
+      await run(1100);
+      sockets[1]!.open();
+      sockets[1]!.emitMessage(JSON.stringify(viewerState()));
+      expect(onNewMatch).toHaveBeenCalledOnce();
+    });
+
+    it("stays closed after the match or the page has ended", async () => {
+      const { sockets, viewer, run, watch } = phone();
+      await watch(100);
+      await run(1000, 101);
+      viewer.close();
+      await run(8000);
+      expect(sockets).toHaveLength(1);
+    });
   });
 
   it("destroys the core on close", () => {

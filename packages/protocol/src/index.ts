@@ -37,6 +37,8 @@ export {
   stateSnapshot,
   videoSet,
   viewerSnapshot,
+  viewerSnapshotRequest,
+  viewerStats,
   viewerState,
   streamRoomId,
   streamRoomName,
@@ -66,6 +68,7 @@ export type {
   VideoSet,
   ViewerSnapshot,
   ViewerState,
+  ViewerStats,
 } from "./messages.ts";
 
 export {
@@ -78,7 +81,14 @@ export {
   inputLogStart,
   playerIndex,
 } from "./input-log.ts";
-export type { InputLog, InputLogEnd, InputLogGame, InputLogMeta, InputLogStart } from "./input-log.ts";
+export type {
+  InputLog,
+  InputLogDiagnostics,
+  InputLogEnd,
+  InputLogGame,
+  InputLogMeta,
+  InputLogStart,
+} from "./input-log.ts";
 
 export {
   SCOREMAP_VERSION,

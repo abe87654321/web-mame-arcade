@@ -1,3 +1,5 @@
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { mintToken } from "./support/token";
 
@@ -23,7 +25,7 @@ const entry = {
   netplayMode: "${mode}", maxPlayers: 2, screen: "vertical", romLicensed: true,
   coreBaseUrl: "/none", romZipUrl: "/none",
 };
-const game = { state: ${boot.state}, next: 0, states: {}, raf: 0 };
+const game = { state: ${boot.state}, next: 0, states: {}, times: {}, raf: 0 };
 const count = () => { game.raf += 1; requestAnimationFrame(count); };
 count();
 window.game = game;
@@ -41,6 +43,7 @@ await startApp({
       for (const mask of inputs) game.state = (Math.imul(game.state ^ mask, 16777619) + 1) >>> 0;
       game.next = frame + 1;
       game.states[frame] = game.state;
+      game.times[frame] = performance.timeOrigin + performance.now();
     },
     save: () => {
       const bytes = new Uint8Array(${boot.bytes});
@@ -63,6 +66,8 @@ interface Game {
   raf: number;
   next: number;
   states: Record<number, number>;
+  /** When each frame ran, by the machine's clock. */
+  times: Record<number, number>;
 }
 async function game(page: Page): Promise<Game> {
   for (;;) {
@@ -147,10 +152,14 @@ for (const mode of ["lockstep", "rollback"]) {
   }
 }
 
-async function startMatch(browser: Browser, room: string): Promise<[Page, Page]> {
-  const alice = await open(browser, "alice", room, "rollback");
+async function startMatch(
+  browser: Browser,
+  room: string,
+  mode = "rollback",
+): Promise<[Page, Page]> {
+  const alice = await open(browser, "alice", room, mode);
   await expect(alice.locator(".lobby-slot")).toHaveCount(1);
-  const bob = await open(browser, "bob", room, "rollback");
+  const bob = await open(browser, "bob", room, mode);
   await bob.locator(".ready-toggle").click();
   await alice.locator(".start-game").click();
   await expect.poll(async () => (await game(bob)).next).toBeGreaterThan(120);
@@ -183,6 +192,31 @@ test("after leaving, Bob can watch Alice's game", async ({ browser }) => {
   for (const context of browser.contexts()) await context.close();
 });
 
+for (const mode of ["lockstep", "rollback"]) {
+  test(`${mode}: a watcher sees each frame soon after the players, one by one (T79)`, async ({
+    browser,
+  }) => {
+    const [alice] = await startMatch(browser, `watch-delay-${mode}`, mode);
+    const carol = await open(browser, "carol", `watch-delay-${mode}`, mode);
+    await carol.locator(".watch").click();
+    await expect(carol.locator(".viewer-status")).toHaveClass(/playing/);
+    await carol.waitForTimeout(8000);
+    const [a, c] = [await game(alice), await game(carol)];
+    const frames = Object.keys(c.times).map(Number).slice(-240);
+    const behind = frames.map((f) => c.times[f]! - a.times[f]!).sort((x, y) => x - y);
+    const median = behind[120]!;
+    // Two frames drawn at once: the viewer sees one of them, and then a gap.
+    const pairs = (g: Game) => frames.filter((f) => g.times[f]! - g.times[f - 1]! < 4).length;
+    console.log(
+      `${mode}: watcher ${median.toFixed(0)} ms behind (p95 ${behind[228]!.toFixed(0)}), ` +
+        `frames shown in pairs: watcher ${pairs(c)}, player ${pairs(a)} of 240`,
+    );
+    expect(median).toBeLessThan(80);
+    expect(pairs(c)).toBeLessThan(24);
+    for (const context of browser.contexts()) await context.close();
+  });
+}
+
 test("Watch instead, straight from the panel of a running match", async ({ browser }) => {
   // The one who watches may be the host or the guest.
   for (const who of ["bob", "alice"]) {
@@ -201,6 +235,75 @@ test("Watch instead, straight from the panel of a running match", async ({ brows
     await expect(watcher.locator(".game-lobby h1")).toHaveText("Pattern");
     for (const context of browser.contexts()) await context.close();
   }
+});
+
+for (const how of ["leave", "close their tabs", "leave together"]) {
+  test(`the log has both players and both watchers when the players ${how} (T81)`, async ({
+    browser,
+  }) => {
+    const room = `log-${how.length}-${Date.now().toString(36)}`;
+    const [alice, bob] = await startMatch(browser, room, "lockstep");
+    const watchers = [];
+    for (const name of ["carol", "dave"]) {
+      const page = await open(browser, name, room, "lockstep");
+      await page.evaluate(() => (location.hash += "/watch"));
+      await expect(page.locator(".viewer-status")).toHaveClass(/playing/);
+      watchers.push(page);
+    }
+    await alice.waitForTimeout(3000);
+    const played = (await game(bob)).next;
+    if (how === "leave") {
+      await leave(alice);
+      await bob.waitForTimeout(1000);
+      await leave(bob);
+    } else if (how === "close their tabs") {
+      await alice.close();
+      await bob.waitForTimeout(1000);
+      await bob.close();
+    } else {
+      await Promise.all([leave(alice), leave(bob)]);
+    }
+
+    const dir = `../packages/relay/data/input-logs/match/${room}-${test.info().repeatEachIndex}`;
+    await expect.poll(() => (existsSync(dir) ? readdirSync(dir).length : 0)).toBe(1);
+    const log = JSON.parse(
+      gunzipSync(readFileSync(`${dir}/${readdirSync(dir)[0]}`)).toString("utf8"),
+    );
+    expect(log.start.players.map((p: { name: string }) => p.name)).toEqual(["alice", "bob"]);
+    expect(log.end.frame).toBeGreaterThanOrEqual(played - 1);
+    expect(log.diagnostics.viewers).toHaveLength(2);
+    for (const viewer of log.diagnostics.viewers) expect(viewer.samples.length).toBeGreaterThan(0);
+    for (const context of browser.contexts()) await context.close();
+  });
+}
+
+test("a watcher whose connection drops comes back by itself (T82)", async ({ browser }) => {
+  const room = "watcher-drops";
+  const [alice] = await startMatch(browser, room, "lockstep");
+  const carol = await open(browser, "carol", room, "lockstep");
+  await carol.addInitScript(() => {
+    const sockets: WebSocket[] = [];
+    (window as unknown as { sockets: WebSocket[] }).sockets = sockets;
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        if (String(url).endsWith("/ws")) sockets.push(this);
+      }
+    };
+  });
+  await carol.evaluate(() => (location.hash += "/watch"));
+  await expect(carol.locator(".viewer-status")).toHaveClass(/playing/);
+  await carol.evaluate(() =>
+    (window as unknown as { sockets: WebSocket[] }).sockets.at(-1)!.close(),
+  );
+  await expect(carol.locator(".viewer-status")).toHaveClass(/disconnected/);
+  await expect(carol.locator(".viewer-status")).toHaveClass(/playing/);
+  await alice.waitForTimeout(1000);
+  const [a, c] = [await game(alice), await game(carol)];
+  expect(a.next - c.next).toBeLessThan(20);
+  const shown = Object.keys(c.states).map(Number).filter((f) => f < a.next).slice(-30);
+  for (const f of shown) expect(c.states[f], `frame ${f}`).toBe(a.states[f]);
+  for (const context of browser.contexts()) await context.close();
 });
 
 test("after leaving, both can play again alone", async ({ browser }) => {

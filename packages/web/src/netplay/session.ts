@@ -49,6 +49,8 @@ export interface SessionOptions {
   onScoreLive?: (message: ScoreLive) => void;
   /** The relay detected a desync; the host answers with a snapshot (T25). */
   onDesync?: (message: Desync) => void;
+  /** A viewer needs a start point and we are the host (T74). */
+  onViewerSnapshotRequest?: () => void;
   /** A host snapshot to fetch, load and resume from (T25). */
   onStateSnapshot?: (message: StateSnapshot) => void;
   /** The relay fanned out the host's A/V toggle (T41). */
@@ -211,6 +213,10 @@ export function createSession(options: SessionOptions): NetplaySession {
       }
       case "state.snapshot": {
         options.onStateSnapshot?.(message);
+        return;
+      }
+      case "viewer.snapshot.request": {
+        options.onViewerSnapshotRequest?.();
         return;
       }
       case "video.set": {

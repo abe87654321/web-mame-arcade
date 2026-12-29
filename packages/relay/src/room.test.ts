@@ -704,7 +704,8 @@ describe("RoomManager.recordScore (T32)", () => {
     const rooms = playing();
     rooms.recordScore("c1", { t: "score.live", score: 10, frame: 60 });
     rooms.recordScore("c1", { t: "score.live", score: 20, frame: 120 });
-    const log = rooms.end("c1", { t: "game.end", frame: 120 }).log!;
+    rooms.end("c1", { t: "game.end", frame: 120 });
+    const { log } = rooms.takeFinished().at(-1)!;
     expect(log.end.scores).toEqual([
       { slot: 0, score: 20 },
       { slot: 1, score: 0 },
@@ -714,7 +715,8 @@ describe("RoomManager.recordScore (T32)", () => {
   it("writes per-slot end.scores in slot order with 0 defaults", () => {
     const rooms = playing();
     rooms.recordScore("c2", { t: "score.live", score: 7, frame: 90 });
-    const log = rooms.end("c1", { t: "game.end", frame: 90 }).log!;
+    rooms.end("c1", { t: "game.end", frame: 90 });
+    const { log } = rooms.takeFinished().at(-1)!;
     expect(log.end.scores).toEqual([
       { slot: 0, score: 0 },
       { slot: 1, score: 7 },
@@ -726,7 +728,8 @@ describe("RoomManager.recordScore (T32)", () => {
     rooms.recordScore("c1", { t: "score.live", score: 99, frame: 90 });
     rooms.end("c1", { t: "game.end", frame: 90 });
     rooms.begin("c1", { t: "game.start", startFrame: 90, inputDelay: 2 });
-    const log = rooms.end("c1", { t: "game.end", frame: 91 }).log!;
+    rooms.end("c1", { t: "game.end", frame: 91 });
+    const { log } = rooms.takeFinished().at(-1)!;
     expect(log.end.scores).toEqual([
       { slot: 0, score: 0 },
       { slot: 1, score: 0 },

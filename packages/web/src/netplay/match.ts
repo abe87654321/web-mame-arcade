@@ -134,11 +134,6 @@ export interface MatchDeps {
    */
   stallEscalateMs?: number;
   /**
-   * Publish a live-join snapshot for viewers every this many ms (T31);
-   * default 5000. Host-only, wall-clock paced (never part of the emulation).
-   */
-  snapshotIntervalMs?: number;
-  /**
    * Periodic connection metrics for the dev overlay (T28): per-peer
    * RTT/jitter/loss and the P2P-vs-relay tally. Telemetry only — the clock
    * never reaches `core.step`; emitted at most every `metricsIntervalMs`.
@@ -221,7 +216,8 @@ interface RosterEntry {
   ready: boolean;
 }
 
-const DEFAULT_SNAPSHOT_INTERVAL_MS = 5000;
+/** Wait this long before trying a failed live-join snapshot again (T74). */
+const VIEWER_SNAPSHOT_RETRY_MS = 1000;
 /** Minimum gap between `input.request` resends while stalled (T31). */
 const RESYNC_INTERVAL_MS = 1000;
 /** Desyncs reported for this long without a repair mean it is not coming (T71). */
@@ -277,7 +273,6 @@ function createTimedCore(core: Core, perf: PerfMeter): Core {
 
 export function createMatch(deps: MatchDeps): NetplayMatch {
   const startFrame = deps.startFrame ?? 0;
-  const snapshotIntervalMs = deps.snapshotIntervalMs ?? DEFAULT_SNAPSHOT_INTERVAL_MS;
   const metricsIntervalMs = deps.metricsIntervalMs ?? DEFAULT_METRICS_INTERVAL_MS;
   const scoreIntervalMs = deps.scoreIntervalMs ?? DEFAULT_SCORE_INTERVAL_MS;
   const log = deps.log;
@@ -325,8 +320,9 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
   /** Whether the host is sharing A/V (T41); mirrors the relay's `video.set`. */
   let videoEnabled = false;
   let videoError: LobbyState["videoError"];
-  /** Last wall-clock live-join snapshot; null until the cadence is armed (T31). */
-  let lastViewerSnapshotAt: number | null = null;
+  /** The relay asked for a live-join snapshot that we have not sent yet (T74). */
+  let viewerSnapshotWanted = false;
+  let viewerSnapshotRetryAt = 0;
   let viewerSnapshotInFlight = false;
   /** Last time we asked the relay to resend inputs after a stall (T31). */
   let lastResyncAt = 0;
@@ -832,42 +828,41 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
   }
 
   /**
-   * Publish the host's live-join snapshot for viewers (T31). Host-only, once
-   * per `snapshotIntervalMs`, while a logged match is running. Wall-clock paced
-   * (it never touches the emulation), one in flight at a time. Non-hosts and
-   * rooms without `game.set` skip it (the relay has no live-join log to match).
+   * Publish the live-join snapshot the relay asked for (T31, T74). It is big, so
+   * it is sent only when somebody starts to watch, never on a schedule. When it
+   * cannot be made yet or the upload fails, the next ticks try again.
    */
   function maybeViewerSnapshot(now: number): void {
     if (
+      !viewerSnapshotWanted ||
       viewerSnapshotInFlight ||
+      now < viewerSnapshotRetryAt ||
       !lockstep ||
       closed ||
       disconnected ||
-      self === null ||
-      !logged() ||
       !isHost()
     ) {
       return;
     }
     if (lockstep.frame() <= 0) return;
-    if (lastViewerSnapshotAt === null) {
-      lastViewerSnapshotAt = now; // arm the cadence; publish after one interval
+    const point = snapshotPoint();
+    if (!point) {
+      viewerSnapshotRetryAt = now + VIEWER_SNAPSHOT_RETRY_MS;
       return;
     }
-    if (now - lastViewerSnapshotAt < snapshotIntervalMs) return;
-    lastViewerSnapshotAt = now;
-    const point = snapshotPoint();
-    if (!point) return;
     const { frame, state } = point;
+    viewerSnapshotWanted = false;
     viewerSnapshotInFlight = true;
     void createSnapshot(state)
       .then((blobUrl) => {
         session.send({ t: "viewer.snapshot", frame, blobUrl });
         log?.("viewer-snapshot", { frame });
       })
-      .catch((error: unknown) =>
-        log?.("viewer-snapshot-error", { frame, error: String(error) }),
-      )
+      .catch((error: unknown) => {
+        viewerSnapshotWanted = true;
+        viewerSnapshotRetryAt = deps.now() + VIEWER_SNAPSHOT_RETRY_MS;
+        log?.("viewer-snapshot-error", { frame, error: String(error) });
+      })
       .finally(() => {
         viewerSnapshotInFlight = false;
       });
@@ -969,8 +964,14 @@ export function createMatch(deps: MatchDeps): NetplayMatch {
       scoreboard.set(message.player, message.score);
       deps.onScores?.(scoreboard.rows());
     },
+    onViewerSnapshotRequest: () => {
+      viewerSnapshotWanted = true;
+      // At once, not on the next tick: a paused or hidden game may not tick.
+      maybeViewerSnapshot(deps.now());
+    },
     onGameStart: (message) => {
       left.clear();
+      viewerSnapshotWanted = false;
       // A start can outrace the first `room.state` or the core boot; hold it
       // until we know our slot and can step.
       if (self === null || !coreReady) {

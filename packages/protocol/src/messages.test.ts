@@ -59,6 +59,18 @@ const validMessages: AnyMessage[] = [
   { t: "game.start", startFrame: 0, inputDelay: 2 },
   { t: "state.snapshot", frame: 120, blobUrl: "https://example.test/snap" },
   { t: "viewer.snapshot", frame: 120, blobUrl: "https://example.test/snap" },
+  { t: "viewer.snapshot.request" },
+  {
+    t: "viewer.stats",
+    version: "abc1234",
+    frame: 118,
+    newest: 120,
+    steps: 120,
+    refreshes: 121,
+    stops: 0,
+    longest: 17,
+    busy: 4.2,
+  },
   {
     t: "viewer.state",
     room: "r1",
@@ -261,7 +273,14 @@ describe("message schemas", () => {
 
   it("routes each message to the directions in the contract table", () => {
     const byType = Object.fromEntries(validMessages.map((m) => [m.t, m]));
-    const clientOnly = ["room.join", "hash", "game.end", "input.request"] as const;
+    const clientOnly = [
+      "room.join",
+      "hash",
+      "game.end",
+      "input.request",
+      "viewer.snapshot",
+      "viewer.stats",
+    ] as const;
     const serverOnly = [
       "room.state",
       "viewer.state",
@@ -277,7 +296,7 @@ describe("message schemas", () => {
       "game.set",
       "game.start",
       "state.snapshot",
-      "viewer.snapshot",
+      "viewer.snapshot.request",
       "video.set",
       "score.live",
       "chat",
@@ -297,7 +316,7 @@ describe("message schemas", () => {
     }
   });
 
-  it("sends viewer.state only to viewers and viewer.snapshot both ways", () => {
+  it("sends viewer.state only to viewers", () => {
     const state = {
       t: "viewer.state",
       room: "r1",

@@ -63,6 +63,14 @@ for (const step of ["migrate", "seed"]) {
   if (result.status !== 0) fail(`Preparing the database failed (${step}).`);
 }
 
+// Which code this is, for the match logs: a page that was not reloaded after an
+// update reports the version it was loaded with (T80).
+const git = spawnSync("git", ["describe", "--always", "--dirty"], { cwd: root, encoding: "utf8" });
+const version = (git.status === 0 && git.stdout.trim()) || "unknown";
+env.WMA_VERSION = version;
+env.VITE_WMA_VERSION = version;
+console.log(`Arcade version ${version}`);
+
 // PORT would apply to the API and the relay at once.
 delete env.PORT;
 const services = [
