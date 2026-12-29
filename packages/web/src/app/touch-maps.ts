@@ -110,7 +110,7 @@ const keepPlayer: PlayerMemory["keep"] = (before, after, held) => {
 const RAIDEN: TouchGameMap = {
   picture: { left: 0, right: 224, top: 0, bottom: 256 },
   reach: { left: 12, right: 212, top: 24, bottom: 240 },
-  player: { ramSize: 0x7000, sprites: { addr: 0x7000, size: 0x1000 }, keep: keepPlayer },
+  player: { ram: { addr: 0, size: 0x7000 }, sprites: { addr: 0x7000, size: 0x1000 }, keep: keepPlayer },
   second: "for a bomb",
   read(core, slot) {
     const record = RECORDS + slot * RECORD_SIZE;
@@ -132,8 +132,45 @@ const RAIDEN: TouchGameMap = {
   },
 };
 
+/** Raiden II's work RAM starts here, and so do the numbers below. */
+const R2_RAM = 0x800;
+const R2_SHIP = 0xd6c - R2_RAM;
+const R2_CAMERA = 0x836 - R2_RAM;
+const R2_SCROLL = 0x83a - R2_RAM;
+/** Both players' shots and missiles, each of this size. */
+const R2_SHOTS = 0x5290 - R2_RAM;
+const R2_LAST_SHOT = 0x61e0 - R2_RAM;
+const R2_SHOT_SIZE = 0x70;
+
+const keepRaiden2: PlayerMemory["keep"] = (before, after, held) => {
+  const at = (ram: Uint8Array, addr: number): number => ram[addr]! | (ram[addr + 1]! << 8);
+  const put = (addr: number, value: number): void => {
+    held[addr] = value & 0xff;
+    held[addr + 1] = (value >> 8) & 0xff;
+  };
+  const same = (addr: number): boolean => at(before, addr) === at(after, addr);
+  const scrolled = at(after, R2_SCROLL) - at(before, R2_SCROLL);
+  if (same(R2_SHIP + 6) && (before[R2_SHIP + 7]! & 4) !== 0) {
+    put(R2_SHIP + 0xa, at(after, R2_SHIP + 0xa));
+    put(R2_SHIP + 0xe, at(after, R2_SHIP + 0xe) - scrolled);
+    put(R2_CAMERA, at(after, R2_CAMERA));
+  }
+  for (let shot = R2_SHOTS; shot <= R2_LAST_SHOT; shot += R2_SHOT_SIZE) {
+    // 0 the flags, 0x18 the kind: one that hit something waits for the enemies.
+    if (at(before, shot) === 0 || !same(shot) || !same(shot + 0x18)) continue;
+    put(shot + 6, at(after, shot + 6));
+    put(shot + 0xa, at(after, shot + 0xa) - scrolled);
+    put(shot + 0x22, at(after, shot + 0x22));
+  }
+};
+
 /** Raiden II (`seibu/raiden2.cpp`, set `raiden2`): like Raiden, in a taller picture. */
 const RAIDEN2: TouchGameMap = {
+  player: {
+    ram: { addr: R2_RAM, size: 0xb800 },
+    sprites: { addr: 0xc000, size: 0x1000 },
+    keep: keepRaiden2,
+  },
   picture: { left: 0, right: 240, top: 0, bottom: 320 },
   reach: { left: 14, right: 226, top: 46, bottom: 300 },
   second: "for a bomb",
@@ -155,8 +192,33 @@ const RAIDEN2: TouchGameMap = {
   },
 };
 
+/** Twin Cobra keeps places on the screen, so nothing scrolls away under the player. */
+const keepTwinCobra: PlayerMemory["keep"] = (before, after, held) => {
+  /** A record of 0x20 bytes whose words at `fields` did not change. */
+  const keep = (record: number, from: number, to: number, fields: number[]): void => {
+    for (const field of fields) {
+      const at = record + field;
+      if (before[at] !== after[at] || before[at + 1] !== after[at + 1]) return;
+    }
+    held.set(after.subarray(record + from, record + to), record + from);
+  };
+  // The ship's kind, then its place.
+  if (before[0x23] === 0x2e) keep(0x20, 4, 8, [2]);
+  // Both players' shots: 0 a counter, 2 the kind, 0x815 to 0x818.
+  for (let shot = 0xd00; shot <= 0x1160; shot += 0x20) {
+    if (before[shot] === 0 && before[shot + 1] === 0) continue;
+    keep(shot, 0, 0x20, [2, 0x1e]);
+  }
+};
+
 /** Twin Cobra (`toaplan/twincobr.cpp`, set `twincobr`). Places are in 1/128 pixel. */
 const TWIN_COBRA: TouchGameMap = {
+  player: {
+    ram: { addr: 0x30000, size: 0x4000 },
+    swapped: true,
+    sprites: { addr: 0x40000, size: 0x1000 },
+    keep: keepTwinCobra,
+  },
   picture: { left: 0, right: 240, top: 0, bottom: 320 },
   reach: { left: 14, right: 226, top: 30, bottom: 300 },
   second: "for a bomb",
@@ -209,8 +271,30 @@ const JACKAL: TouchGameMap = {
   },
 };
 
+/**
+ * Gemini Wing moves the entries of its sprite list: 0 the flags, 2 the picture, 4 to 7 the place.
+ * The guns of the tail and their shots stay with the enemies.
+ */
+const keepGeminiWing: PlayerMemory["keep"] = (before, after, held) => {
+  const keep = (entry: number): void => held.set(after.subarray(entry + 4, entry + 8), entry + 4);
+  const SHIP = 0xaf8;
+  // Bit 2 of the picture number: it explodes.
+  const flies = (ram: Uint8Array): boolean =>
+    (ram[SHIP + 3]! & 0x40) !== 0 && (ram[SHIP + 2]! & 4) === 0;
+  if (flies(before) && flies(after)) keep(SHIP);
+  for (let shot = 0xad8; shot < 0xaf0; shot += 8) {
+    const same = [0, 2, 3].every((i) => before[shot + i] === after[shot + i]);
+    if (same && (before[shot]! & 4) !== 0) keep(shot);
+  }
+};
+
 /** Gemini Wing (`tecmo/tecmo.cpp`, set `geminij`). The ship is read from its sprite. */
 const GEMINI_WING: TouchGameMap = {
+  player: {
+    ram: { addr: 0xc000, size: 0x1000 },
+    sprites: { addr: 0xe800, size: 0x800 },
+    keep: keepGeminiWing,
+  },
   picture: { left: 0, right: 224, top: 0, bottom: 256 },
   reach: { left: 14, right: 210, top: 40, bottom: 224 },
   second: "to fire a gun from your tail",

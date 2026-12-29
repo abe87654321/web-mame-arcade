@@ -2,7 +2,7 @@
  * Every game with touch controls (T76) on an emulated phone, played alone with the
  * real core and ROM: Coin and Start in the Config menu start a game, a tap and a
  * drag move the ship to the right place, a second finger uses the second button
- * without moving it, and a lost game continues.
+ * without moving it, and a lost game continues. Where the enemies can be slowed, the ship is not.
  *
  * Needs the built cores and the ROMs (both gitignored); a game without them is
  * skipped, as in CI. Run: pnpm --filter @wma/e2e test:e2e touch-games.e2e.ts
@@ -10,7 +10,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { touchGame } from "./support/touch";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -29,40 +29,52 @@ const PLANS: Record<string, { at: [number, number]; by: [number, number]; second
   gridlee: { at: [90, 170], by: [50, 20] },
 };
 
+/** Where the game counts its scrolling, a word that is big-endian in Twin Cobra. */
+const SCROLLS: Record<string, number> = { raiden2: 0x83a, twincobr: 0x3173a, geminij: 0xc03a };
+
+const near = (value: number, wanted: number): void =>
+  expect(Math.abs(value - wanted)).toBeLessThanOrEqual(3);
+
+/** Opens the game's page and starts it from the Config menu, until the ship obeys. */
+async function begin(page: Page, driver: string, coreVersion: string) {
+  test.skip(
+    !existsSync(resolve(here, `../packages/web/public/static/cores/${driver}/${coreVersion}`)) ||
+      !existsSync(resolve(here, `../roms/${driver}.zip`)),
+    `missing core/ROM for ${driver}`,
+  );
+  await page.goto(`/#/game/${driver}`);
+  await page.locator(".touch-layer").waitFor({ state: "attached", timeout: 120_000 });
+  const touch = await touchGame(page, driver);
+  const { tap, state, px, picture } = touch;
+
+  // The coin goes in as soon as the game takes one, and a tap does not start it.
+  await page.getByRole("button", { name: "Config" }).tap();
+  await page.getByRole("button", { name: "Coin" }).tap();
+  await expect(page.getByText("Credits: 1")).toBeVisible();
+  await page.getByRole("button", { name: "Start" }).tap();
+  await expect(page.locator(".touch-game")).toHaveClass(/playing/, { timeout: 60_000 });
+
+  // The ship cannot be steered at once in every game, so tap until it obeys.
+  const { at } = PLANS[driver]!;
+  await expect(async () => {
+    const [x, y] = px(...at);
+    await tap(picture.x + x, picture.y + y);
+    await page.waitForTimeout(1500);
+    const { ship } = await state(0);
+    near(ship!.x, at[0]);
+    near(ship!.y, at[1]);
+  }).toPass({ timeout: 90_000, intervals: [50] });
+  return touch;
+}
+
 test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
 
 for (const { driver, coreVersion } of games.filter((game) => game.controls === "phone")) {
   test(`${driver}: is played with fingers`, async ({ page }) => {
     test.setTimeout(420_000);
-    test.skip(
-      !existsSync(resolve(here, `../packages/web/public/static/cores/${driver}/${coreVersion}`)) ||
-        !existsSync(resolve(here, `../roms/${driver}.zip`)),
-      `missing core/ROM for ${driver}`,
-    );
     const plan = PLANS[driver]!;
-    await page.goto(`/#/game/${driver}`);
-    await page.locator(".touch-layer").waitFor({ state: "attached", timeout: 120_000 });
-    const { send, tap, state, px, picture, read } = await touchGame(page, driver);
-    const near = (value: number, wanted: number): void =>
-      expect(Math.abs(value - wanted)).toBeLessThanOrEqual(3);
-
-    // The coin goes in as soon as the game takes one, and a tap does not start it.
-    await page.getByRole("button", { name: "Config" }).tap();
-    await page.getByRole("button", { name: "Coin" }).tap();
-    await expect(page.getByText("Credits: 1")).toBeVisible();
-    await page.getByRole("button", { name: "Start" }).tap();
+    const { send, state, px, read } = await begin(page, driver, coreVersion);
     const game = page.locator(".touch-game");
-    await expect(game).toHaveClass(/playing/, { timeout: 60_000 });
-
-    // The ship cannot be steered at once in every game, so tap until it obeys.
-    await expect(async () => {
-      const [x, y] = px(...plan.at);
-      await tap(picture.x + x, picture.y + y);
-      await page.waitForTimeout(1500);
-      const { ship } = await state(0);
-      near(ship!.x, plan.at[0]);
-      near(ship!.y, plan.at[1]);
-    }).toPass({ timeout: 90_000, intervals: [50] });
 
     // The finger is below the picture; only the distance it moves counts.
     const from = (await state(0)).ship!;
@@ -95,5 +107,52 @@ for (const { driver, coreVersion } of games.filter((game) => game.controls === "
     await expect(game).not.toHaveClass(/playing/, { timeout: 240_000 });
     await expect(page.locator(".touch-hint strong")).toHaveText("Continuing…");
     await expect(game).toHaveClass(/playing/, { timeout: 60_000 });
+  });
+  if (!SCROLLS[driver]) continue;
+  test(`${driver}: slow enemies do not slow the player`, async ({ page }) => {
+    test.setTimeout(420_000);
+    const { tap, state, px, picture, read } = await begin(page, driver, coreVersion);
+    const scroll = SCROLLS[driver]!;
+    const scrolled = async (): Promise<number> => {
+      const [a, b] = [await read(scroll), await read(scroll + 1)];
+      return driver === "twincobr" ? (a << 8) | b : (b << 8) | a;
+    };
+    /** Pixels a second of the ship, which crosses the picture, and of the ground. */
+    const measure = async (): Promise<{ ship: number; ground: number }> => {
+      const to = async (x: number): Promise<void> => {
+        const [dx, dy] = px(x, PLANS[driver]!.at[1]);
+        await tap(picture.x + dx, picture.y + dy);
+      };
+      await to(40);
+      await page.waitForTimeout(2000);
+      const look = async () => ({
+        x: (await state(0)).ship!.x,
+        ground: await scrolled(),
+        at: await page.evaluate(() => performance.now()),
+      });
+      await to(190);
+      await page.waitForTimeout(150);
+      const a = await look();
+      await page.waitForTimeout(500);
+      const b = await look();
+      const seconds = (b.at - a.at) / 1000;
+      const ground = Math.abs(((b.ground - a.ground) << 16) >> 16);
+      return { ship: (b.x - a.x) / seconds, ground: ground / seconds };
+    };
+    // The ship may be shot down on the way.
+    await expect(async () => {
+      const speed = async (percent: string) => {
+        await page.getByRole("button", { name: "Config" }).tap();
+        await page.getByLabel("Enemy speed").fill(percent);
+        await page.getByRole("button", { name: "Close" }).tap();
+        return measure();
+      };
+      const full = await speed("100");
+      const slow = await speed("50");
+      expect(full.ship).toBeGreaterThan(40);
+      expect(slow.ship / full.ship).toBeGreaterThan(0.8);
+      expect(slow.ground / full.ground).toBeGreaterThan(0.3);
+      expect(slow.ground / full.ground).toBeLessThan(0.7);
+    }).toPass({ timeout: 180_000, intervals: [500] });
   });
 }
