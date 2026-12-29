@@ -32,10 +32,10 @@ export interface TouchSettings {
 /** A second finger this soon after the first makes both one gesture. */
 export const TWO_FINGER_MS = 50;
 /** Shorter contacts are accidental; longer ones are not taps. */
-const TAP_MIN_MS = 20;
-const TAP_MAX_MS = 300;
+export const TAP_MIN_MS = 20;
+export const TAP_MAX_MS = 300;
 /** How far a finger may wander before it is dragging. */
-const SLOP = 5;
+export const SLOP = 5;
 /** A drag that starts on the ship lifts it this far above the finger. */
 const FINGER_CLEARANCE = 40;
 /** Close enough: the ship moves up to two pixels per frame. */
@@ -52,25 +52,93 @@ export interface TouchControls {
    * The direction bits for this frame. `ship` is null while there is no ship to
    * steer; the next one starts without the old one's target.
    * `ground` is where the ground is, modulo 256, if driving scrolls it.
+   * `step` is how far the ship moves in a frame, if that changes during a game.
    */
-  steer(ship: Point | null, time: number, ground?: Point): number;
+  steer(ship: Point | null, time: number, ground?: Point, step?: number): number;
   /** True once per bomb gesture. */
   takeBomb(): boolean;
+  /** Automatic fire is on; always, if not given. */
+  firing?(): boolean;
 }
 
-interface Drag {
-  id: number;
-  since: number;
+/** A finger that takes the ship along. */
+export interface Pull {
   /** Where the finger's travel is measured from. */
   from: Point;
   /** Where the ship was then; null until the finger starts dragging. */
   ship: Point | null;
   slop: number;
+}
+
+interface Drag extends Pull {
+  id: number;
+  since: number;
   canTap: boolean;
 }
 
 const clamp = (value: number, low: number, high: number): number =>
   Math.min(high, Math.max(low, value));
+
+/**
+ * Where a finger at `finger` takes the ship, or null while it has not moved far
+ * enough. `lift` when a drag that starts on the ship lifts it above the finger.
+ */
+export function pullTo(
+  pull: Pull,
+  finger: Point,
+  ship: Point,
+  options: { reach: Bounds; sensitivity: number; lift: boolean },
+): Point | null {
+  const { reach, sensitivity, lift } = options;
+  const dx = finger.x - pull.from.x;
+  const dy = finger.y - pull.from.y;
+  if (!pull.ship) {
+    if (Math.hypot(dx, dy) <= pull.slop) return null;
+    const covered =
+      lift &&
+      Math.abs(ship.x - pull.from.x) < FINGER_CLEARANCE / 2 &&
+      Math.abs(ship.y - pull.from.y) < FINGER_CLEARANCE;
+    pull.ship = { x: ship.x, y: covered ? pull.from.y - FINGER_CLEARANCE : ship.y };
+  }
+  const x = pull.ship.x + dx * sensitivity;
+  const y = pull.ship.y + dy * sensitivity;
+  const target = { x: clamp(x, reach.left, reach.right), y: clamp(y, reach.top, reach.bottom) };
+  // Travel past the edge is forgotten, so turning back answers at once.
+  pull.ship.x += target.x - x;
+  pull.ship.y += target.y - y;
+  return target;
+}
+
+/** Holds the stick towards a target: the direction bits, or null when the ship is there. */
+export function createStick(options: {
+  settings: () => TouchSettings;
+  near?: number;
+  slowStick?: boolean;
+}): (ship: Point, target: Point, step?: number) => number | null {
+  const { settings, near = ARRIVED, slowStick = false } = options;
+  let part = 0;
+  return (ship, target, step = 0) => {
+    // Closer than half a step it could only go past the target and back.
+    const close = Math.max(near, step / 2);
+    const dx = target.x - ship.x;
+    const dy = target.y - ship.y;
+    if (Math.abs(dx) <= close && Math.abs(dy) <= close) return null;
+    const { speed } = settings();
+    if (slowStick) {
+      // Single frames would not count, so a slower ship moves in short bursts.
+      part = (part + 1) % BURST;
+      if (speed < 1 && part > Math.round(speed * BURST)) return 0;
+    } else {
+      part += speed;
+      if (part < 1) return 0;
+      part %= 1;
+    }
+    return (
+      (dx < -close ? BUTTON_BITS.left : dx > close ? BUTTON_BITS.right : 0) |
+      (dy < -close ? BUTTON_BITS.up : dy > close ? BUTTON_BITS.down : 0)
+    );
+  };
+}
 
 export function createTouchControls(options: {
   /** Where the ship can go. */
@@ -83,7 +151,8 @@ export function createTouchControls(options: {
   /** The game moves the ship from the second frame of a direction on. */
   slowStick?: boolean;
 }): TouchControls {
-  const { reach, picture, settings, near = ARRIVED, slowStick = false } = options;
+  const { reach, picture, settings } = options;
+  const stick = createStick(options);
   /** At most two; further fingers do not count. */
   const fingers = new Map<number, Point>();
   let drag: Drag | null = null;
@@ -93,7 +162,6 @@ export function createTouchControls(options: {
   /** A finished tap, held back until it cannot be half of a two-finger press. */
   let tap: { at: Point; due: number } | null = null;
   let bomb = false;
-  let step = 0;
   let lastShip: Point | null = null;
   let lastGround: Point | undefined;
   /** The target is a place on the ground, not one under a finger. */
@@ -107,28 +175,12 @@ export function createTouchControls(options: {
   const follow = (ship: Point): void => {
     const finger = drag && fingers.get(drag.id);
     if (!drag || !finger) return;
-    const dx = finger.x - drag.from.x;
-    const dy = finger.y - drag.from.y;
-    if (!drag.ship) {
-      if (Math.hypot(dx, dy) <= drag.slop) return;
-      // Not after a bomb: that must leave the ship where it is.
-      const covered =
-        drag.canTap &&
-        Math.abs(ship.x - drag.from.x) < FINGER_CLEARANCE / 2 &&
-        Math.abs(ship.y - drag.from.y) < FINGER_CLEARANCE;
-      drag.ship = { x: ship.x, y: covered ? drag.from.y - FINGER_CLEARANCE : ship.y };
-    }
     const { sensitivity } = settings();
-    const x = drag.ship.x + dx * sensitivity;
-    const y = drag.ship.y + dy * sensitivity;
-    target = {
-      x: clamp(x, reach.left, reach.right),
-      y: clamp(y, reach.top, reach.bottom),
-    };
+    // Not after a bomb: that must leave the ship where it is.
+    const pulled = pullTo(drag, finger, ship, { reach, sensitivity, lift: drag.canTap });
+    if (!pulled) return;
+    target = pulled;
     onGround = false;
-    // Travel past the edge is forgotten, so turning back answers at once.
-    drag.ship.x += target.x - x;
-    drag.ship.y += target.y - y;
   };
 
   return {
@@ -182,7 +234,7 @@ export function createTouchControls(options: {
       fingers.delete(id);
       drag = null;
     },
-    steer(ship, time, ground) {
+    steer(ship, time, ground, step) {
       lastShip = ship;
       if (ground && lastGround && target && onGround) {
         const moved = (now: number, before: number): number => ((now - before) << 24) >> 24;
@@ -216,26 +268,9 @@ export function createTouchControls(options: {
         follow(ship);
       }
       if (!target) return 0;
-      const dx = target.x - ship.x;
-      const dy = target.y - ship.y;
-      if (Math.abs(dx) <= near && Math.abs(dy) <= near) {
-        target = null;
-        return 0;
-      }
-      const { speed } = settings();
-      if (slowStick) {
-        // Single frames would not count, so a slower ship moves in short bursts.
-        step = (step + 1) % BURST;
-        if (speed < 1 && step > Math.round(speed * BURST)) return 0;
-      } else {
-        step += speed;
-        if (step < 1) return 0;
-        step %= 1;
-      }
-      return (
-        (dx < -near ? BUTTON_BITS.left : dx > near ? BUTTON_BITS.right : 0) |
-        (dy < -near ? BUTTON_BITS.up : dy > near ? BUTTON_BITS.down : 0)
-      );
+      const held = stick(ship, target, step);
+      if (held === null) target = null;
+      return held ?? 0;
     },
     takeBomb() {
       const wanted = bomb;

@@ -20,6 +20,12 @@ export interface TouchGameState {
    * scrolls it. Then a tapped place moves along, and a lifted finger stops the drag.
    */
   ground?: Point;
+  /** The most the ship moves in one frame now, in a game where it gets faster. */
+  step?: number;
+  /** The game is over and waits for the players to enter their names. */
+  naming?: boolean;
+  /** This player lost the last life, and Start takes one of the partner's. */
+  asks?: boolean;
 }
 
 export interface TouchGameMap {
@@ -40,10 +46,15 @@ export interface TouchGameMap {
   near?: number;
   /** A direction counts from its second frame on, and shows a frame later. */
   slowStick?: boolean;
-  /** Two players take turns, and only player 2's Start begins a game for two. */
+  /** Player 2 cannot join a game: player 1's Start is for one player, player 2's for both. */
   turns?: boolean;
   /** Player 2's Start begins a game for two, or joins player 1's. */
   pair?: boolean;
+  /**
+   * A double tap turns automatic fire off and on, a tap does not move the ship, and
+   * a second finger does not stop it (`input/touch-actions.ts`).
+   */
+  doubleTap?: boolean;
 }
 
 type Reader = Pick<Core, "readMemory">;
@@ -369,6 +380,50 @@ const GRIDLEE: TouchGameMap = {
   },
 };
 
+/** Player 1's record in TwinBee, and how far player 2's is behind it. */
+const BEE = 0x1ed80;
+const BEE_SIZE = 0x300;
+
+/**
+ * TwinBee (`konami/nemesis.cpp`, set `twinbee`), found by moving the ship and by
+ * reading the program. Places and speed are in 1/256 pixel, words are big-endian.
+ * A direction counts when it was held in two frames in a row.
+ */
+const TWINBEE: TouchGameMap = {
+  picture: { left: 0, right: 224, top: 0, bottom: 256 },
+  reach: { left: 10, right: 214, top: 40, bottom: 248 },
+  second: "to bomb the ground",
+  slowStick: true,
+  turns: true,
+  doubleTap: true,
+  read(core, slot) {
+    const record = BEE + slot * BEE_SIZE;
+    const started = wordBE(core, 0x1e980);
+    // The title screen with a credit is also 1, but nobody has started there.
+    const paid = wordBE(core, 0x1e984) === 1 && started !== 0 && started <= 3;
+    // Whose lives are left, a bit for each player.
+    const playing = paid && wordBE(core, 0x1e982) !== 0;
+    // 0 the high scores, 1 a name is typed, 2 the names are done. Step 4 is the end of a game.
+    const naming = paid && !playing && wordBE(core, 0x1ea40) === 4 && byte(core, 0x1f630) < 2;
+    // 0x51 flies; the others arrive, explode or are gone.
+    const flying = playing && byte(core, record) === 0x51;
+    return {
+      playing,
+      ship: flying
+        ? { x: wordBE(core, record + 2) / 256 - 24, y: wordBE(core, record + 4) / 256 + 8 }
+        : null,
+      credits: wordBE(core, 0x1e986),
+      // A bell can make it faster.
+      step: wordBE(core, record + 0x4e) / 256,
+      ...(naming ? { naming: true } : {}),
+      // Who has lost the last life, and 0 while the game waits for Start.
+      ...(playing && wordBE(core, 0x1ec24) === slot + 1 && wordBE(core, 0x1ec2a) === 0
+        ? { asks: true }
+        : {}),
+    };
+  },
+};
+
 /** Games that can be played by touch, by MAME driver. */
 export const TOUCH_GAMES: Readonly<Record<string, TouchGameMap>> = {
   raiden: RAIDEN,
@@ -378,4 +433,5 @@ export const TOUCH_GAMES: Readonly<Record<string, TouchGameMap>> = {
   geminij: GEMINI_WING,
   tigerh: TIGER_HELI,
   gridlee: GRIDLEE,
+  twinbee: TWINBEE,
 };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BUTTON_BITS } from "../input/buttons";
 import { createTouchControls } from "../input/touch";
-import { createTouchMatchPlayer } from "./touch-game";
+import { createGameControls, createTouchMatchPlayer, type TouchPhase } from "./touch-game";
 import { TOUCH_GAMES } from "./touch-maps";
 
 /** A core whose memory is 0 but for these bytes. */
@@ -65,6 +65,16 @@ const GAMES = {
     state: { playing: true, ship: { x: 130, y: 198 }, credits: 1 },
     over: 0x438,
   },
+  twinbee: {
+    slot: 1,
+    memory: {
+      0x1e980: [0, 3, 0, 3, 0, 1, 0, 2],
+      0x1f080: [0x51, 0, 0xa0, 0, 0xa3, 0x40],
+      0x1f0ce: [1, 0x40],
+    },
+    state: { playing: true, ship: { x: 136, y: 171.25 }, credits: 2, step: 1.25 },
+    over: 0x1e983,
+  },
 } as const;
 
 describe("touch game maps", () => {
@@ -116,6 +126,127 @@ describe("touch game maps", () => {
     // The game keeps three lives ready for player 2.
     const machine = core({ 0x3187b: [4], 0x31873: [3] });
     expect(TOUCH_GAMES.twincobr!.read(machine, 1).playing).toBe(false);
+  });
+
+  describe("TwinBee", () => {
+    const map = TOUCH_GAMES.twinbee!;
+    const setup = (slot: number, memory: Record<number, number[]>, auto = false) => {
+      const machine = core(memory);
+      const seen: { phase: TouchPhase; missing: number; firing: boolean | undefined }[] = [];
+      let frame = 0;
+      let next: number | null = null;
+      const controls = createGameControls(map, () => ({ sensitivity: 1, speed: 1 }));
+      const player = createTouchMatchPlayer({
+        core: machine,
+        map,
+        controls,
+        slot: () => slot,
+        nextFrame: () => next ?? frame,
+        now: () => frame * 16,
+        autoContinue: () => auto,
+        onChange: (phase, _credits, missing, firing) => seen.push({ phase, missing, firing }),
+      });
+      const run = (frames: number): number[] =>
+        Array.from({ length: frames }, () => player.buttons(frame++, 0));
+      const count = (masks: number[], button: keyof typeof BUTTON_BITS): number =>
+        masks.filter((mask) => mask & BUTTON_BITS[button]).length;
+      const set = (addr: number, ...bytes: number[]): void =>
+        bytes.forEach((byte, i) => machine.ram.set(addr + i, byte));
+      return { controls, player, run, count, set, seen, next: (at: number) => (next = at) };
+    };
+    const FLYING = GAMES.twinbee.memory as unknown as Record<number, number[]>;
+
+    it("does not take the title screen with a credit for a game", () => {
+      const machine = core({ 0x1e980: [0, 0, 0, 0, 0, 1, 0, 1], 0x1ed80: [0x51] });
+      expect(map.read(machine, 0)).toMatchObject({ playing: false, ship: null, credits: 1 });
+    });
+
+    it("fires by itself until a double tap, and tells the menu", () => {
+      const g = setup(1, FLYING);
+      g.run(60);
+      // The game fires once per press, so it is pressed again and again.
+      expect(g.count(g.run(40), "b1")).toBe(20);
+      expect(g.seen.at(-1)).toMatchObject({ phase: "playing", firing: true });
+      for (const at of [2000, 2200]) {
+        g.controls.down(1, { x: 50, y: 300 }, at);
+        g.controls.up(1, at + 80);
+      }
+      expect(g.count(g.run(40), "b1")).toBe(0);
+      expect(g.seen.at(-1)).toMatchObject({ phase: "playing", firing: false });
+      g.controls.down(1, { x: 50, y: 300 }, 5000);
+      g.controls.down(2, { x: 90, y: 300 }, 5000);
+      expect(g.count(g.run(40), "b2")).toBe(4);
+    });
+
+    it("types a name when the game is over, and then goes on", () => {
+      const g = setup(1, FLYING, true);
+      g.run(80);
+      g.set(0x1e983, 0);
+      g.set(0x1ea41, 4);
+      const typing = g.run(300);
+      expect(g.count(typing, "b1")).toBeGreaterThan(100);
+      expect(g.count(typing, "start")).toBe(0);
+      g.set(0x1f630, 2);
+      const after = g.run(200);
+      expect(g.count(after, "b1")).toBe(0);
+      expect(g.count(after, "start")).toBeGreaterThan(0);
+    });
+
+    it("lets Start take a life from the partner when the game offers it", () => {
+      const g = setup(1, FLYING);
+      g.run(80);
+      g.player.start();
+      expect(g.count(g.run(40), "start")).toBe(0);
+      g.set(0x1f080, 0);
+      g.set(0x1ec25, 2);
+      g.run(2);
+      expect(g.seen.at(-1)!.phase).toBe("asked");
+      g.player.start();
+      expect(g.count(g.run(40), "start")).toBe(4);
+      g.set(0x1ec25, 0);
+      g.run(2);
+      expect(g.seen.at(-1)!.phase).toBe("playing");
+    });
+
+    it("keeps trying the coin while the machine warms up", () => {
+      const g = setup(0, {});
+      g.player.coin();
+      g.player.start();
+      g.run(2700);
+      expect(g.seen.at(-1)!.phase).toBe("starting");
+      g.set(0x1e987, 1);
+      expect(g.count(g.run(200), "start")).toBeGreaterThan(0);
+    });
+
+    it("stops at the finger online, also when a bell made the ship faster", () => {
+      const DELAY = 8;
+      for (const step of [1.25, 4]) {
+        const g = setup(1, { ...FLYING, 0x1f0ce: [step, (step % 1) * 256] });
+        const masks: number[] = [];
+        let x = 136;
+        let most = 0;
+        for (let frame = 0; frame < 300; frame += 1) {
+          if (frame === 100) {
+            g.controls.down(1, { x: 50, y: 300 }, 0);
+            g.controls.move(1, { x: 90, y: 300 });
+          }
+          masks.push(g.run(1)[0]!);
+          // The match runs the frame that was sent DELAY frames ago. A direction
+          // counts when it was held in two frames, and shows one frame later.
+          const held = (at: number, bit: number): number =>
+            (masks[at] ?? 0) & (masks[at - 1] ?? 0) & bit;
+          const at = frame - DELAY - 1;
+          x += (held(at, BUTTON_BITS.right) ? step : 0) - (held(at, BUTTON_BITS.left) ? step : 0);
+          most = Math.max(most, x);
+          g.next(frame - DELAY + 1);
+          const word = Math.round((x + 24) * 256);
+          g.set(0x1f082, word >> 8, word & 0xff);
+        }
+        expect(Math.abs(x - 176)).toBeLessThanOrEqual(Math.max(1, step / 2));
+        expect(most).toBeLessThanOrEqual(176 + step / 2);
+        expect(masks.slice(-60).every((mask) => (mask & 0xf) === 0)).toBe(true);
+      }
+    });
   });
 
   it("gives a ship only to the player whose turn it is", () => {

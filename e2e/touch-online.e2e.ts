@@ -24,7 +24,14 @@ const games = JSON.parse(
  */
 const PLANS: Record<
   string,
-  { at: [number, number]; by: [number, number]; second?: [number, number]; turns?: true }
+  {
+    at: [number, number];
+    by: [number, number];
+    second?: [number, number];
+    turns?: true;
+    /** Only player 2's Start begins a game for both, and both play at once. */
+    together?: true;
+  }
 > = {
   raiden: { at: [75, 195], by: [25, -15], second: [0xb93, 0xbb9] },
   raiden2: { at: [70, 230], by: [30, 25] },
@@ -33,6 +40,7 @@ const PLANS: Record<
   geminij: { at: [70, 190], by: [40, 20], second: [0xc302, 0xc342] },
   tigerh: { at: [90, 200], by: [30, -20], turns: true },
   gridlee: { at: [90, 170], by: [50, 20], turns: true },
+  twinbee: { at: [80, 200], by: [40, 25], together: true },
 };
 
 const near = (value: number, wanted: number): void =>
@@ -82,20 +90,27 @@ for (const phoneSlot of [1, 0]) {
     await expect(phone.getByLabel("Enemy speed")).toHaveCount(0);
     const coin = phone.getByRole("button", { name: "Coin" });
     await coin.tap();
-    if (plan.turns) {
+    const forTwo = async (): Promise<void> => {
+      await expect(async () => {
+        await computer.keyboard.press("Digit5", { delay: 200 });
+        await expect(phone.getByText(/Credits: [2-9]/)).toBeVisible({ timeout: 2000 });
+      }).toPass({ timeout: 120_000 });
+    };
+    if (plan.together && phoneSlot === 0) await forTwo();
+    else if (plan.turns || plan.together) {
       // Player 2's Start is for a game of two, so the phone pays for both.
       if (phoneSlot === 1) {
         await expect(phone.getByRole("button", { name: "Start" })).toBeDisabled();
         await coin.tap();
       }
     } else {
-      await expect(async () => {
-        await computer.keyboard.press("Digit5", { delay: 200 });
-        await expect(phone.getByText(/Credits: [2-9]/)).toBeVisible({ timeout: 2000 });
-      }).toPass({ timeout: 60_000 });
+      await forTwo();
     }
-    await phone.getByRole("button", { name: "Start" }).tap();
-    await phone.locator(".touch-game.playing").waitFor({ state: "attached", timeout: 60_000 });
+    if (plan.together && phoneSlot === 0) {
+      await phone.getByRole("button", { name: "Close" }).tap();
+      await computer.keyboard.press("Digit1", { delay: 200 });
+    } else await phone.getByRole("button", { name: "Start" }).tap();
+    await phone.locator(".touch-game.playing").waitFor({ state: "attached", timeout: 120_000 });
 
     // In most games player 2's Start starts a game for both; otherwise the other joins.
     if (!plan.turns) {
@@ -109,7 +124,7 @@ for (const phoneSlot of [1, 0]) {
       }).toPass({ timeout: 60_000, intervals: [1000] });
     }
 
-    const { send, tap, picture, px, read } = await touchGame(phone, driver);
+    const { send, flyTo, px, read } = await touchGame(phone, driver);
     /** A player's ship; there is none for a moment after it was hit, or until its turn. */
     const ship = async (page: Page, slot: number) => {
       const { ship } = await touchState(page, driver, slot);
@@ -117,10 +132,9 @@ for (const phoneSlot of [1, 0]) {
       return ship!;
     };
 
-    // A tap flies this player's own ship there.
+    // This player's own ship flies there.
     await expect(async () => {
-      const [x, y] = px(...plan.at);
-      await tap(picture.x + x, picture.y + y);
+      await flyTo(plan.at, phoneSlot);
       await phone.waitForTimeout(1800);
       const at = await ship(phone, phoneSlot);
       near(at.x, plan.at[0]);
@@ -158,8 +172,7 @@ for (const phoneSlot of [1, 0]) {
       } finally {
         await send("touchEnd", []);
       }
-      const [x, y] = px(...plan.at);
-      await tap(picture.x + x, picture.y + y);
+      await flyTo(plan.at, phoneSlot);
       await phone.waitForTimeout(1800);
     }).toPass({ timeout: 90_000, intervals: [50] });
 

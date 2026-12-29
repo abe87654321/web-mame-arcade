@@ -145,6 +145,33 @@
       .touch-game.playing .touch-hint {
         display: none;
       }
+      /* Always there, because with fire off a missed double tap looks like a fault. */
+      .touch-fire {
+        position: fixed;
+        /* Between Config and Leave game, off the picture on a phone held upright. */
+        top: 16px;
+        left: 96px;
+        z-index: 6;
+        pointer-events: none;
+        font: 700 13px/1 var(--font-body);
+      }
+      .touch-fire span {
+        display: block;
+        padding: 9px 8px;
+        border-radius: var(--radius-md);
+        background: rgba(0, 0, 0, 0.72);
+        color: var(--on-canvas);
+        animation: touch-fire 0.5s;
+      }
+      .touch-fire span.off {
+        background: var(--accent);
+        color: #ffffff;
+      }
+      @keyframes touch-fire {
+        from {
+          transform: scale(1.35);
+        }
+      }
       .touch-panel {
         position: fixed;
         top: 60px;

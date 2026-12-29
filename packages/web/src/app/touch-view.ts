@@ -27,6 +27,8 @@ export interface TouchViewOptions {
   aspect?: number;
   /** What a second finger does, e.g. "for a bomb"; nothing if not given. */
   second?: string;
+  /** A double tap turns automatic fire off and on, and a tap does not move the ship. */
+  doubleTap?: boolean;
   /** The game's enemies can be slower than its player. */
   slowEnemies?: boolean;
   onDown: (id: number, at: Point, time: number) => void;
@@ -41,7 +43,7 @@ export interface TouchView {
   /** This browser's settings; the menu changes them in place. */
   settings: TouchViewSettings;
   /** Also shows the controls, if they were hidden. */
-  show: (phase: TouchPhase, credits: number, missing: number) => void;
+  show: (phase: TouchPhase, credits: number, missing: number, firing?: boolean) => void;
   destroy: () => void;
 }
 
@@ -127,8 +129,21 @@ export function createTouchScreen(
       hint,
       "span",
       "",
-      `Drag or tap to move.${options.second ? ` Press with a second finger ${options.second}.` : ""}`,
+      `Drag ${options.doubleTap ? "" : "or tap "}to move.` +
+        (options.second ? ` Press with a second finger ${options.second}.` : "") +
+        (options.doubleTap ? " Double-tap to turn automatic fire off or on." : ""),
     );
+    const fire = options.doubleTap ? add(root, "div", "touch-fire") : null;
+    const printFire = (on: boolean): void => {
+      const text = `Auto fire ${on ? "on" : "off"}`;
+      if (!fire || fire.textContent === text) return;
+      // A new element starts its flash again.
+      const label = doc.createElement("span");
+      label.textContent = text;
+      label.className = on ? "" : "off";
+      fire.replaceChildren(label);
+    };
+    printFire(true);
     const toggle = add(root, "button", "lobby-menu touch-config", "Config");
     const panel = add(root, "div", "touch-panel");
     panel.hidden = true;
@@ -183,20 +198,24 @@ export function createTouchScreen(
 
     const print = (phase: TouchPhase, credits: number, missing: number): void => {
       paid.textContent = `Credits: ${credits}`;
-      start.disabled = phase === "starting" || phase === "playing" || missing > 0;
+      start.disabled =
+        phase !== "asked" && (phase === "starting" || phase === "playing" || missing > 0);
       title.textContent =
         phase === "starting"
           ? "Starting…"
           : phase === "continuing"
             ? "Continuing…"
+          : phase === "asked"
+            ? "Open Config and press Start to take one of your partner's lives"
           : missing > 0
             ? `Open Config and press Coin${missing > 1 ? " twice" : ""}`
             : "Open Config and press Start";
       root.classList.toggle("playing", phase === "playing");
     };
     print("ready", 0, 1);
-    const show: TouchView["show"] = (phase, credits, missing) => {
+    const show: TouchView["show"] = (phase, credits, missing, firing) => {
       root.hidden = false;
+      if (firing !== undefined) printFire(firing);
       print(phase, credits, missing);
     };
 

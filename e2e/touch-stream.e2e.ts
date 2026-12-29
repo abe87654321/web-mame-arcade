@@ -27,6 +27,7 @@ const PLANS: Record<string, { at: [number, number]; by: [number, number]; turns?
   geminij: { at: [70, 190], by: [40, 20] },
   tigerh: { at: [90, 200], by: [30, -20], turns: true },
   gridlee: { at: [90, 170], by: [50, 20], turns: true },
+  twinbee: { at: [80, 200], by: [40, 25], pair: true },
 };
 const PHONE = { viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true };
 const COMPUTER = { viewport: { width: 700, height: 600 } };
@@ -48,19 +49,15 @@ async function begin(phone: Page, coins: number): Promise<void> {
 /** The phone in `slot` taps, drags and rests; the game runs on `host`. */
 async function fly(phone: Page, host: Page, driver: string, slot: number): Promise<void> {
   const plan = PLANS[driver]!;
-  const { send, tap, picture, px } = await touchGame(phone, driver, host);
+  const { send, flyTo, px } = await touchGame(phone, driver, host);
   const ship = async () => {
     const { ship } = await touchState(host, driver, slot);
     expect(ship).not.toBeNull();
     return ship!;
   };
-  const fire = async (): Promise<void> => {
-    const [x, y] = px(...plan.at);
-    await tap(picture.x + x, picture.y + y);
-    await phone.waitForTimeout(1800);
-  };
   await expect(async () => {
-    await fire();
+    await flyTo(plan.at, slot);
+    await phone.waitForTimeout(1800);
     const at = await ship();
     near(at.x, plan.at[0]);
     near(at.y, plan.at[1]);

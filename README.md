@@ -28,7 +28,7 @@ same game. Watchers follow a match live by replaying those same inputs.
 
 - **Play in the browser.** The emulator and the game run on the player's own machine, with keyboard
   and gamepad support and remappable controls.
-- **Play on a phone.** Seven shooting games are steered with your fingers, alone or online. A phone and
+- **Play on a phone.** Eight shooting games are steered with your fingers, alone or online. A phone and
   a computer can play together.
 - **Lobby.** One page with every game, the open rooms, a player or watcher choice, and scoreboards.
 - **Play online.** Inputs travel directly between browsers over WebRTC. Matches run in lockstep, or
@@ -48,7 +48,7 @@ same game. Watchers follow a match live by replaying those same inputs.
 
 December 2026:
 
-- **Finger controls** for seven shooting games on phones and tablets, with a Config menu.
+- **Finger controls** for eight shooting games on phones and tablets, with a Config menu.
 - **Games lobby** with accounts, open rooms, scoreboards and optional pictures of the real games.
 - **Two more online games:** Twin Cobra and Guerrilla War. All 12 games can now be played online.
 - **Stream play**, with watchers and the PyroWave picture.
@@ -67,7 +67,7 @@ The project is under active development and has no production release yet.
 | Area | Status |
 | --- | --- |
 | Solo play, online play, stream play, spectating and replays | Implemented |
-| Finger controls on phones and tablets | Implemented for seven games |
+| Finger controls on phones and tablets | Implemented for eight games |
 | Accounts, game catalogue and leaderboard API | Implemented |
 | Score verification | In progress: the native replay step does not work yet (T48) |
 | Production deployment | Planned (T42) |
@@ -89,7 +89,7 @@ Task numbers refer to the [task list](docs/tasks/README.md).
 | Tank Force | `tankfrce` | Lockstep | No |
 | Tiger-Heli | `tigerh` | Lockstep | Yes |
 | Twin Cobra | `twincobr` | Lockstep | Yes |
-| TwinBee | `twinbee` | Lockstep | No |
+| TwinBee | `twinbee` | Lockstep | Yes |
 
 Online matches are for two players. Gridlee is the only game here whose ROM is free to download, so
 it is the best one to start with. The catalogue lives in
@@ -176,6 +176,8 @@ alone, online and in stream play:
 - **Drag** to move, or **tap** a place to go there. Firing is automatic.
 - **Touch with a second finger** for a bomb (a grenade in Jackal, the tail gun in Gemini Wing, nothing in
   Gridlee).
+- **TwinBee** is a little different: a tap does not move the ship, a second finger bombs the ground without
+  stopping it, and a **double tap** turns automatic fire off and on, so that you can keep a bell's color.
 - **Config** opens a menu with Coin, Start, finger sensitivity, top speed and auto continue. When you play
   Raiden, Raiden II, Twin Cobra or Gemini Wing alone, it can also slow the enemies.
 

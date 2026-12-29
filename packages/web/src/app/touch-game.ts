@@ -1,7 +1,13 @@
 import { CoreCapabilityError } from "../core/errors";
 import type { Core } from "../core/types";
 import { BUTTON_BITS } from "../input/buttons";
-import type { Point, TouchControls } from "../input/touch";
+import {
+  createTouchControls,
+  type Point,
+  type TouchControls,
+  type TouchSettings,
+} from "../input/touch";
+import { createActionControls } from "../input/touch-actions";
 import type { Pacer } from "../netplay/pacer";
 import { createEnemyHold, type HoldCore } from "./enemy-hold";
 import type { TouchGameMap, TouchGameState } from "./touch-maps";
@@ -12,14 +18,26 @@ import type { TouchGameMap, TouchGameState } from "./touch-maps";
  * towards the finger. Where the ship is comes from the game's memory.
  */
 
-/** "continuing": a game was lost, and the next one starts by itself. */
-export type TouchPhase = "ready" | "continuing" | "starting" | "playing";
+/**
+ * "continuing": a game was lost, and the next one starts by itself. "asked": Start
+ * takes one of the partner's lives.
+ */
+export type TouchPhase = "ready" | "continuing" | "starting" | "playing" | "asked";
+
+/** The controls of this game: what its fingers do. */
+export const createGameControls = (
+  map: TouchGameMap,
+  settings: () => TouchSettings,
+): TouchControls =>
+  map.doubleTap ? createActionControls({ ...map, settings }) : createTouchControls({ ...map, settings });
 
 /** Frames a button is held for the game to notice it. */
 const PRESS = 4;
 /** Between two coins, and between two presses of Start. */
 const PRESS_EVERY = 30;
 const GIVE_UP = 1200;
+/** TwinBee warms up for 45 seconds before it takes a coin. */
+const GIVE_UP_COIN = 5400;
 /** Let a lost game be seen before it continues by itself. */
 const AFTER_GAME = 90;
 /** What the game says is true when it has said it for this many frames. */
@@ -52,8 +70,11 @@ export interface TouchGame extends TouchMenu {
 interface PlayerDeps {
   controls: TouchControls;
   now: () => number;
-  /** The phase or the number of credits changed; `missing` coins are needed to start. */
-  onChange: (phase: TouchPhase, credits: number, missing: number) => void;
+  /**
+   * The phase, the number of credits or automatic fire changed; `missing` coins are
+   * needed to start. `firing` only in a game where it can be off.
+   */
+  onChange: (phase: TouchPhase, credits: number, missing: number, firing?: boolean) => void;
   /** Pay for and start the next game when one is lost. */
   autoContinue: () => boolean;
 }
@@ -67,6 +88,10 @@ function createTouchPlayer(deps: PlayerDeps & { cost?: () => number }) {
   /** A game was just lost, so the next one may continue it. */
   let lost = false;
   let bombFrames = 0;
+  /** The game offers one of the partner's lives, and the frames to press Start for it. */
+  let asks = false;
+  let takeFrames = 0;
+  let firing = controls.firing?.();
   /** Frames the player had, with those that the enemies missed. */
   let rhythm = 0;
   /** In the game, and still to be inserted. */
@@ -85,9 +110,14 @@ function createTouchPlayer(deps: PlayerDeps & { cost?: () => number }) {
   let toldMissing = 0;
 
   const report = (): void => {
-    const shown = phase === "ready" && lost && deps.autoContinue() ? "continuing" : phase;
+    const shown =
+      phase === "ready" && lost && deps.autoContinue()
+        ? "continuing"
+        : phase === "playing" && asks
+          ? "asked"
+          : phase;
     toldMissing = missing();
-    deps.onChange(shown, credits + coins, toldMissing);
+    deps.onChange(shown, credits + coins, toldMissing, firing);
   };
 
   const enter = (next: TouchPhase): void => {
@@ -121,6 +151,7 @@ function createTouchPlayer(deps: PlayerDeps & { cost?: () => number }) {
         if (!first && coin && !coin.counted && state.credits > credits) {
           coin.counted = true;
           coins -= 1;
+          if (phase === "starting") age = 0;
         }
         credits = state.credits;
         report();
@@ -138,24 +169,37 @@ function createTouchPlayer(deps: PlayerDeps & { cost?: () => number }) {
       // Player 1 began or lost a game that player 2 can join.
       if (missing() !== toldMissing) report();
       rhythm += 1;
-      const mask = controls.steer(state.ship, deps.now(), state.ground);
+      const mask = controls.steer(state.ship, deps.now(), state.ground, state.step);
+      if (asks !== (state.asks === true) || firing !== controls.firing?.()) {
+        asks = state.asks === true;
+        firing = controls.firing?.();
+        report();
+      }
       if (controls.takeBomb() && state.ship) bombFrames = PRESS;
       return mask;
     },
     /** The other buttons, for a frame that counts for the whole game. */
     press(state: TouchGameState): number {
       let mask = insertCoins();
+      if (state.naming) {
+        // Nobody types with these controls, and it would wait for a minute.
+        return mask | (rhythm % 4 < 2 ? BUTTON_BITS.b1 : 0);
+      }
+      if (takeFrames > 0) {
+        takeFrames -= 1;
+        if (asks) mask |= BUTTON_BITS.start;
+      }
       if (phase === "starting") {
         if (coins === 0 && !coin && age % PRESS_EVERY >= PRESS_EVERY - PRESS) {
           mask |= BUTTON_BITS.start;
         }
-        if (age >= GIVE_UP) {
+        if (age >= (coins > 0 ? GIVE_UP_COIN : GIVE_UP)) {
           lost = false;
           enter("ready");
         }
       } else if (state.ship) {
         // These games fire once per press, so automatic fire is quick tapping.
-        if (rhythm % 4 < 2) mask |= BUTTON_BITS.b1;
+        if (rhythm % 4 < 2 && firing !== false) mask |= BUTTON_BITS.b1;
         if (bombFrames > 0) mask |= BUTTON_BITS.b2;
       }
       if (bombFrames > 0) bombFrames -= 1;
@@ -167,7 +211,8 @@ function createTouchPlayer(deps: PlayerDeps & { cost?: () => number }) {
       report();
     },
     start(): void {
-      if (phase === "ready" && missing() === 0) enter("starting");
+      if (asks) takeFrames = PRESS;
+      else if (phase === "ready" && missing() === 0) enter("starting");
     },
   };
 }
@@ -188,12 +233,12 @@ function look(
 
 /** Where buttons that do not show in the game's memory yet will take the ship. */
 function createForesight(map: TouchGameMap) {
-  const { step = 2, slowStick = false } = map;
+  const { slowStick = false } = map;
   const masks = new Map<number, number>();
   return {
     sent: (frame: number, mask: number): void => void masks.set(frame, mask),
     /** `next` is the frame that the core runs next, `frame` the one to choose buttons for. */
-    ship(ship: Point | null, next: number, frame: number): Point | null {
+    ship({ ship, step = map.step ?? 2 }: TouchGameState, next: number, frame: number): Point | null {
       for (const at of masks.keys()) {
         // A correction can go back a few frames, so keep some that have run.
         if (at < next - KEEP_SENT || at >= frame) masks.delete(at);
@@ -238,7 +283,7 @@ export function createTouchGame(
   const run = (buttons: number): void => {
     const state = look(map, core, 0);
     if (!state) return;
-    const ship = foresight.ship(state.ship, steps, steps);
+    const ship = foresight.ship(state, steps, steps);
     let mask = buttons | player.steer({ ...state, ship });
     foresight.sent(steps, mask);
     steps += 1;
@@ -297,8 +342,8 @@ export function createTouchMatchPlayer(
   },
 ): TouchMatchPlayer {
   const { core, map } = deps;
-  // When players take turns, player 1's Start is for one player only and player
-  // 2's is for both. So only player 2 can start the next game for both.
+  // In such a game player 1's Start is for one player only and player 2's is for
+  // both. So only player 2 can start the next game for both.
   const forBoth = (): boolean => map.turns === true && deps.slot() > 0;
   /** Player 2 can only join player 1's game, or pays for both. */
   const paysForTwo = (): boolean =>
@@ -314,7 +359,7 @@ export function createTouchMatchPlayer(
     buttons(frame, held) {
       const state = look(map, core, deps.slot());
       if (!state) return held;
-      const ship = foresight.ship(state.ship, deps.nextFrame(), frame);
+      const ship = foresight.ship(state, deps.nextFrame(), frame);
       const mask = held | player.steer({ ...state, ship }) | player.press(state);
       foresight.sent(frame, mask);
       return mask;
