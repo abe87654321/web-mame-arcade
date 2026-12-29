@@ -163,7 +163,9 @@ ROM are the same.
   the full frames only; it is stretched and keeps its pitch (`audio/sound-buffer.ts`).
 - What differs between the games is in `app/touch-maps.ts`, one `TouchGameMap` each: the picture, where the ship can go,
   and how to read the ship, the credits and "a paid game is running" from RAM. With `player`, the RAM that is the
-  player's, the menu also has Enemy speed; only Raiden has it.
+  player's, the menu also has Enemy speed: Raiden, Raiden II, Twin Cobra and Gemini Wing (whose tail guns stay at the
+  enemies' pace). Jackal scrolls with the jeep and Gridlee's trackball is in the machine's state, so neither can be put
+  back for the enemies alone. Tiger-Heli's saved state of 4.5 MB takes about four times as long to save and load.
 - Jackal scrolls when the jeep drives, so a tapped place moves with the ground and lifting the finger stops the jeep.
 - In Tiger-Heli and Gridlee two players take turns. Player 1's Start is for one player and player 2's for both, so
   online player 2 pays two coins, and only player 2's Auto continue works.

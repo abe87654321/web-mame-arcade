@@ -369,7 +369,7 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
 - [x] **T76 Shooters with fingers on a phone** – Raiden, Raiden II, Twin Cobra, Jackal, Gemini Wing, Tiger-Heli and
   Gridlee on a phone or tablet, alone or online, is steered with fingers: drag or
   tap to move, a second finger for a bomb (Jackal: grenade, Gemini Wing: gun, Gridlee: nothing), automatic fire, and a Config menu with Coin, Start, enemy speed, sensitivity,
-  the ship's top speed and auto continue. Enemy speed is for playing Raiden alone. A computer keeps its controls, and
+  the ship's top speed and auto continue. Enemy speed is for playing Raiden, Raiden II, Twin Cobra or Gemini Wing alone. A computer keeps its controls, and
   no core was rebuilt.
   Docs: 02 ("Touch controls"). Depends: T13, T59.
   Test: `pnpm --filter @wma/e2e test:e2e touch` (real core and ROM, emulated phone). Not run: a real phone.

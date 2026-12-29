@@ -176,7 +176,7 @@ On a phone or tablet, the games marked "Yes" under [Supported games](#supported-
 - **Touch with a second finger** for a bomb (a grenade in Jackal, the tail gun in Gemini Wing, nothing in
   Gridlee).
 - **Config** opens a menu with Coin, Start, finger sensitivity, top speed and auto continue. When you play
-  Raiden alone, it can also slow the enemies.
+  Raiden, Raiden II, Twin Cobra or Gemini Wing alone, it can also slow the enemies.
 
 ## Architecture
 
