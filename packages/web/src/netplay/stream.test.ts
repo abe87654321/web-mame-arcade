@@ -554,6 +554,39 @@ describe("createGuestInput", () => {
   });
 });
 
+describe("the captured canvas (T91)", () => {
+  function hosted() {
+    const release = vi.fn();
+    const get = vi.fn(() => videoTrack(640, 480));
+    return { release, get, h: harness({ getVideoTrack: get, releaseVideoTrack: release }) };
+  }
+
+  it("is let go when the last guest leaves, and captured again for the next one", async () => {
+    const { h, release, get } = hosted();
+    await h.room(0, [0, 1, 2]);
+    h.stream.setCore(recorder());
+    await h.room(0, [0, 2]);
+    expect(release).not.toHaveBeenCalled(); // one guest still sees it
+    await h.room(0, [0]);
+    expect(release).toHaveBeenCalledTimes(1);
+    const captured = get.mock.calls.length;
+    await h.receive({ t: "rtc.signal", from: 1, to: 0 });
+    expect(get.mock.calls.length).toBeGreaterThan(captured);
+    expect(h.pcs.at(-1)!.senders.video!.track).not.toBeNull();
+  });
+
+  it("is let go when a watcher leaves", async () => {
+    const { h, release } = hosted();
+    await h.room(0, [0]);
+    h.stream.setCore(recorder());
+    await h.receive({ t: "rtc.signal", from: 100, to: 0 });
+    expect(release).not.toHaveBeenCalled();
+    h.pcs[0]!.connectionState = "failed";
+    h.pcs[0]!.onconnectionstatechange?.();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("PyroWave picture", () => {
   const video = videoTrack(640, 480);
   function fakePicture() {
@@ -572,7 +605,8 @@ describe("PyroWave picture", () => {
 
   it("replaces a guest's video while its picture channel is open", async () => {
     const picture = fakePicture();
-    const h = harness({ picture, getVideoTrack: () => video });
+    const releaseVideoTrack = vi.fn();
+    const h = harness({ picture, getVideoTrack: () => video, releaseVideoTrack });
     await h.room(0, [0, 1]);
     const core = recorder();
     h.stream.setCore(core);
@@ -583,6 +617,7 @@ describe("PyroWave picture", () => {
     channel.open();
     h.pcs[0]!.emitDataChannel(channel);
     expect(h.pcs[0]!.senders.video!.track).toBeNull();
+    expect(releaseVideoTrack).toHaveBeenCalledTimes(1);
     h.advance(17);
     h.stream.tick(0);
     expect(channel.sent).toHaveLength(2);

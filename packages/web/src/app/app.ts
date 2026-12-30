@@ -742,6 +742,10 @@ export function createApp(deps: AppDeps): AppController {
         streamVideo ??= deps.env.screen?.captureStream().getVideoTracks()[0] ?? null;
         return streamVideo;
       },
+      releaseVideoTrack: () => {
+        streamVideo?.stop();
+        streamVideo = null;
+      },
       getAudioTrack: () => deps.env.getAudioStream?.()?.getAudioTracks()[0] ?? null,
       audioCodecs: () =>
         globalThis.RTCRtpSender?.getCapabilities?.("audio")?.codecs ?? [],

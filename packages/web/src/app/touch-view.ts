@@ -3,6 +3,7 @@ import type { StickWays } from "../input/touch-actions";
 import type { TouchPhase } from "./touch-game";
 import type { TouchSecond } from "./touch-maps";
 import type { StorageLike } from "../input/remap";
+import { VIDEO_SHORT_SIDE } from "../netplay/stream";
 import type { LocaleKey, Translate } from "../i18n";
 
 /**
@@ -121,6 +122,18 @@ export function createTouchScreen(
   const prepareStream: TouchScreen["prepareStream"] = (shape) => {
     prepare();
     if (shape === "horizontal") screen.className = "touch-canvas wide";
+    // MAME draws as many pixels as the phone's screen has, and all of them are copied
+    // for the video, which is far smaller. Too many slow the whole game down (T91).
+    const win = doc.defaultView;
+    const sharpest = win?.devicePixelRatio ?? 1;
+    if (!win || sharpest <= 1) return;
+    Object.defineProperty(win, "devicePixelRatio", {
+      configurable: true,
+      get: () => {
+        const side = Math.min(screen.clientWidth, screen.clientHeight);
+        return side > 0 ? Math.min(sharpest, Math.max(1, VIDEO_SHORT_SIDE / side)) : 1;
+      },
+    });
   };
   const mount: TouchScreen["mount"] = (options) => {
     const { picture, onDown, onMove, onUp, onCoin, onStart, onPause, t } = options;

@@ -159,3 +159,50 @@ for (const [name, sides] of [
     for (const context of contexts) await context.close();
   });
 }
+
+test("raiden2 stream: a phone stops copying its picture when the computer leaves (T91)", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const { coreVersion } = games.find((game) => game.driver === "raiden2")!;
+  test.skip(
+    !existsSync(resolve(here, `../packages/web/public/static/cores/raiden2/${coreVersion}`)) ||
+      !existsSync(resolve(here, "../roms/raiden2.zip")),
+    "missing core/ROM for raiden2",
+  );
+  const room = `leave-${Date.now().toString(36)}`;
+  const phone = await englishContext(browser, { ...PHONE, deviceScaleFactor: 3 });
+  await phone.addInitScript(() => {
+    const page = window as unknown as { tracks: MediaStreamTrack[] };
+    page.tracks = [];
+    const capture = HTMLCanvasElement.prototype.captureStream;
+    HTMLCanvasElement.prototype.captureStream = function (...args) {
+      const stream = capture.apply(this, args);
+      page.tracks.push(...stream.getVideoTracks());
+      return stream;
+    };
+  });
+  const host = await phone.newPage();
+  const tracks = () =>
+    host.evaluate(() =>
+      (window as unknown as { tracks: MediaStreamTrack[] }).tracks.map((track) => track.readyState),
+    );
+  const link = (player: number): string =>
+    `/?token=${mintToken("dev", `leave-p${player}`)}#/game/raiden2/room/${room}/stream`;
+  await host.goto(link(1));
+  await expect(host.locator(".touch-hint")).toBeVisible({ timeout: 120_000 });
+  // The canvas is no larger than the video needs, however sharp the phone's screen is.
+  await expect
+    .poll(() => host.locator("#canvas").evaluate((el) => (el as HTMLCanvasElement).width))
+    .toBeLessThanOrEqual(480);
+  for (const states of [["ended"], ["ended", "ended"]]) {
+    const computer = await englishContext(browser, COMPUTER);
+    const guest = await computer.newPage();
+    await guest.goto(link(2));
+    await expect
+      .poll(() => guest.evaluate(() => document.querySelector("video")?.videoWidth ?? 0), { timeout: 60_000 })
+      .toBeGreaterThan(0);
+    expect((await tracks()).at(-1)).toBe("live");
+    await computer.close();
+    await expect.poll(tracks, { timeout: 30_000 }).toEqual(states);
+  }
+  await phone.close();
+});
