@@ -18,8 +18,9 @@ A file is `core/scoremap/<driver>.json`:
 ```
 
 The web app serves these files at `/static/scoremap/<driver>.json`; a missing
-file simply means the driver has no live score. All 12 games of the lobby have one,
-with both players, and `e2e/scores.e2e.ts` plays them to check it. `hiscore.dat`
+file means no live score in the browser, but `pnpm test` requires one for every game
+of the lobby, with every player of its `maxPlayers`. All 12 games have one, and
+`e2e/scores.e2e.ts` plays them to check it. `hiscore.dat`
 (`mame/plugins/hiscore/hiscore.dat`) already lists addresses for many games and
 is a good first hint — **gridlee has no entry**, so it must be found below.
 
@@ -169,8 +170,8 @@ play, then correlate with the on-screen score:
 
 Some games draw the score from regenerated tiles/video RAM with no numeric cell
 in RAM. If Cheat Search finds nothing stable, that driver has no readable live
-score: keep the file absent (the browser treats it as "no score") and pick
-another driver, rather than committing a wrong address.
+score. `pnpm test` requires a score map for every game of the lobby, so stop and ask
+the project's owner instead of committing a wrong address or weakening the test.
 
 ## Using the discovered address
 

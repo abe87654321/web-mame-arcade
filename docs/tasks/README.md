@@ -462,35 +462,13 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   server sim + video bandwidth per match. Depends: T01, T41, T28, T54 (go decision).
 
 ## Ongoing · game intake
-- [x] **T51 Onboard a newly-added game (repeatable)** – a runbook + read-only helper for whenever a new
-  `roms/<driver>.zip` appears, so publishing never ships a black-screen core (T49), a stale `romHash`, or
-  a game wrongly marked solo-only. **Every game in this arcade is meant to be played by 2+ players over
-  the network**, so `netplayMode` starts at `"lockstep"` and may only fall back to `"none"` on recorded
-  evidence (MAME says `savestate="unsupported"`, or `e2e/save-integrity.e2e.ts` fails).
-  `pnpm onboard --list` shows every `roms/*.zip` with no catalogue entry, its sha256 (`romHash`) and
-  whether `core/drivers.sh` knows it; `pnpm onboard --check <driver>` reports catalogue/`drivers.sh`
-  status and, when a native build exists, runs MAME's own ROM audit (`verifyroms`) plus MAME's
-  `savestate` netplay flag (`-listxml`). Full per-game flow:
-  (1) `pnpm onboard --list`; (2) add the driver's `SOURCES` to `core/drivers.sh` and
-  `core/build-native.sh <driver>`; (3) `pnpm onboard --check <driver>` → expect "set matches the pinned
-  commit" and read the recommended netplay mode; (4) add a `packages/web/public/games.json` entry
-  (name/title/`romHash`/`supportsSave`/`netplayMode`/`maxPlayers`/`romLicensed`/urls) —
-  `supportsSave:true` + `netplayMode:"lockstep"` by default; (5) `core/build-wasm.sh <driver> &&
-  core/publish-web.sh <driver>`; (6) **prove netplay**: `e2e/save-integrity.e2e.ts` must report
-  `verdict=PASS` (forward == reload) for the driver before it ships as lockstep (twincobr is the
-  counter-example: `savestate="unsupported"` and the gate FAILs, so it is `none`); (7) add an input
-  fixture `e2e/fixtures/inputs/<driver>.e2e.json` so the two-tab lockstep e2e exercises it, and run
-  `WMA_E2E_DRIVERS=<driver> pnpm --filter @wma/e2e test:e2e -g "netplay lockstep"`; (8) optionally
-  discover `core/scoremap/<driver>.json` (T47 workflow); (9) `node --test core/test/rom-audit.test.mjs`
-  and `pnpm --filter @wma/e2e test:e2e -g boot`; commit. Docs: 02, 03, 05, contracts/scoremap. Depends:
-  T49, T46 (save-integrity gate), T47. Helper: `core/onboard-game.mjs`
-  (`core/test/onboard-game.test.mjs`).
-  Note: onboarded all seven — `commando`, `jackal`, `rygar`, `tankfrce`, `geminij` (split clone;
-  `extraRomZips` mounts the parent `gemini.zip`) and `tigerh` (device ROM; `extraRomZips` mounts
-  `m68705p5.zip`) as lockstep (ROM + save-integrity OK), plus `gwar` solo-only (MAME omits
-  `MACHINE_SUPPORTS_SAVE`). The `extraRomZips` catalogue field (parent set / bios·device ROM mounted
-  by name under `-rompath`) is the general fix for clones and MCU-bearing drivers. Netplay reliability
-  of the new lockstep drivers is tracked by T53.
+- [x] **T51 Onboard a newly-added game (repeatable)** – the runbook is
+  [`T51-onboard-game.md`](T51-onboard-game.md): read it in full and follow it whenever a new `roms/<driver>.zip`
+  appears. It also has the nine games that are waiting (bloodbro, cabal, ddragon, ffight, gberet, ghouls, gondo,
+  lgtnfght, mercs), with their sources and an order to do them in. **Every game in this arcade is meant to be
+  played by 2+ players over the network**, so a game starts as `lockstep` and only falls back to `"none"` on recorded
+  evidence. A score map for every player is required. Helper: `core/onboard-game.mjs` (`pnpm onboard`), which is
+  read-only. Docs: 02, 03, 05, contracts/scoremap. Depends: T46, T47, T49, T73, T75, T89.
 - [x] **T53 Cross-peer lockstep is intermittent (reliability, bug)** – the two-tab `e2e/netplay.e2e.ts`
   is flaky even for the reference driver: one run had `gridlee`/`jackal` pass while `commando`/`rygar`/
   `tankfrce`/`gwar` FAILED with repeated `desync` at frames 60/120/180/240, and `raiden` failed once then
