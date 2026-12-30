@@ -17,8 +17,9 @@ A file is `core/scoremap/<driver>.json`:
 }
 ```
 
-The browser copies are served from `/static/scoremap/<driver>.json`; a missing
-file simply means the driver has no live score. `hiscore.dat`
+The web app serves these files at `/static/scoremap/<driver>.json`; a missing
+file simply means the driver has no live score. All 12 games of the lobby have one,
+with both players, and `e2e/scores.e2e.ts` plays them to check it. `hiscore.dat`
 (`mame/plugins/hiscore/hiscore.dat`) already lists addresses for many games and
 is a good first hint — **gridlee has no entry**, so it must be found below.
 
@@ -140,24 +141,29 @@ reads look like each byte is duplicated (`xx xx`), rebuild the core. Note ordina
 data can also be genuinely mirrored (`xx xx` pairs) — that alone is not the bug;
 the ROM cross-check above is the reliable test.
 
-**2. Scaled scores (`divisor`).** Some games store the score **×10** (or ×100).
-The raw cell then reads one decimal digit longer than the screen, e.g. twincobr at
-`0x3184e` (3-byte BCD, big) reads `104900` while the screen shows `10490`. When the
-matched value is a clean power-of-ten multiple of the on-screen score, keep the raw
-cell and add `"divisor": 10` (docs/contracts/scoremap.md); the browser and
-`verify.lua` both divide, so the leaderboard matches the screen:
+**2. Scores without their last zero (`multiplier`).** Many games keep the score
+divided by 10 and only draw the last 0. If the search finds the score ×10, look one
+byte lower before you believe it: the cell found starts in the middle of the score.
+Twin Cobra was mapped like that (`0x3184e`, `"divisor": 10`) and lost every digit
+above 99,990. The whole score is four bytes from `0x3184c`:
 
 ```json
 { "slot": 0, "cpu": ":maincpu", "space": "program",
-  "addr": "0x3184e", "len": 3, "format": "bcd", "endian": "big", "divisor": 10 }
+  "addr": "0x3184c", "len": 4, "format": "bcd", "endian": "big", "multiplier": 10 }
 ```
+
+**Check the high digits and the other player.** A low score fits many wrong cells.
+Write a big score such as 1234560 into a save state (`Core.save()`, change the bytes,
+`Core.load()`), play on until the player scores, and compare with the picture. In a
+game where players take turns, also watch the value while the turn changes: it can be
+the other player's for a few seconds (`elsewhere` in docs/contracts/scoremap.md).
 
 **Discovery tips on 16-bit boards.** Use `?scorewatch=1&base=…` to log RAM while you
 play, then correlate with the on-screen score:
 - a **score** increases **irregularly** (jumps with kills); a **timer** increases at
   a near-constant rate and often saturates — don't pick those;
 - the score cell should be **non-decreasing** across the session;
-- scaled scores always end in 0, so the raw cell is a multiple of 10/100.
+- scores on these boards usually end in 0, which may be missing from memory.
 
 ### If no stable cell exists
 
@@ -169,11 +175,7 @@ another driver, rather than committing a wrong address.
 ## Using the discovered address
 
 1. Write `core/scoremap/<driver>.json`.
-2. Build and publish the core + scoremap + `games.json` in one step:
-   ```sh
-   core/build-wasm.sh gridlee     # prints the new core hash
-   core/publish-web.sh gridlee    # copies the core to public/, updates games.json,
-                                  # and copies core/scoremap/gridlee.json to /static/scoremap/
-   ```
+2. Reload the page. The web app reads the file from here, so no core is built or
+   published for it.
 3. In the verifier (T33) `verify.lua` reads the same file's `addr`/`len`/`format`
    to read the final score on replay.

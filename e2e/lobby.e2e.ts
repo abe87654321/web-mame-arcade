@@ -106,7 +106,7 @@ test("two players and a watcher meet through the lobby alone", async ({ browser 
   await expect(alice.locator(".board-list .me")).toContainText("20,000");
   await shot(alice, "game-page");
 
-  // Raiden has no readable score yet: the play counts, the score says why not.
+  // This stand-in cannot read a score in Raiden: the play counts, the score says why not.
   await alice.goto("/#/lobby/raiden");
   await alice.getByRole("link", { name: "Play alone" }).click();
   await expect(alice.locator(".status:not(:empty)")).toHaveText("running Raiden");

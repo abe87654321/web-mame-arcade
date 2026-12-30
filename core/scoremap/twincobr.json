@@ -5,11 +5,21 @@
       "slot": 0,
       "cpu": ":maincpu",
       "space": "program",
-      "addr": "0x3184e",
-      "len": 3,
+      "addr": "0x3184c",
+      "len": 4,
       "format": "bcd",
       "endian": "big",
-      "divisor": 10
+      "multiplier": 10
+    },
+    {
+      "slot": 1,
+      "cpu": ":maincpu",
+      "space": "program",
+      "addr": "0x31850",
+      "len": 4,
+      "format": "bcd",
+      "endian": "big",
+      "multiplier": 10
     }
   ]
 }

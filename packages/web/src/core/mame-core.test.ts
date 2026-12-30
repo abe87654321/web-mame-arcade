@@ -77,6 +77,42 @@ describe("MameCore", () => {
     expect(netplay.readMemory).toHaveBeenCalledWith(":maincpu", "program", 0x4e80, 3);
   });
 
+  it("reads the other address while all of its conditions hold", () => {
+    const ram = new Uint8Array(0x20);
+    ram.set([0x37, 0x00], 5);
+    ram.set([0x18, 0x01], 17);
+    const netplay = {
+      readMemory: (_cpu: string, _space: string, addr: number, len: number) =>
+        ram.slice(addr, addr + len),
+    } as unknown as NetplayHooks;
+    const entry = (slot: number, value: number) => ({
+      slot,
+      cpu: ":maincpu",
+      space: "program" as const,
+      addr: "0x5",
+      len: 2,
+      format: "bcd" as const,
+      multiplier: 10,
+      elsewhere: {
+        addr: "0x11",
+        when: [
+          { addr: "0x1", value },
+          { addr: "0x2", value: 12 },
+        ],
+      },
+    });
+    const core = new MameCore(fakeModule(netplay), {
+      ...options,
+      score: { v: 1, players: [entry(0, 4), entry(1, 1)] },
+    });
+    ram.set([1, 12], 1);
+    expect([core.readScore(0), core.readScore(1)]).toEqual([370, 1180]);
+    ram[1] = 4;
+    expect([core.readScore(0), core.readScore(1)]).toEqual([1180, 370]);
+    ram[2] = 0;
+    expect([core.readScore(0), core.readScore(1)]).toEqual([370, 370]);
+  });
+
   it("throws for a slot with no scoremap entry", () => {
     const netplay = {
       enable: vi.fn(),

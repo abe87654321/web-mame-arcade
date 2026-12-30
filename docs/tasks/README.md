@@ -282,7 +282,7 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   typed. Adds the relay's `GET /rooms`, the `plays` table and `pnpm arcade`. Docs: 05, contracts/ws-messages,
   contracts/db-schema. Depends: T13, T31, T34, T56. Test: `pnpm --filter @wma/e2e test:lobby`.
   Note: scores need a scoremap, so Raiden, Raiden II and most other games show "Score not readable yet"
-  until T47; tested with a stand-in core only.
+  until T89; tested with a stand-in core only.
 - [x] **T60 "Watch instead" and "Leave room" froze a real game (bug)** – MAME's `JSMAME.exit` throws (the stock
   `emscripten_post.js` binds it before the wasm exports exist, and emsdk 6's `cwrap` then returns `undefined`),
   which stopped the page between closing the match and showing the next view. Stopping a core can no longer
@@ -447,6 +447,12 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   rebuilt: both players' aim is in work RAM.
   Docs: 02 ("Touch controls"). Depends: T63, T87.
   Test: `pnpm --filter @wma/e2e test:e2e touch-gwar` (real core and ROM, emulated phone). Not run: a real phone.
+- [x] **T89 Every game's score** – score maps for the nine games without one, and player 2 in all 12. Twin Cobra's
+  map lost the digits above 99,990 and Gridlee's moved only at the end of a turn; both are fixed. The format got
+  `multiplier` and `elsewhere` (also in `verify.lua`), the web app serves `core/scoremap/` without publishing, and a
+  demo after the game over no longer counts. No core was rebuilt. A stream guest's score is still not recorded: only
+  the host runs the game. Docs: 05, contracts/scoremap, `core/scoremap/README.md`. Depends: T47, T59, T76.
+  Test: `pnpm --filter @wma/e2e test:e2e scores` (real cores and ROMs; the numbers were read off the picture).
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

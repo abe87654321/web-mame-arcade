@@ -46,7 +46,7 @@ function toSafeNumber(value: bigint): number {
  */
 export function decodeScore(
   bytes: Uint8Array,
-  entry: Pick<ScoreMapEntry, "format" | "endian" | "len" | "divisor">,
+  entry: Pick<ScoreMapEntry, "format" | "endian" | "len" | "divisor" | "multiplier">,
 ): number {
   if (bytes.length !== entry.len) {
     throw new Error(
@@ -78,7 +78,7 @@ export function decodeScore(
   // Some games store the score scaled (e.g. ×10); `divisor` recovers the
   // on-screen score (docs/contracts/scoremap.md).
   const scaled = entry.divisor && entry.divisor > 1 ? value / BigInt(entry.divisor) : value;
-  return toSafeNumber(scaled);
+  return toSafeNumber(scaled * BigInt(entry.multiplier ?? 1));
 }
 
 /**

@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "players": [
+    {
+      "slot": 0,
+      "cpu": ":maincpu",
+      "space": "program",
+      "addr": "0x0ba1",
+      "len": 4,
+      "format": "binary",
+      "endian": "little"
+    },
+    {
+      "slot": 1,
+      "cpu": ":maincpu",
+      "space": "program",
+      "addr": "0x0bc7",
+      "len": 4,
+      "format": "binary",
+      "endian": "little"
+    }
+  ]
+}

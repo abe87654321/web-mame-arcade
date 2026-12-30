@@ -1,4 +1,12 @@
-import { appendFileSync, createReadStream, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
@@ -102,8 +110,43 @@ function devRoms(): Plugin {
   };
 }
 
+/**
+ * Serve and build `/static/scoremap/<driver>.json` straight from `core/scoremap/`,
+ * so a new score map arrives with `git pull`, without publishing the core again.
+ */
+export function scoreMaps(): Plugin {
+  const dir = fileURLToPath(new URL("../../core/scoremap", import.meta.url));
+  const names = () => readdirSync(dir).filter((name) => name.endsWith(".json"));
+  return {
+    name: "wma-scoremaps",
+    configureServer(server) {
+      server.middlewares.use("/static/scoremap", (req, res) => {
+        const name = (req.url ?? "").split("?")[0]!.slice(1);
+        res.setHeader("cache-control", "no-cache");
+        if (!names().includes(name)) {
+          // Without this the page would get index.html instead of a 404.
+          res.statusCode = 404;
+          res.end();
+          return;
+        }
+        res.setHeader("content-type", "application/json");
+        res.end(readFileSync(resolve(dir, name)));
+      });
+    },
+    generateBundle() {
+      for (const name of names()) {
+        this.emitFile({
+          type: "asset",
+          fileName: `static/scoremap/${name}`,
+          source: readFileSync(resolve(dir, name)),
+        });
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [scorewatchSink(), devRoms()],
+  plugins: [scorewatchSink(), devRoms(), scoreMaps()],
   server: {
     // Dev arcade is meant to be opened from other machines on the LAN.
     host: true,

@@ -11,6 +11,8 @@ import { PLAYER_SLOTS } from "./input.ts";
 /** Log format version, matching docs/contracts/scoremap.md. */
 export const SCOREMAP_VERSION = 1;
 
+const hexAddr = z.string().regex(/^0x[0-9a-fA-F]+$/, "0x-prefixed hex address");
+
 const slot = z.number().int().min(0).max(PLAYER_SLOTS - 1);
 
 export const scoreMapEntry = z.strictObject({
@@ -20,7 +22,7 @@ export const scoreMapEntry = z.strictObject({
   /** MAME address space the score lives in (docs/contracts/scoremap.md). */
   space: z.enum(["program", "io"]),
   /** Byte address, `0x`-prefixed hex. */
-  addr: z.string().regex(/^0x[0-9a-fA-F]+$/, "0x-prefixed hex address"),
+  addr: hexAddr,
   /** Number of bytes to read. */
   len: z.number().int().min(1).max(8),
   /** How to combine the bytes into a decimal score. */
@@ -32,6 +34,23 @@ export const scoreMapEntry = z.strictObject({
    * scaled (e.g. ×10); the divisor recovers the on-screen score.
    */
   divisor: z.number().int().min(1).optional(),
+  /**
+   * Multiply the result by this (default 1), after the division. Many games leave
+   * the last zero out of memory and only draw it.
+   */
+  multiplier: z.number().int().min(1).optional(),
+  /**
+   * For a game where the score moves when the turn changes: while every byte of
+   * `when` has its value, the score is at this `addr` instead.
+   */
+  elsewhere: z
+    .strictObject({
+      addr: hexAddr,
+      when: z
+        .array(z.strictObject({ addr: hexAddr, value: z.number().int().min(0).max(255) }))
+        .min(1),
+    })
+    .optional(),
 });
 
 export const scoreMap = z

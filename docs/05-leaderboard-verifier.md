@@ -45,8 +45,8 @@ enter `scores`. The board on the page says "Not verified".
 - `GET /api/me/games` (token) - per game: times played, best score, rank, last played.
 - `GET /api/games/:driver/scores` - best score per player, top 10.
 
-Recording starts when the player presses Start, so the demo's score does not count
-(`packages/web/src/app/score-recorder.ts`). A stream guest runs no core, so only the play is recorded.
+Recording starts when the player presses Start, and stops three samples after their game is over, so the
+demo's score does not count (`packages/web/src/app/score-recorder.ts`; `touch-maps.ts` knows when a game is on). A stream guest runs no core, so only the play is recorded.
 
 ## API + boards (T34)
 `packages/api` (Fastify) issues the relay join JWTs and serves the catalogue and boards:

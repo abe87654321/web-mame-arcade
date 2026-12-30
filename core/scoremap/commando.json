@@ -1,0 +1,25 @@
+{
+  "v": 1,
+  "players": [
+    {
+      "slot": 0,
+      "cpu": ":maincpu",
+      "space": "program",
+      "addr": "0xee91",
+      "len": 3,
+      "format": "bcd",
+      "endian": "big",
+      "multiplier": 10
+    },
+    {
+      "slot": 1,
+      "cpu": ":maincpu",
+      "space": "program",
+      "addr": "0xee94",
+      "len": 3,
+      "format": "bcd",
+      "endian": "big",
+      "multiplier": 10
+    }
+  ]
+}

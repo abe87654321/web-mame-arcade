@@ -148,7 +148,7 @@ or join a room. Your best scores appear on the home page.
 - **Your own PostgreSQL:** set `WMA_PG_URL` and Docker is not needed.
 
 Scores come from each player's browser and are not verified yet. A game needs a
-[score map](core/scoremap/README.md) before its score can be read; Gridlee, TwinBee and Twin Cobra have one.
+[score map](core/scoremap/README.md) before its score can be read; all 12 games have one, for both players.
 
 The lobby shows a drawn picture for each game. To show the real game instead, put a PNG of its screen in
 `packages/web/public/static/faces/<driver>.png`, which Git ignores

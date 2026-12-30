@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { BUTTON_BITS } from "../input/buttons";
 import { createScoreRecorder } from "./score-recorder";
 
-function setup(options: { active?: () => boolean } = {}) {
+function setup(options: { active?: () => boolean; playing?: () => boolean } = {}) {
   let score: number | null = 0;
   const save = vi.fn();
   const recorder = createScoreRecorder({
@@ -11,6 +11,7 @@ function setup(options: { active?: () => boolean } = {}) {
       return score;
     },
     active: options.active ?? (() => true),
+    ...(options.playing ? { playing: options.playing } : {}),
     save,
     saveEvery: 3,
   });
@@ -65,5 +66,18 @@ describe("score recorder (T59)", () => {
     running = true;
     recorder.buttons(BUTTON_BITS.start);
     expect(save).toHaveBeenCalledOnce();
+  });
+
+  it("counts the last points after a game over, and not the demo that follows", () => {
+    let playing = false;
+    const { recorder, save, play } = setup({ playing: () => playing });
+    recorder.buttons(BUTTON_BITS.start);
+    play(25_000, 25_000);
+    playing = true;
+    play(0, 0, 300);
+    playing = false;
+    play(500, 500, 500, 18_000, 18_000, 18_000);
+    recorder.finish();
+    expect(save.mock.calls.at(-1)).toEqual([500]);
   });
 });

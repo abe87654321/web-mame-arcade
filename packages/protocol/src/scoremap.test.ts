@@ -31,6 +31,19 @@ describe("scoremap schema", () => {
     expect(scoreMapEntry.safeParse({ ...entry, divisor: 1.5 }).success).toBe(false);
   });
 
+  it("accepts a multiplier and an address that depends on the turn", () => {
+    const swapped = {
+      ...entry,
+      multiplier: 10,
+      elsewhere: { addr: "0xc237", when: [{ addr: "0xc22b", value: 4 }] },
+    };
+    expect(scoreMapEntry.parse(swapped)).toEqual(swapped);
+    expect(scoreMapEntry.safeParse({ ...entry, multiplier: 0 }).success).toBe(false);
+    expect(
+      scoreMapEntry.safeParse({ ...entry, elsewhere: { addr: "0xc237", when: [] } }).success,
+    ).toBe(false);
+  });
+
   it("accepts an empty players list", () => {
     expect(scoreMap.safeParse({ v: 1, players: [] }).success).toBe(true);
   });

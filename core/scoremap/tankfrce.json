@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "players": [
+    {
+      "slot": 0,
+      "cpu": ":c117",
+      "space": "program",
+      "addr": "0x2fc2af",
+      "len": 4,
+      "format": "bcd",
+      "endian": "big"
+    },
+    {
+      "slot": 1,
+      "cpu": ":c117",
+      "space": "program",
+      "addr": "0x2fc2b3",
+      "len": 4,
+      "format": "bcd",
+      "endian": "big"
+    }
+  ]
+}

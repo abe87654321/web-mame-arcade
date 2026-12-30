@@ -7,13 +7,20 @@ import { BUTTON_BITS } from "../input/buttons";
  * Nothing is recorded until the player presses Start: before that the score cell
  * holds the demo's score, or whatever the memory test left there. A value counts
  * once two samples in a row are at least that high, which drops one-off garbage.
+ * After the game is over only the next few samples count: long enough for the last
+ * points, and too short for the demo that follows, which has a score too.
  */
+
+/** Samples that still count after the game is over. */
+const LAST_SAMPLES = 3;
 
 export interface ScoreRecorderDeps {
   /** The player's current score; throws when this game's score is unknown. */
   readScore: () => number;
   /** Whether buttons reach the game now (an online match is running). */
   active: () => boolean;
+  /** Whether this player's game is running; unknown (undefined) counts as running. */
+  playing?: () => boolean | undefined;
   save: (score: number | null) => void;
   /** Samples between two reports while the score is rising. */
   saveEvery?: number;
@@ -35,6 +42,8 @@ export function createScoreRecorder(deps: ScoreRecorderDeps): ScoreRecorder {
   let best: number | null = null;
   let saved: number | null = null;
   let sinceSave = 0;
+  /** Samples since the game was over; it has not begun before the first one. */
+  let over = LAST_SAMPLES;
 
   const read = (): number | null => {
     try {
@@ -51,7 +60,8 @@ export function createScoreRecorder(deps: ScoreRecorderDeps): ScoreRecorder {
   };
   const sample = (): void => {
     if (!started) return;
-    const score = read();
+    over = deps.playing?.() === false ? over + 1 : 0;
+    const score = over > LAST_SAMPLES ? null : read();
     if (score !== null && previous !== null) {
       best = Math.max(best ?? 0, Math.min(previous, score));
     }
