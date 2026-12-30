@@ -66,13 +66,18 @@ describe("i18n core (T1)", () => {
   it("resolves a localized game name and falls back to English", () => {
     expect(gameName("twinbee", "zh", "TwinBee")).toBe("兵蜂");
     expect(gameName("twinbee", "ja", "TwinBee")).toBe("兵蜂");
-    expect(gameName("gridlee", "zh", "Gridlee")).toBe("Gridlee");
+    expect(gameName("gridlee", "zh", "Gridlee")).toBe("格利雷");
+    expect(gameName("gridlee", "ja", "Gridlee")).toBe("グリッドリー");
+    expect(gameName("gridlee", "ar", "Gridlee")).toBe("غريدلي");
+    // Gridlee has no German name: it stays the English title there.
+    expect(gameName("gridlee", "de", "Gridlee")).toBe("Gridlee");
     expect(gameName("unknown", "zh", "Mystery")).toBe("Mystery");
   });
 
   it("resolves a localized genre and falls back to English", () => {
     expect(gameGenre("twinbee", "zh", "Shooter")).toBe("纵版射击");
-    expect(gameGenre("gridlee", "zh", "Arcade")).toBe("Arcade");
+    expect(gameGenre("gridlee", "zh", "Arcade")).toBe("竞技场射击");
+    expect(gameGenre("gridlee", "de", "Arena shooter")).toBe("Arena shooter");
   });
 
   it("detects a locale from a BCP-47 language tag, defaulting to zh", () => {

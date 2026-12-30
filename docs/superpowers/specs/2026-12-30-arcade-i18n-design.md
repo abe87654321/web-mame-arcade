@@ -46,14 +46,14 @@ Chinese (era arcade-hall names). The three the user fixed are marked ✅.
 | gwar | Guerrilla War | 古巴战士 | SNK 1987 = ゲバラ; a.k.a. 古巴英雄 |
 | rygar | Rygar | 阿尔戈斯战士 | confirmed (JP アルゴスの戦士) |
 | twincobr | Twin Cobra | 究极虎 | confirmed (JP 究極タイガー; a.k.a. 双眼镜蛇) |
-| gridlee | Gridlee | Gridlee | confirmed (no era name; 1983 US prototype) — keep EN |
+| gridlee | Gridlee | 格利雷 | user change (2026-12-30): zh 格利雷 · ja グリッドリー · ar غريدلي; de/fr/es keep EN |
 
 Other languages (rule + the specific Japanese originals; de/fr/es/ar keep the English
 title, which is standard for arcade games in those locales):
 - **ja (Japanese original titles):** twinbee 兵蜂, commando 戦場の狼, rygar アルゴスの戦士,
   tankfrce タンクフォース, geminij ジェミニウィング, tigerh タイガーヘリ, raiden 雷電,
-  raiden2 雷電 II, twincobr 究極タイガー, gwar ゲバラ. Keep English: gridlee, jackal.
-- **de / fr / es / ar:** English title (no translation).
+  raiden2 雷電 II, twincobr 究極タイガー, gwar ゲバラ, gridlee グリッドリー. Keep English: jackal.
+- **de / fr / es:** English title (no translation). **ar:** English title, except gridlee (غريدلي).
 
 The user can correct any of the three ⚠️ rows (and any other) at approval; the values are
 plain strings in one file, so edits are trivial.
@@ -150,6 +150,6 @@ re-render + `applyLocaleToDoc`. Styled to fit the retro theme; RTL-safe.
 
 ## Open items
 - ~~Confirm the three ⚠️ Chinese names~~ — **confirmed** (rygar 阿尔戈斯战士, twincobr 究极虎,
-  gridlee Gridlee); trivial to edit in `zh.ts` later if needed.
-- de/fr/es/ar keep English titles by default; say the word if any game should get a
-  translated title there.
+  gridlee 格利雷); trivial to edit in `zh.ts` later if needed.
+- de/fr/es keep English titles by default; ar too, except gridlee (غريدلي). Say the word if any
+  game should get a translated title there.

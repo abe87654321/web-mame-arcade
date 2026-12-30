@@ -279,6 +279,7 @@ export const zhGames: GameNames = {
   raiden: { title: "雷电", genre: "纵版射击" },
   raiden2: { title: "雷电 2", genre: "纵版射击" },
   geminij: { title: "昆虫世界", genre: "纵版射击" },
+  gridlee: { title: "格利雷", genre: "竞技场射击" },
   tankfrce: { title: "坦克大战 2", genre: "坦克对战" },
   tigerh: { title: "老虎直升机", genre: "纵版射击" },
   gwar: { title: "古巴战士", genre: "横版射击" },

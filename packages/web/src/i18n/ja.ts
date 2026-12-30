@@ -279,6 +279,7 @@ export const jaGames: GameNames = {
   raiden: { title: "雷電", genre: "縦シューティング" },
   raiden2: { title: "雷電 II", genre: "縦シューティング" },
   geminij: { title: "ジェミニウィング", genre: "縦シューティング" },
+  gridlee: { title: "グリッドリー", genre: "アリーナシューティング" },
   tankfrce: { title: "タンクフォース", genre: "タンクアクション" },
   tigerh: { title: "タイガーヘリ", genre: "縦シューティング" },
   gwar: { title: "ゲバラ", genre: "アクションシューティング" },

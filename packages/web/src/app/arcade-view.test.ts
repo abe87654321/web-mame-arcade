@@ -202,9 +202,9 @@ describe("Chinese (zh) game names and the language switcher", () => {
 });
 
 describe("Japanese (ja) game names and Arabic (ar) labels", () => {
-  it("uses the Japanese original for TwinBee and keeps gridlee in English", () => {
+  it("uses the Japanese original for TwinBee and names Gridlee in katakana", () => {
     expect(gameName("twinbee", "ja", "TwinBee")).toBe("兵蜂");
-    expect(gameName("gridlee", "ja", "Gridlee")).toBe("Gridlee");
+    expect(gameName("gridlee", "ja", "Gridlee")).toBe("グリッドリー");
   });
 
   it("renders the game grid's labels in Arabic", () => {

@@ -268,5 +268,8 @@ export const ar: Dictionary = {
   "lang.label": "اللغة",
 };
 
-// No per-game names in Arabic (arcade titles stay English).
-export const arGames: GameNames = {};
+// Arcade titles stay in English in Arabic, except where a transliteration is
+// used (Gridlee).
+export const arGames: GameNames = {
+  gridlee: { title: "غريدلي", genre: "إطلاق نار في الحلبة" },
+};
