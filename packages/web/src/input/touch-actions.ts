@@ -20,7 +20,8 @@ import {
  *
  * In a game where a tank drives (T85) or a soldier runs (T86), the first finger is a stick
  * instead: it holds the direction from where it landed, so nobody has to know where they are.
- * In Rygar (T87) a tap attacks once while the automatic attacks are off.
+ * In Rygar (T87) a tap attacks once while the automatic attacks are off. In Guerrilla War (T88)
+ * the second finger is a stick too, which aims the gun; without it the gun follows the first one.
  */
 
 /** The second tap of a double tap comes this soon after the first one. */
@@ -54,6 +55,8 @@ function createFingerStick(ways: StickWays, sensitivity: () => number) {
       middle = at && { ...at };
       held = null;
     },
+    /** In eighths of a turn clockwise from the right, or null. */
+    points: (): number | null => (held === null ? null : held * (8 / ways)),
     held: (): number => (held === null ? 0 : ROUND[held * (8 / ways)]!),
     at(at: Point): void {
       if (!middle) return;
@@ -99,7 +102,9 @@ export function createActionControls(options: {
   stick?: StickWays;
   /** With automatic fire off, a tap attacks once. */
   tapAttack?: boolean;
-}): TouchControls & { firing(): boolean; takeAttack(): boolean } {
+  /** With `stick`: the second finger aims, and uses button 2 when it lifts without aiming. */
+  aims?: boolean;
+}): TouchControls & { firing(): boolean; takeAttack(): boolean; aim(): number | null } {
   const { reach, settings } = options;
   const fly = createStick(options);
   const stick = options.stick
@@ -108,6 +113,9 @@ export function createActionControls(options: {
   /** The finger that steers. When it lifts, the second one does not take over. */
   let first: First | null = null;
   let second: number | null = null;
+  const aimStick = options.aims ? createFingerStick(8, () => settings().sensitivity) : null;
+  /** Where the second finger points, or pointed last before it came back to its middle. */
+  let aimed: number | null = null;
   let target: Point | null = null;
   let lastShip: Point | null = null;
   /** When a tap ended that may be the first of two. */
@@ -135,10 +143,17 @@ export function createActionControls(options: {
       } else if (second === null) {
         second = id;
         first.canTap = false;
-        press = true;
+        aimed = null;
+        // It may still slide, to aim.
+        if (aimStick) aimStick.down(at);
+        else press = true;
       }
     },
     move(id, at) {
+      if (second === id && aimStick) {
+        aimStick.at(at);
+        aimed = aimStick.points() ?? aimed;
+      }
       if (first?.id !== id) return;
       first.at = at;
       stick?.at(at);
@@ -146,7 +161,11 @@ export function createActionControls(options: {
       if (Math.hypot(at.x - from.x, at.y - from.y) > SLOP) first.canTap = false;
     },
     up(id, time, cancelled = false) {
-      if (second === id) second = null;
+      if (second === id) {
+        second = null;
+        if (aimStick && aimed === null && !cancelled) press = true;
+        aimed = null;
+      }
       if (first?.id !== id) return;
       const held = time - first.since;
       if (first.canTap && !cancelled && held >= TAP_MIN_MS && held <= TAP_MAX_MS) {
@@ -185,6 +204,10 @@ export function createActionControls(options: {
       return wanted;
     },
     firing: () => fire,
+    aim() {
+      const points = options.aims ? (aimed ?? stick?.points() ?? null) : null;
+      return points === null ? null : (points + 2) % 8;
+    },
     takeAttack() {
       const wanted = attack;
       attack = false;

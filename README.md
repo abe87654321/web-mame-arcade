@@ -28,7 +28,7 @@ same game. Watchers follow a match live by replaying those same inputs.
 
 - **Play in the browser.** The emulator and the game run on the player's own machine, with keyboard
   and gamepad support and remappable controls.
-- **Play on a phone.** Eight shooting games, Tank Force, Commando and Rygar are steered with your fingers, alone or online. A phone and
+- **Play on a phone.** Every game is steered with your fingers, alone or online. A phone and
   a computer can play together.
 - **Lobby.** One page with every game, the open rooms, a player or watcher choice, and scoreboards.
 - **Play online.** Inputs travel directly between browsers over WebRTC. Matches run in lockstep, or
@@ -48,7 +48,7 @@ same game. Watchers follow a match live by replaying those same inputs.
 
 December 2026:
 
-- **Finger controls** for eight shooting games, Tank Force, Commando and Rygar on phones and tablets, with a Config menu.
+- **Finger controls** for all 12 games on phones and tablets, with a Config menu.
 - **Games lobby** with accounts, open rooms, scoreboards and optional pictures of the real games.
 - **Two more online games:** Twin Cobra and Guerrilla War. All 12 games can now be played online.
 - **Stream play**, with watchers and the PyroWave picture.
@@ -67,7 +67,7 @@ The project is under active development and has no production release yet.
 | Area | Status |
 | --- | --- |
 | Solo play, online play, stream play, spectating and replays | Implemented |
-| Finger controls on phones and tablets | Implemented for eleven games |
+| Finger controls on phones and tablets | Implemented for all 12 games |
 | Accounts, game catalogue and leaderboard API | Implemented |
 | Score verification | In progress: the native replay step does not work yet (T48) |
 | Production deployment | Planned (T42) |
@@ -81,7 +81,7 @@ Task numbers refer to the [task list](docs/tasks/README.md).
 | Commando | `commando` | Lockstep | Yes |
 | Gemini Wing | `geminij` | Lockstep | Yes |
 | Gridlee | `gridlee` | Lockstep | Yes |
-| Guerrilla War | `gwar` | Lockstep | No |
+| Guerrilla War | `gwar` | Lockstep | Yes |
 | Jackal | `jackal` | Lockstep | Yes |
 | Raiden | `raiden` | Rollback | Yes |
 | Raiden II | `raiden2` | Lockstep | Yes |
@@ -185,6 +185,9 @@ alone, online and in stream play:
 - **Rygar** runs, climbs and crouches with the same finger, and a second finger jumps while he runs on. A **double
   tap** turns the automatic attacks off and on; while they are off, a tap attacks once. Two players take turns as in
   Commando, and each can continue with their own coin and Start.
+- **Guerrilla War** runs the same way and aims where he runs. **Slide a second finger** to aim another way while he runs
+  on, or **tap with it** to throw a grenade and to get in or out of a tank. A **double tap** turns automatic fire off and
+  on, to spare the hostages. Player 2 can join at any time, and one coin of player 2 is two credits.
 - **Config** opens a menu with Coin, Start, finger sensitivity, top speed and auto continue. When you play
   Raiden, Raiden II, Twin Cobra or Gemini Wing alone, it can also slow the enemies.
 

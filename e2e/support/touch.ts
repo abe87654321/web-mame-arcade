@@ -25,6 +25,9 @@ export async function touchGame(page: Page, driver: string, host: Page = page) {
       type,
       touchPoints: points.map(([x, y], id) => ({ x: x!, y: y!, id })),
     });
+  /** Lifts this finger alone, by its place in the last list; the others stay. */
+  const lift = (id: number, x: number, y: number) =>
+    cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [{ x, y, id }] });
   const tap = async (x: number, y: number): Promise<void> => {
     await send("touchStart", [[x, y]]);
     await page.waitForTimeout(70);
@@ -92,7 +95,7 @@ export async function touchGame(page: Page, driver: string, host: Page = page) {
     await page.waitForTimeout(100);
     await send("touchEnd", []);
   };
-  return { send, tap, flyTo, state, read, picture, px };
+  return { send, lift, tap, flyTo, state, read, picture, px };
 }
 
 /** The game as player `slot` has it, on any page that runs it. */

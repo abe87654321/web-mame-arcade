@@ -7,6 +7,7 @@ import {
   type TouchControls,
   type TouchSettings,
 } from "../input/touch";
+import { createDial } from "../input/dial";
 import { createActionControls } from "../input/touch-actions";
 import type { Pacer } from "../netplay/pacer";
 import { createEnemyHold, type HoldCore } from "./enemy-hold";
@@ -47,6 +48,8 @@ const STEADY = 8;
  * It takes coins only after its credits stood still this long.
  */
 const SETTLED = 60;
+/** No game counts more credits. Guerrilla War's test leaves 165 for longer than `SETTLED`. */
+const FULL = 99;
 /** Patterns that stay for a while are far more than anybody pays at once. */
 const MOST_COINS = 4;
 /** More frames than a match ever goes back. */
@@ -80,11 +83,20 @@ interface PlayerDeps {
 }
 
 /** Turns the fingers and the menu into one player's buttons, frame by frame. */
-function createTouchPlayer(deps: PlayerDeps & { map: TouchGameMap; cost?: () => number }) {
+function createTouchPlayer(
+  deps: PlayerDeps & {
+    map: TouchGameMap;
+    /** Credits that a game takes. */
+    cost?: () => number;
+    /** Credits for one coin. */
+    pays?: () => number;
+  },
+) {
   const { controls, map } = deps;
   /** There is something to steer, and it fires. */
   const acts = (state: TouchGameState): boolean =>
     map.stick ? state.drives === true : state.ship !== null;
+  const pays = (): number => deps.pays?.() ?? 1;
   let phase: TouchPhase = "ready";
   /** Frames since the phase began. */
   let age = 0;
@@ -110,7 +122,8 @@ function createTouchPlayer(deps: PlayerDeps & { map: TouchGameMap; cost?: () => 
   let coin: { age: number; counted: boolean } | null = null;
 
   /** Coins that a game still needs. */
-  const missing = (): number => Math.max(0, (deps.cost?.() ?? 1) - credits - coins);
+  const missing = (): number =>
+    Math.max(0, Math.ceil(((deps.cost?.() ?? 1) - credits) / pays()) - coins);
   /** Frames that the game has said something new. */
   let newCredits = { value: 0, age: 0 };
   let newPlaying = 0;
@@ -126,7 +139,7 @@ function createTouchPlayer(deps: PlayerDeps & { map: TouchGameMap; cost?: () => 
           ? "asked"
           : phase;
     toldMissing = missing();
-    deps.onChange(shown, credits + coins, toldMissing, firing);
+    deps.onChange(shown, credits + coins * pays(), toldMissing, firing);
   };
 
   const enter = (next: TouchPhase): void => {
@@ -137,6 +150,7 @@ function createTouchPlayer(deps: PlayerDeps & { map: TouchGameMap; cost?: () => 
 
   /** Automatic fire presses button 1 in this frame. */
   const taps = (state: TouchGameState): boolean => {
+    if (state.holdFire) return true;
     // These games fire once per press, so automatic fire is quick tapping.
     if (!map.runAttack) return rhythm % 4 < 2;
     sinceAttack += 1;
@@ -161,9 +175,10 @@ function createTouchPlayer(deps: PlayerDeps & { map: TouchGameMap; cost?: () => 
       if (state.credits !== newCredits.value) newCredits = { value: state.credits, age: 0 };
       newCredits.age += 1;
       const first = !settled;
-      settled ||= newCredits.age >= SETTLED;
+      const real = state.credits <= FULL;
+      settled ||= real && newCredits.age >= SETTLED;
       const believed =
-        newCredits.age >= SETTLED ||
+        (real && newCredits.age >= SETTLED) ||
         (newCredits.age >= STEADY && state.credits <= credits + MOST_COINS);
       if (settled && believed && state.credits !== credits) {
         if (!first && coin && !coin.counted && state.credits > credits) {
@@ -279,6 +294,20 @@ function createForesight(map: TouchGameMap) {
   };
 }
 
+/** Turns the gun of a game with `aims` to where the fingers point. */
+function createAim(controls: TouchControls) {
+  const dial = createDial();
+  return {
+    sent: dial.sent,
+    /** The buttons for `frame`; `next` is the frame that the core runs next. */
+    turn({ aim, drives }: TouchGameState, next: number, frame: number): number {
+      if (aim !== undefined && drives) return dial.turn(aim, controls.aim?.() ?? null, next, frame);
+      dial.forget();
+      return 0;
+    },
+  };
+}
+
 /** One player alone: this steps the core itself. */
 export function createTouchGame(
   deps: PlayerDeps & {
@@ -299,6 +328,7 @@ export function createTouchGame(
   /** Player-only frames leave `frame` as it is, so the ship's steps have their own count. */
   let steps = 0;
   const foresight = createForesight(map);
+  const aim = createAim(deps.controls);
   /** The part of a frame that the enemies are owed. */
   let enemies = 0;
 
@@ -306,8 +336,9 @@ export function createTouchGame(
     const state = look(map, core, 0);
     if (!state) return;
     const ship = foresight.ship(state, steps, steps);
-    let mask = buttons | player.steer({ ...state, ship });
+    let mask = buttons | player.steer({ ...state, ship }) | aim.turn(state, steps, steps);
     foresight.sent(steps, mask);
+    aim.sent(steps, mask);
     steps += 1;
     if (runPlayerOnly && player.phase() === "playing") {
       enemies += deps.enemySpeed();
@@ -374,19 +405,24 @@ export function createTouchMatchPlayer(
   let offered = false;
   const player = createTouchPlayer({
     ...deps,
+    pays: () => map.coinPays?.[deps.slot()] ?? 1,
     cost: () => (!offered && paysForTwo() ? 2 : 1),
     autoContinue: () => (offered || !map.turns || forBoth()) && deps.autoContinue(),
   });
   const foresight = createForesight(map);
+  const aim = createAim(deps.controls);
 
   return {
     buttons(frame, held) {
       const state = look(map, core, deps.slot());
       if (!state) return held;
       offered = state.offers === true;
-      const ship = foresight.ship(state, deps.nextFrame(), frame);
-      const mask = held | player.steer({ ...state, ship }) | player.press(state);
+      const next = deps.nextFrame();
+      const ship = foresight.ship(state, next, frame);
+      const steered = player.steer({ ...state, ship }) | aim.turn(state, next, frame);
+      const mask = held | steered | player.press(state);
       foresight.sent(frame, mask);
+      aim.sent(frame, mask);
       return mask;
     },
     coin: player.coin,

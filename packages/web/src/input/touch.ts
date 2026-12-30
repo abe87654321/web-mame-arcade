@@ -61,6 +61,11 @@ export interface TouchControls {
   firing?(): boolean;
   /** True once per tap that attacks once, in a game with `tapAttack`. */
   takeAttack?(): boolean;
+  /**
+   * Where the fingers point the gun, in eighths of a turn clockwise from up, or null. Only
+   * where the player aims apart from running.
+   */
+  aim?(): number | null;
 }
 
 /** A finger that takes the ship along. */
