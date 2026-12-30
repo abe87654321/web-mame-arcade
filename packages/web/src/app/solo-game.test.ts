@@ -4,13 +4,14 @@ import { createPacer } from "../netplay/pacer";
 import { createSoloGame } from "./solo-game";
 
 describe("createSoloGame", () => {
-  const setup = (info: () => string) => {
+  const setup = (info: () => string, onFrame?: () => void) => {
     let time = 0;
     const step = vi.fn<(frame: number, inputs: FrameInputs) => void>();
     const core = { step, debugInfo: info, setSilent: vi.fn(), setMuted: vi.fn() };
     const game = createSoloGame({
       core,
       pacer: createPacer({ frameMs: 10, now: () => time, maxDebt: 2 }),
+      ...(onFrame ? { onFrame } : {}),
     });
     const tick = (after: number, inputs: FrameInputs): void => {
       time += after;
@@ -56,6 +57,35 @@ describe("createSoloGame", () => {
     expect(core.setMuted.mock.invocationCallOrder[0]).toBeGreaterThan(
       core.setSilent.mock.invocationCallOrder[0]!,
     );
+  });
+
+  it("fires onFrame once per stepped frame, before the step", () => {
+    const onFrame = vi.fn();
+    const { step, tick } = setup(() => "t=0.0", onFrame);
+    tick(0, [0, 0, 0, 0]);
+    tick(5, [0, 0, 0, 0]); // not due yet: no frame
+    tick(10, [0, 0, 0, 0]);
+    expect(step).toHaveBeenCalledTimes(2);
+    expect(onFrame).toHaveBeenCalledTimes(2);
+    expect(onFrame.mock.invocationCallOrder![0]).toBeLessThan(
+      step.mock.invocationCallOrder![0]!,
+    );
+    expect(onFrame.mock.invocationCallOrder![1]).toBeLessThan(
+      step.mock.invocationCallOrder![1]!,
+    );
+  });
+
+  it("does not fire onFrame while MAME is still building", () => {
+    const onFrame = vi.fn();
+    let info = "no-machine";
+    const { step, tick } = setup(() => info, onFrame);
+    for (let i = 0; i < 5; i += 1) tick(10, [0, 0, 0, 0]);
+    expect(onFrame).not.toHaveBeenCalled();
+    expect(step).not.toHaveBeenCalled();
+    info = "t=0.0";
+    tick(10, [0, 0, 0, 0]);
+    expect(onFrame).toHaveBeenCalledTimes(1);
+    expect(step).toHaveBeenCalledTimes(1);
   });
 
   it("starts at frame 0 once MAME has built the game", () => {

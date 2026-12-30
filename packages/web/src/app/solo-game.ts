@@ -9,6 +9,13 @@ import type { Pacer } from "../netplay/pacer";
 export function createSoloGame(deps: {
   core: Pick<Core, "step" | "debugInfo" | "setSilent" | "setMuted">;
   pacer: Pacer;
+  /**
+   * Called at the boundary of every frame that will actually be stepped,
+   * before `core.step`. Not called while MAME is still building, and not on
+   * a display refresh the pacer skips. Host-local work (e.g. reading the
+   * game's state for the auto-fire gate) belongs here.
+   */
+  onFrame?: () => void;
 }): { tick(localMask: number, inputs: FrameInputs): void } {
   const { core, pacer } = deps;
   let frame = 0;
@@ -33,6 +40,7 @@ export function createSoloGame(deps: {
       // At most one frame per display refresh: every frame draws, and drawing a
       // second one that nobody sees slows a computer that is already behind.
       if (pacer.due() === 0) return;
+      deps.onFrame?.();
       core.step(frame, inputs);
       frame += 1;
       pacer.consume(1);
