@@ -49,11 +49,16 @@ fixed**. Gamepad: **the X button** (standard mapping, button index 2).
   - before the first read: suppressed (the core is still booting).
   - Slots 2/3: the maps are only verified for slots 0/1, so they get **no gate** (plain
     rhythm) — documented limitation of local 4-player setups.
-- **Stream guests** have no local core (they cannot read the host's game state): the toggle
-  works with no gate (plain rhythm). Degraded, but functional.
+- **Stream play** has no local core to read (a guest runs no core at all), so its auto-fire
+  works with no gate (plain rhythm). As in the play route the toggle is absent **only in
+  finger mode** (a touch device on a phone game), where the finger controls own it; a computer
+  player of a phone game keeps its Left Ctrl / pad-X toggle. A watcher does not play, so none
+  at all. (Bug fixed: the stream once dropped the toggle for every phone game, so Ctrl/X never
+  fired in Raiden / Tiger-Heli / Gemini Wing on a computer.)
 - **Indicator**: a small label in the picture's corner, shown **only while on**, reading
   the existing `touch.autoFireOn`/`Off` strings (same wording as the phone, no new
-  translations), reflecting slot 0 (the local player).
+  translations), reflecting slot 0 (the local player). It is shown in stream play as well as
+  the play route.
 - In **touch mode** the toggle is not wired (keys do nothing); touch keeps its own
   auto-fire.
 

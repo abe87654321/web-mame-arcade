@@ -578,6 +578,66 @@ describe("createApp", () => {
     app.destroy();
   });
 
+  // A stream has no game to read, so its auto-fire is ungated, but a computer
+  // player of a phone game keeps the left-Ctrl / pad-X toggle (it is absent
+  // only in finger mode, as in the play route). Regression: the stream once
+  // dropped the toggle for every phone game, so Ctrl/X never fired in Raiden,
+  // Tiger-Heli or Gemini Wing.
+  async function streamHostAutofire(touchDevice: boolean): Promise<FakeElement> {
+    const phoneGame: GameEntry = { ...entry, driver: "raiden", controls: "phone" };
+    const socket = new FakeWebSocket();
+    const pc = new FakePeerConnection();
+    const h = harness({
+      relayUrl: "ws://relay.test/ws",
+      token: "jwt",
+      iceServers: [],
+      socketFactory: fakeSocketFactory(socket),
+      factory: fakeRtcFactory([pc]),
+    });
+    const view = {
+      settings: { enemySpeed: 1, sensitivity: 1, speed: 1, autoContinue: true },
+      show: vi.fn(),
+      destroy: vi.fn(),
+    };
+    if (touchDevice) {
+      h.env.touchScreen = { prepare: vi.fn(), prepareStream: vi.fn(), mount: vi.fn(() => view) };
+      h.env.touchDevice = () => true;
+    }
+    const app = createApp({ env: h.env, games: [phoneGame], loadCore: h.loadCore });
+    h.hash.value = "#/game/raiden/room/stream-test/stream";
+    h.fire();
+    await flush();
+    socket.open();
+    await flush();
+    socket.emitMessage(
+      JSON.stringify({
+        t: "room.state",
+        room: "stream-test",
+        self: 0,
+        players: [{ slot: 0, name: "You", ready: false }],
+        game: null,
+        coreHash: null,
+        romHash: null,
+        dips: {},
+        status: "waiting",
+      }),
+    );
+    await flush();
+    const root = h.root;
+    app.destroy();
+    return root;
+  }
+
+  it("keeps the auto-fire toggle for a computer playing a phone game in a stream", async () => {
+    const root = await streamHostAutofire(false);
+    expect(findByClass(root, "autofire-indicator")).toBeDefined();
+  });
+
+  it("leaves the auto-fire to the finger controls for a phone in a stream", async () => {
+    const root = await streamHostAutofire(true);
+    expect(findByClass(root, "autofire-indicator")).toBeUndefined();
+  });
+
   it("docks the lobby when the match starts and keeps it docked on disconnect", async () => {
     const socket = new FakeWebSocket();
     const pc = new FakePeerConnection();

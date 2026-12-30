@@ -679,9 +679,30 @@ export function createApp(deps: AppDeps): AppController {
           active: () => stream?.state().status === "playing",
         });
       }
-      // A stream has no game to read here (a guest runs no core at all), so
-      // its auto-fire is plain rhythm, ungated.
-      const streamAutofire = touchMap ? undefined : createAutofireState({ managed: [] });
+      // A stream has no game to read here (a guest runs no core at all), so its
+      // auto-fire is plain rhythm, ungated. As in the play route it is absent
+      // only in finger mode (a touch device on a phone game), where the finger
+      // controls own it; a computer player of a phone game keeps its left-Ctrl /
+      // pad-X toggle. A watcher does not play, so none at all.
+      const indicator =
+        role !== "watcher" && !(touchScreen && touchMap)
+          ? deps.env.doc.createElement("div")
+          : null;
+      if (indicator) {
+        indicator.className = "autofire-indicator";
+        deps.env.root.append(indicator);
+      }
+      const streamAutofire =
+        indicator === null
+          ? undefined
+          : createAutofireState({
+              managed: [],
+              onChange: (slot, on) => {
+                indicator.className =
+                  slot === 0 && on ? "autofire-indicator on" : "autofire-indicator";
+                indicator.textContent = slot === 0 && on ? t()("touch.autoFireOn") : "";
+              },
+            });
       play = createPlayController({
         core,
         entry,
