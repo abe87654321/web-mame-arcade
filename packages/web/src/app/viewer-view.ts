@@ -1,4 +1,5 @@
 import type { ViewNode } from "../ui/view";
+import type { Translate } from "../i18n";
 
 /**
  * Viewer overlay (T31). Returns a plain `ViewNode` tree from a snapshot of the
@@ -26,20 +27,22 @@ export interface ViewerViewState {
 
 export interface ViewerViewOptions {
   onLeave: () => void;
+  /** Bound to the page's locale; missing keys fall back to English. */
+  t: Translate;
 }
 
-function statusText(status: ViewerViewState["status"]): string {
+function statusText(status: ViewerViewState["status"], t: Translate): string {
   switch (status) {
     case "connecting":
-      return "connecting";
+      return t("viewer.connecting");
     case "buffering":
-      return "buffering";
+      return t("viewer.buffering");
     case "playing":
-      return "live";
+      return t("viewer.liveStatus");
     case "ended":
-      return "match ended";
+      return t("viewer.ended");
     case "disconnected":
-      return "reconnecting";
+      return t("viewer.reconnecting");
   }
 }
 
@@ -58,16 +61,17 @@ export function buildViewer(
   state: ViewerViewState,
   options: ViewerViewOptions,
 ): ViewNode {
+  const { t } = options;
   const headChildren: ViewNode[] = [
-    { tag: "h2", className: "viewer-title", text: "Live" },
+    { tag: "h2", className: "viewer-title", text: t("viewer.live") },
     {
       tag: "span",
       className: `viewer-status ${state.status}`,
-      text: statusText(state.status),
+      text: statusText(state.status, t),
     },
   ];
   if (state.video) {
-    headChildren.push({ tag: "span", className: "viewer-video", text: "video" });
+    headChildren.push({ tag: "span", className: "viewer-video", text: t("viewer.video") });
   }
   return {
     tag: "aside",
@@ -82,14 +86,14 @@ export function buildViewer(
         tag: "div",
         className: "viewer-players",
         children: [
-          { tag: "div", className: "viewer-label", text: "Players" },
+          { tag: "div", className: "viewer-label", text: t("viewer.players") },
           {
             tag: "ul",
             className: "viewer-slots",
             children:
               state.players.length > 0
                 ? state.players.map(playerRow)
-                : [{ tag: "li", className: "viewer-empty", text: "waiting for players" }],
+                : [{ tag: "li", className: "viewer-empty", text: t("viewer.waitingPlayers") }],
           },
         ],
       },
@@ -100,7 +104,7 @@ export function buildViewer(
           {
             tag: "button",
             className: "btn ghost leave",
-            text: "Leave",
+            text: t("viewer.leave"),
             onClick: options.onLeave,
           },
         ],

@@ -97,6 +97,8 @@ import { createSessionStore, type SessionStorageLike } from "./session";
 import { buildStream } from "./stream-view";
 import { buildViewer, type ViewerViewState } from "./viewer-view";
 import { readInputScript } from "./test-input";
+import { applyLocaleToDoc, translate, type Translate } from "../i18n";
+import { createLocaleManager, type LocaleManager } from "../i18n/store";
 
 /**
  * Resolve the netplay loop a catalogue entry asks for (T40). The catalogue flag
@@ -138,6 +140,8 @@ export interface AppEnv {
   root: UiElement;
   /** Status line element, kept outside `root` so it survives view changes. */
   status: UiElement;
+  /** The page's locale; the views read their strings from it. */
+  locale: LocaleManager;
   target: RouterTarget;
   getHash: () => string;
   navigate: (href: string) => void;
@@ -239,25 +243,25 @@ function notFound(message: string): { tag: string; className: string; text: stri
   return { tag: "p", className: "not-found", text: message };
 }
 
-export function matchStatusText(status: MatchStatus): string {
+export function matchStatusText(status: MatchStatus, t: Translate): string {
   switch (status) {
     case "connecting":
-      return "connecting to room...";
+      return t("match.connecting");
     case "waiting-for-peers":
-      return "waiting for players...";
+      return t("match.waitingForPeers");
     // A lockstep stall mid-match: the next frame's input is late. This is not
     // the lobby wait and must read differently, or a brief network hiccup looks
     // like a broken game (T31 field note).
     case "waiting":
-      return "syncing...";
+      return t("match.waiting");
     case "running":
-      return "playing online";
+      return t("match.running");
     // A collaborative pause (T29): any player's tab is hidden/away.
     case "paused":
-      return "paused";
+      return t("match.paused");
     // The room's match is running and nobody can be seated in it any more (T57).
     case "match-started":
-      return "this match has already started, but you can watch it";
+      return t("match.started");
   }
 }
 
@@ -310,6 +314,9 @@ export function createApp(deps: AppDeps): AppController {
     return deps.loadCore(entry, options);
   };
 
+  /** The page's current translator; missing keys fall back to English. */
+  const t = (): Translate => translate(deps.env.locale.get());
+
   const setStatus = (text: string): void => {
     deps.env.status.textContent = text;
   };
@@ -323,12 +330,13 @@ export function createApp(deps: AppDeps): AppController {
     host: UiElement,
     rows: readonly { slot: number; score: number }[],
     names: ReadonlyMap<number, string>,
+    translator: Translate,
   ): void => {
     host.textContent = "";
     host.append(
       renderTree(
         deps.env.doc,
-        buildScoreboard(rows.map((row) => ({ ...row, name: names.get(row.slot) }))),
+        buildScoreboard(rows.map((row) => ({ ...row, name: names.get(row.slot) })), translator),
       ),
     );
   };
@@ -392,6 +400,7 @@ export function createApp(deps: AppDeps): AppController {
       ...(notice ? { notice } : {}),
       ...(onSession ? { onSession } : {}),
       ...(deps.env.newRoomId ? { newRoomId: deps.env.newRoomId } : {}),
+      locale: deps.env.locale,
     });
   };
 
@@ -473,7 +482,10 @@ export function createApp(deps: AppDeps): AppController {
       host.append(
         renderTree(
           deps.env.doc,
-          buildViewer(state, { onLeave: () => deps.env.navigate(lobbyHref(entry.driver)) }),
+          buildViewer(state, {
+            onLeave: () => deps.env.navigate(lobbyHref(entry.driver)),
+            t: t(),
+          }),
         ),
       );
     };
@@ -503,6 +515,7 @@ export function createApp(deps: AppDeps): AppController {
           scoreboardHost,
           rows,
           new Map(state.players.map((player) => [player.slot, player.name])),
+          t(),
         ),
       ...(video ? { video } : {}),
       onVideo: (stream) => {
@@ -517,7 +530,7 @@ export function createApp(deps: AppDeps): AppController {
     renderViewer();
     deps.env.root.append(host);
     deps.env.root.append(scoreboardHost);
-    setStatus(`watching ${entry.title}`);
+    setStatus(t()("status.watching", { title: entry.title }));
     const loop = (): void => {
       viewer?.tick(now());
       viewerHandle = deps.env.scheduler.request(loop);
@@ -605,6 +618,7 @@ export function createApp(deps: AppDeps): AppController {
           configOpen = on;
           placePanel();
         },
+        t: t(),
       });
       stopTouch = mounted.destroy;
       return mounted;
@@ -719,7 +733,7 @@ export function createApp(deps: AppDeps): AppController {
           }
           deps.env.root.append(screenUi);
         }
-        setStatus(`loading ${entry.title}...`);
+        setStatus(t()("status.loadingGame", { title: entry.title }));
         void loadCore(entry, { netplay: true, canvas: deps.env.screen })
           .then((core) => {
             if (myToken !== token) {
@@ -734,7 +748,7 @@ export function createApp(deps: AppDeps): AppController {
           })
           .catch((error: unknown) => {
             if (myToken !== token) return;
-            setStatus(`Failed to load ${entry.title}: ${String(error)}`);
+            setStatus(t()("status.failedLoad", { title: entry.title, error: String(error) }));
           });
       },
       ...(deps.env.createStreamPicture
@@ -750,6 +764,7 @@ export function createApp(deps: AppDeps): AppController {
             buildStream(state, {
               onLeave: () => deps.env.navigate(lobbyHref(entry.driver)),
               onPicture: (mode) => active.setPicture(mode),
+              t: t(),
             }),
           ),
         );
@@ -790,7 +805,7 @@ export function createApp(deps: AppDeps): AppController {
     });
     stream = active;
     deps.env.root.append(host);
-    setStatus("connecting to room...");
+    setStatus(t()("status.connectingRoom"));
   };
 
   const render = (route: Route): void => {
@@ -803,7 +818,7 @@ export function createApp(deps: AppDeps): AppController {
     // A page boots one core and cannot really stop it, so whatever comes after a
     // game, the lobby included, starts on a new page (T57, T60).
     if (coreUsed && deps.env.reload) {
-      setStatus("loading...");
+      setStatus(t()("status.loading"));
       deps.env.reload();
       return;
     }
@@ -815,7 +830,7 @@ export function createApp(deps: AppDeps): AppController {
 
     if (route.kind === "not-found") {
       deps.env.root.append(
-        renderTree(deps.env.doc, notFound(`No such page: ${route.path}`)),
+        renderTree(deps.env.doc, notFound(t()("notFound.noSuchPage", { path: route.path }))),
       );
       return;
     }
@@ -823,7 +838,7 @@ export function createApp(deps: AppDeps): AppController {
     const entry = findGame(deps.games, route.driver);
     if (!entry) {
       deps.env.root.append(
-        renderTree(deps.env.doc, notFound(`Unknown game: ${route.driver}`)),
+        renderTree(deps.env.doc, notFound(t()("notFound.unknownGame", { driver: route.driver }))),
       );
       return;
     }
@@ -858,13 +873,14 @@ export function createApp(deps: AppDeps): AppController {
               onResume: () => replay?.play(),
               onRestart: () => replay?.restart(),
               onLeave: () => deps.env.navigate(lobbyHref(entry.driver)),
+              t: t(),
             }),
           ),
         );
       };
       renderReplay();
       deps.env.root.append(host);
-      setStatus(`loading ${entry.title} replay...`);
+      setStatus(t()("status.loadingReplay", { title: entry.title }));
       const loadReplay = deps.loadReplay;
       if (!loadReplay) {
         state = { ...state, status: "error", error: "replay loading is not configured" };
@@ -906,7 +922,7 @@ export function createApp(deps: AppDeps): AppController {
             })),
           };
           renderReplay();
-          setStatus(`replaying ${entry.title}`);
+          setStatus(t()("status.replaying", { title: entry.title }));
           const loop = (): void => {
             replay?.tick(now());
             replayHandle = deps.env.scheduler.request(loop);
@@ -925,7 +941,7 @@ export function createApp(deps: AppDeps): AppController {
     const netplay = netplayEnv();
     if (route.room && !netplay) {
       // A room link, opened by somebody who is not signed in yet.
-      showLobby(entry, "Sign in to enter this room.", () => render(route));
+      showLobby(entry, t()("status.signInToEnter"), () => render(route));
       return;
     }
 
@@ -955,7 +971,7 @@ export function createApp(deps: AppDeps): AppController {
       panel.className = "controls-host";
       const toggle = deps.env.doc.createElement("button");
       toggle.className = "controls-toggle";
-      toggle.textContent = "Controls";
+      toggle.textContent = t()("controls.panel");
       const body = deps.env.doc.createElement("div");
       body.className = "controls-body";
       const rerender = (): void => {
@@ -987,7 +1003,7 @@ export function createApp(deps: AppDeps): AppController {
             {
               tag: "button",
               className: "lobby-menu playing",
-              text: "Leave game",
+              text: t()("controls.leave"),
               onClick: () => deps.env.navigate(lobbyHref(entry.driver)),
             },
           ],
@@ -1009,7 +1025,7 @@ export function createApp(deps: AppDeps): AppController {
       : null;
     if (scoreboardHost) scoreboardHost.className = besidePicture("scoreboard-host", entry);
 
-    setStatus(`loading ${entry.title}...`);
+    setStatus(t()("status.loadingGame", { title: entry.title }));
     // The page always runs the core, alone too (T78). A core that runs itself
     // reads MAME's own keys (Ctrl and Alt fire) and no gamepad, not our controls.
     void loadCore(entry, { netplay: true, canvas: deps.env.screen })
@@ -1070,8 +1086,8 @@ export function createApp(deps: AppDeps): AppController {
                     if (match?.start()) return;
                     setStatus(
                       match?.isHost()
-                        ? "waiting for players..."
-                        : "only the host can start the game",
+                        ? t()("status.waitingPlayers")
+                        : t()("status.onlyHostCanStart"),
                     );
                   },
                   onSetReady: (ready) => {
@@ -1081,6 +1097,7 @@ export function createApp(deps: AppDeps): AppController {
                     match?.setVideo(enabled);
                   },
                   onLeave: () => deps.env.navigate(lobbyHref(entry.driver)),
+                  t: t(),
                 }),
               ),
             );
@@ -1121,7 +1138,7 @@ export function createApp(deps: AppDeps): AppController {
             // independent of the display's refresh rate (T55).
             now: netplay.now ?? (() => performance.now()),
             frameMs: GAME_FRAME_MS,
-            onStatus: (status) => setStatus(matchStatusText(status)),
+            onStatus: (status) => setStatus(matchStatusText(status, t())),
             onLobby: renderLobby,
             // Live per-slot scores (T32); names come from the lobby roster.
             ...(scoreboardHost
@@ -1136,6 +1153,7 @@ export function createApp(deps: AppDeps): AppController {
                           player.name,
                         ]),
                       ),
+                      t(),
                     ),
                 }
               : {}),
@@ -1169,10 +1187,10 @@ export function createApp(deps: AppDeps): AppController {
                           ...(snapshot.inputLeadFrames === undefined
                             ? {}
                             : { inputLeadFrames: snapshot.inputLeadFrames }),
-                          status: matchStatusText(match?.status() ?? "running"),
+                          status: matchStatusText(match?.status() ?? "running", t()),
                           ...(perfMeter ? { perf: perfMeter.snapshot() } : {}),
                           peers: snapshot.peers,
-                        }),
+                        }, t()),
                       ),
                     );
                   },
@@ -1234,6 +1252,7 @@ export function createApp(deps: AppDeps): AppController {
             onCoin: () => menu?.coin(),
             onStart: () => menu?.start(),
             onPause: (on) => touch?.pause(on),
+            t: t(),
           });
           const controls = createGameControls(touchMap, () => view.settings);
           stopTouch = view.destroy;
@@ -1331,7 +1350,9 @@ export function createApp(deps: AppDeps): AppController {
         deps.env.root.append(
           renderTree(
             deps.env.doc,
-            notFound(`Failed to load ${entry.title}: ${String(error)}`),
+            notFound(
+              t()("status.failedLoad", { title: entry.title, error: String(error) }),
+            ),
           ),
         );
       });
@@ -1618,6 +1639,15 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
   // starts with the last account used, from localStorage (T59).
   const tabStorage = usableStorage(() => win.sessionStorage);
   const sharedStorage = usableStorage(() => win.localStorage);
+  // The page's language (T: i18n): the persisted choice, or the browser's, and
+  // 中文 when neither matches. `<html lang=.. dir=..>` follows it.
+  const locale = createLocaleManager(sharedStorage, () => win.navigator.language);
+  const paintLocale = (): void => {
+    applyLocaleToDoc(doc, locale.get());
+    doc.title = translate(locale.get())("app.title");
+  };
+  paintLocale();
+  locale.onChange(paintLocale);
   const fixedToken = tokenFromEnv();
   const session = createSessionStore({
     ...(tabStorage ? { tab: tabStorage } : {}),
@@ -1659,6 +1689,7 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
       doc: browserUiDocument(doc),
       root: wrapElement(rootEl),
       status: wrapElement(statusEl),
+      locale,
       target: win,
       getHash: () => win.location.hash,
       navigate: (href) => {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { LobbyState } from "../netplay/match";
 import type { ViewNode } from "../ui/view";
 import { buildLobby, type LobbyViewOptions } from "./lobby-view";
+import { translate } from "../i18n";
 
 function find(node: ViewNode, className: string): ViewNode | undefined {
   if (node.className?.split(" ").includes(className)) return node;
@@ -45,6 +46,7 @@ function options(overrides: Partial<LobbyViewOptions> = {}) {
     onSetReady: vi.fn(),
     onLeave: vi.fn(),
     onWatch: vi.fn(),
+    t: translate("en"),
     ...overrides,
   };
 }

@@ -224,9 +224,11 @@ export const en = {
   "touch.autoAttackOff": "Auto attack off",
   "touch.dragRun": "Drag and hold to run",
   "touch.dragDrive": "Drag and hold to drive",
-  "touch.aim": " and aim.",
-  "touch.dragOrTapMove": "Drag or tap to move.",
-  "touch.dragMove": "Drag to move.",
+  // Base fragments carry no trailing period: the sentence's final `.` is
+  // appended by the view, so the aim clause never doubles it.
+  "touch.aim": " and aim",
+  "touch.dragOrTapMove": "Drag or tap to move",
+  "touch.dragMove": "Drag to move",
   "touch.secondFinger": " Press with a second finger {second}.",
   "touch.slideAim": " Slide it to aim another way.",
   "touch.doubleTapFire": " Double-tap to turn automatic {fire} off or on.",

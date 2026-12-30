@@ -2,6 +2,7 @@ import type { PeerMetrics } from "../netplay/metrics";
 import { GAME_FRAME_MS } from "../netplay/pacer";
 import type { PerfSnapshot } from "../netplay/perf";
 import type { ViewNode } from "../ui/view";
+import type { Translate } from "../i18n";
 
 /**
  * Dev netplay overlay (T28). Returns a plain `ViewNode` tree from a metrics
@@ -62,7 +63,7 @@ function peerRow(peer: PeerMetrics): ViewNode {
   };
 }
 
-export function buildNetplayOverlay(state: NetplayOverlayState): ViewNode {
+export function buildNetplayOverlay(state: NetplayOverlayState, t: Translate): ViewNode {
   const perfRows: ViewNode[] = state.perf
     ? [
         {
@@ -102,7 +103,7 @@ export function buildNetplayOverlay(state: NetplayOverlayState): ViewNode {
         tag: "div",
         className: "netplay-head",
         children: [
-          { tag: "span", className: "netplay-title", text: "netplay" },
+          { tag: "span", className: "netplay-title", text: t("netplay.title") },
           { tag: "span", className: "netplay-status", text: state.status },
         ],
       },
@@ -124,7 +125,7 @@ export function buildNetplayOverlay(state: NetplayOverlayState): ViewNode {
         children:
           state.peers.length > 0
             ? state.peers.map(peerRow)
-            : [{ tag: "li", className: "netplay-empty", text: "no peers" }],
+            : [{ tag: "li", className: "netplay-empty", text: t("netplay.noPeers") }],
       },
     ],
   };

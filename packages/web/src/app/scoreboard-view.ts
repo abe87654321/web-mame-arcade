@@ -1,4 +1,5 @@
 import type { ViewNode } from "../ui/view";
+import type { Translate } from "../i18n";
 
 /**
  * Live scoreboard overlay (T32). Returns a plain `ViewNode` tree from the
@@ -30,7 +31,7 @@ function row(row: ScoreboardRow): ViewNode {
   };
 }
 
-export function buildScoreboard(rows: readonly ScoreboardRow[]): ViewNode {
+export function buildScoreboard(rows: readonly ScoreboardRow[], t: Translate): ViewNode {
   return {
     tag: "aside",
     className: "scoreboard",
@@ -38,7 +39,7 @@ export function buildScoreboard(rows: readonly ScoreboardRow[]): ViewNode {
       {
         tag: "div",
         className: "scoreboard-head",
-        children: [{ tag: "span", className: "scoreboard-title", text: "Score" }],
+        children: [{ tag: "span", className: "scoreboard-title", text: t("scoreboard.title") }],
       },
       {
         tag: "ul",
@@ -46,7 +47,7 @@ export function buildScoreboard(rows: readonly ScoreboardRow[]): ViewNode {
         children:
           rows.length > 0
             ? rows.map(row)
-            : [{ tag: "li", className: "scoreboard-empty", text: "no scores yet" }],
+            : [{ tag: "li", className: "scoreboard-empty", text: t("scoreboard.none") }],
       },
     ],
   };

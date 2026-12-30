@@ -25,6 +25,8 @@ import {
 } from "./arcade-view";
 import { gameHref, streamHref } from "./router";
 import type { SessionStore } from "./session";
+import { translate, type LocaleKey, type Translate } from "../i18n";
+import type { LocaleManager } from "../i18n/store";
 
 /**
  * The lobby page (T59): the home page with every game, and one page per game.
@@ -52,6 +54,8 @@ export interface ArcadePageDeps extends ArcadeEnv {
   onSession?: () => void;
   newRoomId?: (driver: string) => string;
   now?: () => Date;
+  /** The page's locale; the views read their strings from it. */
+  locale: LocaleManager;
 }
 
 export interface ArcadePage {
@@ -62,11 +66,11 @@ const ROOMS_EVERY_MS = 3000;
 /** A game just left may still be sending its last score. */
 const SCORES_EVERY_MS = 5000;
 
-const SIGN_IN_ERRORS: Record<string, string> = {
-  invalid_login: "That name and password do not match.",
-  invalid_credentials: "Enter a name, and a password of at least 8 characters.",
-  name_taken: "Someone already uses that name. Choose another one, or sign in.",
-  unreachable: "The account server is not answering. Start the API, then try again.",
+const SIGN_IN_ERRORS: Record<string, LocaleKey> = {
+  invalid_login: "error.invalidLogin",
+  invalid_credentials: "error.invalidCredentials",
+  name_taken: "error.nameTaken",
+  unreachable: "error.unreachable",
 };
 
 /** The role chosen last, so it stays while someone moves between games. */
@@ -123,6 +127,8 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
   };
 
   const render = (): void => {
+    const locale = deps.locale.get();
+    const t = translate(locale);
     const user = session.get();
     const rooms = lobbyRooms(relayRooms, games, user?.name ?? null);
     paint(
@@ -133,6 +139,7 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
           session.signOut();
           sessionChanged();
         },
+        t,
       }),
     );
     if (game) {
@@ -153,6 +160,7 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
             },
             onOpenRoom: () => deps.navigate(gameHref(game.driver, openId(game.driver))),
             onOpenStream: () => deps.navigate(streamHref(game.driver, openId(game.driver))),
+            t,
           },
         ),
       );
@@ -163,24 +171,27 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
             board,
             user?.name ?? null,
             mine?.find((row) => row.driver === game.driver),
+            t,
+            locale,
           ),
         );
       }
     } else {
       if (roomsHost) {
-        paint(roomsHost, user ? buildAllRooms(rooms, roomsState, games) : null);
+        paint(roomsHost, user ? buildAllRooms(rooms, roomsState, games, t) : null);
       }
-      paint(mainHost, buildGames(games, rooms));
+      paint(mainHost, buildGames(games, rooms, t));
       if (bestsHost && bests !== undefined) {
-        paint(bestsHost, buildBestScores(bests, games, user?.name ?? null));
+        paint(bestsHost, buildBestScores(bests, games, user?.name ?? null, t, locale));
       }
-      if (user && mine !== undefined) paint(boardHost, buildMyScores(mine, games, now()));
+      if (user && mine !== undefined)
+        paint(boardHost, buildMyScores(mine, games, now(), t, locale));
       else paint(boardHost, null);
     }
-    paint(accountHost, user ? null : signInTree());
+    paint(accountHost, user ? null : signInTree(t));
   };
 
-  const signInTree = (): ViewNode =>
+  const signInTree = (t: Translate): ViewNode =>
     buildSignIn(form, {
       onMode: () => {
         form.mode = form.mode === "register" ? "sign-in" : "register";
@@ -194,6 +205,7 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
         form.password = value;
       },
       onSubmit: () => void submit(),
+      t,
     });
 
   async function submit(): Promise<void> {
@@ -214,7 +226,7 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
       if (closed) return;
       form.busy = false;
       const code = error instanceof ArcadeError ? error.code : "unreachable";
-      form.error = SIGN_IN_ERRORS[code] ?? SIGN_IN_ERRORS.unreachable!;
+      form.error = translate(deps.locale.get())(SIGN_IN_ERRORS[code] ?? "error.unreachable");
       render();
     }
   }
@@ -233,7 +245,7 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
   function expire(token: string): void {
     if (session.fixed || session.get()?.token !== token) return;
     session.signOut();
-    form.error = "Please sign in again.";
+    form.error = translate(deps.locale.get())("error.signInAgain");
     sessionChanged();
   }
 
@@ -314,6 +326,7 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
   const stops = [
     deps.every(ROOMS_EVERY_MS, refreshRooms),
     deps.every(SCORES_EVERY_MS, refreshScores),
+    deps.locale.onChange(render),
   ];
 
   return {

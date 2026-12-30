@@ -25,6 +25,8 @@ import {
   fakeRtcFactory,
   fakeSocketFactory,
 } from "../netplay/test-fakes";
+import { translate } from "../i18n";
+import { createLocaleManager } from "../i18n/store";
 
 const entry: GameEntry = {
   driver: "gridlee",
@@ -145,10 +147,16 @@ function harness(netplay?: NetplayEnv): Harness {
   } as unknown as KeyboardTarget;
   const visibilityListeners = new Set<() => void>();
   const visibilityState = { hidden: false };
+  // A fixed English locale: the harness asserts the base dictionary's wording.
+  const locale = createLocaleManager(
+    { getItem: () => "en", setItem: () => {} },
+    () => "en",
+  );
   const env: AppEnv = {
     doc,
     root,
     status,
+    locale,
     visibility: {
       hidden: () => visibilityState.hidden,
       onChange: (listener) => {
@@ -711,9 +719,10 @@ describe("createApp", () => {
 
 describe("matchStatusText", () => {
   it("distinguishes a mid-match lockstep stall from the lobby wait", () => {
-    expect(matchStatusText("waiting")).toBe("syncing...");
-    expect(matchStatusText("waiting-for-peers")).toBe("waiting for players...");
-    expect(matchStatusText("running")).toBe("playing online");
+    const t = translate("en");
+    expect(matchStatusText("waiting", t)).toBe("syncing...");
+    expect(matchStatusText("waiting-for-peers", t)).toBe("waiting for players...");
+    expect(matchStatusText("running", t)).toBe("playing online");
   });
 });
 

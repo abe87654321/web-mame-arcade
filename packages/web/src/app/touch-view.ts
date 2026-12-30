@@ -2,6 +2,7 @@ import type { Bounds, Point, TouchSettings } from "../input/touch";
 import type { StickWays } from "../input/touch-actions";
 import type { TouchPhase } from "./touch-game";
 import type { StorageLike } from "../input/remap";
+import type { LocaleKey, Translate } from "../i18n";
 
 /**
  * What a phone player sees and touches (T76): an invisible layer over the whole
@@ -44,6 +45,8 @@ export interface TouchViewOptions {
   onCoin: () => void;
   onStart: () => void;
   onPause: (on: boolean) => void;
+  /** Bound to the page's locale; the labels and hint read from it. */
+  t: Translate;
 }
 
 export interface TouchView {
@@ -69,11 +72,17 @@ const DEFAULTS: TouchViewSettings = {
   speed: 1,
   autoContinue: true,
 };
-const RANGES = {
-  enemySpeed: { label: "Enemy speed", min: 0.5, max: 1, step: 0.05 },
-  sensitivity: { label: "Finger sensitivity", min: 0.5, max: 3, step: 0.1 },
-  speed: { label: "Top speed of the ship", min: 0.3, max: 1, step: 0.1 },
-} as const;
+/** The setting's label key plus its allowed range. */
+const RANGES: Record<"enemySpeed" | "sensitivity" | "speed", {
+  key: LocaleKey;
+  min: number;
+  max: number;
+  step: number;
+}> = {
+  enemySpeed: { key: "touch.enemySpeed", min: 0.5, max: 1, step: 0.05 },
+  sensitivity: { key: "touch.sensitivity", min: 0.5, max: 3, step: 0.1 },
+  speed: { key: "touch.topSpeed", min: 0.3, max: 1, step: 0.1 },
+};
 const SLIDERS = ["enemySpeed", "sensitivity", "speed"] as const;
 
 /** This browser's settings; anything missing or out of range is the default. */
@@ -113,7 +122,7 @@ export function createTouchScreen(
     if (shape === "horizontal") screen.className = "touch-canvas wide";
   };
   const mount: TouchScreen["mount"] = (options) => {
-    const { picture, onDown, onMove, onUp, onCoin, onStart, onPause } = options;
+    const { picture, onDown, onMove, onUp, onCoin, onStart, onPause, t } = options;
     const add = <K extends keyof HTMLElementTagNameMap>(
       parent: HTMLElement,
       tag: K,
@@ -137,18 +146,30 @@ export function createTouchScreen(
       "span",
       "",
       (options.stick
-        ? `Drag and hold to ${options.stick === 4 ? "drive" : "run"}${options.aims ? " and aim" : ""}.`
-        : `Drag ${options.doubleTap ? "" : "or tap "}to move.`) +
-        (options.second ? ` Press with a second finger ${options.second}.` : "") +
-        (options.aims ? " Slide it to aim another way." : "") +
+        ? t(options.stick === 4 ? "touch.dragDrive" : "touch.dragRun") +
+          (options.aims ? t("touch.aim") : "") +
+          "."
+        : t(options.doubleTap ? "touch.dragMove" : "touch.dragOrTapMove") + ".") +
+        (options.second ? t("touch.secondFinger", { second: options.second }) : "") +
+        (options.aims ? t("touch.slideAim") : "") +
         (options.doubleTap
-          ? ` Double-tap to turn automatic ${options.tapAttack ? "attacks" : "fire"} off or on.`
+          ? t("touch.doubleTapFire", {
+              fire: t(options.tapAttack ? "touch.wordAttack" : "touch.wordFire"),
+            })
           : "") +
-        (options.tapAttack ? " While they are off, tap to attack once." : ""),
+        (options.tapAttack ? t("touch.tapAttack") : ""),
     );
     const fire = options.doubleTap ? add(root, "div", "touch-fire") : null;
     const printFire = (on: boolean): void => {
-      const text = `Auto ${options.tapAttack ? "attack" : "fire"} ${on ? "on" : "off"}`;
+      const text = t(
+        options.tapAttack
+          ? on
+            ? "touch.autoAttackOn"
+            : "touch.autoAttackOff"
+          : on
+            ? "touch.autoFireOn"
+            : "touch.autoFireOff",
+      );
       if (!fire || fire.textContent === text) return;
       // A new element starts its flash again.
       const label = doc.createElement("span");
@@ -157,19 +178,19 @@ export function createTouchScreen(
       fire.replaceChildren(label);
     };
     printFire(true);
-    const toggle = add(root, "button", "lobby-menu touch-config", "Config");
+    const toggle = add(root, "button", "lobby-menu touch-config", t("touch.config"));
     const panel = add(root, "div", "touch-panel");
     panel.hidden = true;
     const setPanel = (open: boolean): void => {
       panel.hidden = !open;
-      toggle.textContent = open ? "Close" : "Config";
+      toggle.textContent = open ? t("touch.close") : t("touch.config");
       onPause(open);
     };
     toggle.addEventListener("click", () => setPanel(panel.hidden));
 
     const buttons = add(panel, "div", "touch-buttons");
-    const coin = add(buttons, "button", "", "Coin");
-    const start = add(buttons, "button", "", "Start");
+    const coin = add(buttons, "button", "", t("touch.coin"));
+    const start = add(buttons, "button", "", t("touch.start"));
     const paid = add(buttons, "span", "");
     coin.addEventListener("click", onCoin);
     start.addEventListener("click", () => {
@@ -180,9 +201,9 @@ export function createTouchScreen(
     for (const name of SLIDERS) {
       if (name === "enemySpeed" && (options.online || !options.slowEnemies)) continue;
       if (name === "speed" && options.stick) continue;
-      const { label, min, max, step } = RANGES[name];
+      const { key, min, max, step } = RANGES[name];
       const row = add(panel, "label", "");
-      add(row, "span", "", label);
+      add(row, "span", "", t(key));
       const value = add(row, "span", "");
       const input = add(row, "input", "");
       input.type = "range";
@@ -201,7 +222,7 @@ export function createTouchScreen(
       });
     }
     const row = add(panel, "label", "");
-    add(row, "span", "", "Auto continue");
+    add(row, "span", "", t("touch.autoContinue"));
     const auto = add(row, "input", "");
     auto.type = "checkbox";
     auto.checked = settings.autoContinue;
@@ -211,19 +232,19 @@ export function createTouchScreen(
     });
 
     const print = (phase: TouchPhase, credits: number, missing: number): void => {
-      paid.textContent = `Credits: ${credits}`;
+      paid.textContent = t("touch.credits", { count: credits });
       start.disabled =
         phase !== "asked" && (phase === "starting" || phase === "playing" || missing > 0);
       title.textContent =
         phase === "starting"
-          ? "Starting…"
+          ? t("touch.starting")
           : phase === "continuing"
-            ? "Continuing…"
+            ? t("touch.continuing")
           : phase === "asked"
-            ? "Open Config and press Start to take one of your partner's lives"
+            ? t("touch.asked")
           : missing > 0
-            ? `Open Config and press Coin${missing > 1 ? " twice" : ""}`
-            : "Open Config and press Start";
+            ? t(missing > 1 ? "touch.openCoinTwice" : "touch.openCoin")
+            : t("touch.openStart");
       root.classList.toggle("playing", phase === "playing");
     };
     print("ready", 0, 1);

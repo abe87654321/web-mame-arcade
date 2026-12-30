@@ -1,4 +1,5 @@
 import type { ViewNode } from "../ui/view";
+import type { Translate } from "../i18n";
 
 /**
  * Replay overlay (T35). Returns a plain `ViewNode` tree from a snapshot of the
@@ -37,20 +38,22 @@ export interface ReplayViewOptions {
   onResume: () => void;
   onRestart: () => void;
   onLeave: () => void;
+  /** Bound to the page's locale; missing keys fall back to English. */
+  t: Translate;
 }
 
-function statusText(status: ReplayViewStatus): string {
+function statusText(status: ReplayViewStatus, t: Translate): string {
   switch (status) {
     case "loading":
-      return "loading replay...";
+      return t("replay.loading");
     case "playing":
-      return "playing";
+      return t("replay.playing");
     case "paused":
-      return "paused";
+      return t("replay.paused");
     case "ended":
-      return "match ended";
+      return t("replay.ended");
     case "error":
-      return "error";
+      return t("replay.error");
   }
 }
 
@@ -76,16 +79,17 @@ export function buildReplay(
   const idle = state.status === "loading" || state.status === "error";
   // Pause is meaningless once the match has ended; restart stays available.
   const pauseDisabled = idle || state.status === "ended";
+  const { t } = options;
   const children: ViewNode[] = [
     {
       tag: "div",
       className: "replay-head",
       children: [
-        { tag: "h2", className: "replay-title", text: `Replay · ${state.driver}` },
+        { tag: "h2", className: "replay-title", text: t("replay.title", { driver: state.driver }) },
         {
           tag: "span",
           className: `replay-status ${state.status}`,
-          text: statusText(state.status),
+          text: statusText(state.status, t),
         },
       ],
     },
@@ -93,14 +97,14 @@ export function buildReplay(
       tag: "div",
       className: "replay-players",
       children: [
-        { tag: "div", className: "replay-label", text: "Players" },
+        { tag: "div", className: "replay-label", text: t("replay.players") },
         {
           tag: "ul",
           className: "replay-slots",
           children:
             state.players.length > 0
               ? state.players.map(playerRow)
-              : [{ tag: "li", className: "replay-empty", text: "no players recorded" }],
+              : [{ tag: "li", className: "replay-empty", text: t("replay.noPlayers") }],
         },
       ],
     },
@@ -114,7 +118,7 @@ export function buildReplay(
     children.push({
       tag: "p",
       className: "replay-error",
-      text: state.error ?? "failed to load replay",
+      text: state.error ?? t("replay.failedLoad"),
     });
   }
   children.push({
@@ -124,21 +128,21 @@ export function buildReplay(
       {
         tag: "button",
         className: "btn replay-pause",
-        text: paused ? "Resume" : "Pause",
+        text: paused ? t("replay.resume") : t("replay.pause"),
         disabled: pauseDisabled,
         onClick: paused ? options.onResume : options.onPause,
       },
       {
         tag: "button",
         className: "btn replay-restart",
-        text: "Restart",
+        text: t("replay.restart"),
         disabled: idle,
         onClick: options.onRestart,
       },
       {
         tag: "button",
         className: "btn ghost leave",
-        text: "Leave",
+        text: t("replay.leave"),
         onClick: options.onLeave,
       },
     ],

@@ -11,6 +11,11 @@ import {
   dayText,
   type GameLobbyState,
 } from "./arcade-view";
+import { translate, type Locale } from "../i18n";
+
+/** English throughout: these tests pin the base dictionary's wording. */
+const t = translate("en");
+const locale: Locale = "en";
 
 const game = {
   driver: "raiden",
@@ -43,12 +48,12 @@ const text = (node: ViewNode): string =>
 const lobby = (over: Partial<GameLobbyState> = {}) =>
   buildGameLobby(
     { game, role: "player", signedIn: true, roomsState: "ok", rooms: [room], ...over },
-    { onRole: vi.fn(), onOpenRoom: vi.fn(), onOpenStream: vi.fn() },
+    { onRole: vi.fn(), onOpenRoom: vi.fn(), onOpenStream: vi.fn(), t },
   );
 
 describe("lobby views (T59)", () => {
   it("links every game to its page and counts its open rooms", () => {
-    const tree = buildGames([game, { ...game, driver: "raiden2", title: "Raiden II" }], [room]);
+    const tree = buildGames([game, { ...game, driver: "raiden2", title: "Raiden II" }], [room], t);
     const cards = all(tree, "game-card");
     expect(cards.map((card) => card.attrs?.href)).toEqual(["#/lobby/raiden", "#/lobby/raiden2"]);
     expect(all(cards[0]!, "badge")[0]?.text).toBe("1 room open");
@@ -56,7 +61,7 @@ describe("lobby views (T59)", () => {
   });
 
   it("shows the real game's picture over the drawn one (T68)", () => {
-    for (const tree of [buildGames([game], []), lobby()]) {
+    for (const tree of [buildGames([game], [], t), lobby()]) {
       const [drawn, face] = all(tree, "screen-art")[0]!.children!;
       expect(drawn?.attrs?.src).toMatch(/^data:/);
       expect(face?.attrs?.style).toContain('url("/static/faces/raiden.png")');
@@ -99,30 +104,46 @@ describe("lobby views (T59)", () => {
     const now = new Date(2026, 11, 27, 12);
     const row = { driver: "raiden", plays: 1, rank: 1, lastPlayedAt: now.toISOString() };
     const seen = (bestScore: number | null) =>
-      text(buildMyScores([{ ...row, bestScore }], [game], now));
+      text(buildMyScores([{ ...row, bestScore }], [game], now, t, locale));
     expect(seen(12500)).toContain("12,500");
     expect(seen(12500)).toContain("Played 1 time, last today");
     expect(seen(null)).toContain("Score not readable yet");
-    expect(text(buildBoard([], "alice", { ...row, bestScore: null }))).toContain("cannot be read");
+    expect(text(buildBoard([], "alice", { ...row, bestScore: null }, t, locale))).toContain(
+      "cannot be read",
+    );
   });
 
   it("marks my own line and calls the board not verified", () => {
-    const tree = buildBoard([{ rank: 1, name: "alice", score: 5 }], "alice", undefined);
+    const tree = buildBoard(
+      [{ rank: 1, name: "alice", score: 5 }],
+      "alice",
+      undefined,
+      t,
+      locale,
+    );
     expect(all(tree, "me")).toHaveLength(1);
     expect(text(tree)).toContain("Not verified");
   });
 
   it("lists every game with who holds its best score, and marks mine (T90)", () => {
     const other = { ...game, driver: "twinbee", title: "TwinBee" };
-    const tree = buildBestScores([{ driver: "raiden", name: "alice", score: 12500 }], [game, other], "alice");
+    const tree = buildBestScores(
+      [{ driver: "raiden", name: "alice", score: 12500 }],
+      [game, other],
+      "alice",
+      t,
+      locale,
+    );
     expect(text(tree)).toMatch(/alice.*12,500/s);
     expect(text(tree)).toMatch(/TwinBee.*No score yet/s);
     expect(all(tree, "me")).toHaveLength(1);
-    expect(text(buildBestScores(null, [game], null))).toContain("not answering");
+    expect(text(buildBestScores(null, [game], null, t, locale))).toContain("not answering");
   });
 
   it("counts days by the calendar, not by 24 hours", () => {
     const now = new Date(2026, 11, 27, 0, 30);
-    expect(dayText(new Date(2026, 11, 26, 23, 50).toISOString(), now)).toBe("yesterday");
+    expect(dayText(new Date(2026, 11, 26, 23, 50).toISOString(), now, t, locale)).toBe(
+      "yesterday",
+    );
   });
 });

@@ -3,6 +3,7 @@ import type { ViewNode } from "../ui/view";
 import type { BoardEntry, GameBest, LobbyRoom, MyGame } from "./arcade-client";
 import { pixelArt } from "./pixel-art";
 import { gameHref, lobbyHref, streamHref, streamWatchHref, watchHref } from "./router";
+import { intlLocale, type Locale, type Translate } from "../i18n";
 
 /**
  * The lobby page's views (T59): plain `ViewNode` trees, like the other views, so
@@ -27,6 +28,8 @@ export interface SignInOptions {
   onName: (value: string) => void;
   onPassword: (value: string) => void;
   onSubmit: () => void;
+  /** Bound to the page's locale. */
+  t: Translate;
 }
 
 const link = (className: string, href: string, text: string): ViewNode => ({
@@ -61,8 +64,9 @@ function screen(game: GameEntry, size: string): ViewNode {
 
 export function buildTopbar(
   name: string | null,
-  options: { canSignOut: boolean; onSignOut: () => void },
+  options: { canSignOut: boolean; onSignOut: () => void; t: Translate },
 ): ViewNode {
+  const { t } = options;
   return {
     tag: "header",
     className: "topbar",
@@ -73,7 +77,7 @@ export function buildTopbar(
         attrs: { href: "#/" },
         children: [
           { tag: "img", attrs: { src: "/logo-mark.svg", alt: "" } },
-          { tag: "span", text: "Web MAME Arcade" },
+          { tag: "span", text: t("app.title") },
         ],
       },
       ...(name === null
@@ -89,7 +93,7 @@ export function buildTopbar(
                       {
                         tag: "button",
                         className: "button quiet",
-                        text: "Sign out",
+                        text: t("topbar.signOut"),
                         onClick: options.onSignOut,
                       },
                     ]
@@ -103,6 +107,7 @@ export function buildTopbar(
 
 export function buildSignIn(form: SignInForm, options: SignInOptions): ViewNode {
   const register = form.mode === "register";
+  const { t } = options;
   const field = (
     label: string,
     value: string,
@@ -120,20 +125,20 @@ export function buildSignIn(form: SignInForm, options: SignInOptions): ViewNode 
     tag: "section",
     className: "panel sign-in",
     children: [
-      heading(register ? "Create an account" : "Sign in"),
-      note("You need an account to play online, watch, and keep your scores."),
+      heading(register ? t("signin.createAccount") : t("signin.signIn")),
+      note(t("signin.note")),
       {
         tag: "form",
         onSubmit: options.onSubmit,
         children: [
           field(
-            "Player name",
+            t("signin.playerName"),
             form.name,
             { name: "username", autocomplete: "username", maxlength: "24" },
             options.onName,
           ),
           field(
-            register ? "Password, at least 8 characters" : "Password",
+            register ? t("signin.passwordLong") : t("signin.password"),
             form.password,
             {
               type: "password",
@@ -149,7 +154,7 @@ export function buildSignIn(form: SignInForm, options: SignInOptions): ViewNode 
           {
             tag: "button",
             className: "button primary",
-            text: register ? "Create account" : "Sign in",
+            text: register ? t("signin.createButton") : t("signin.signInButton"),
             disabled: form.busy,
             attrs: { type: "submit" },
           },
@@ -158,26 +163,23 @@ export function buildSignIn(form: SignInForm, options: SignInOptions): ViewNode 
       {
         tag: "button",
         className: "button quiet",
-        text: register ? "I already have an account" : "Create an account",
+        text: register ? t("signin.switchRegister") : t("signin.switchSignin"),
         onClick: options.onMode,
       },
     ],
   };
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 export function buildGames(
   games: readonly GameEntry[],
   rooms: readonly LobbyRoom[],
+  t: Translate,
 ): ViewNode {
   return {
     tag: "section",
     className: "games",
     children: [
-      heading("Games"),
+      heading(t("games.heading")),
       {
         tag: "ul",
         className: "game-grid",
@@ -193,13 +195,13 @@ export function buildGames(
                 children: [
                   screen(game, "small"),
                   { tag: "span", className: "game-title", text: game.title },
-                  { tag: "span", className: "game-genre", text: game.genre ?? "Arcade" },
+                  { tag: "span", className: "game-genre", text: game.genre ?? t("games.genreDefault") },
                   ...(open > 0
                     ? [
                         {
                           tag: "span",
                           className: "badge",
-                          text: plural(open, "room open", "rooms open"),
+                          text: t(open === 1 ? "games.roomOpen" : "games.roomsOpen", { count: open }),
                         },
                       ]
                     : []),
@@ -213,25 +215,34 @@ export function buildGames(
   };
 }
 
-function roomRow(room: LobbyRoom, title: string | null, role: LobbyRole | null): ViewNode {
+function roomRow(
+  room: LobbyRoom,
+  title: string | null,
+  role: LobbyRole | null,
+  t: Translate,
+): ViewNode {
   const actions: ViewNode[] = [];
   if (room.canJoin && role !== "watcher") {
     const href = room.stream
       ? streamHref(room.driver, room.id)
       : gameHref(room.driver, room.id);
-    actions.push(link("button primary join", href, "Join"));
+    actions.push(link("button primary join", href, t("rooms.join")));
   }
   // A player who finds no free seat can still watch.
   if (room.canWatch && (role !== "player" || !room.canJoin)) {
     const href = (room.stream ? streamWatchHref : watchHref)(room.driver, room.id);
-    actions.push(link("button watch", href, "Watch"));
+    actions.push(link("button watch", href, t("rooms.watch")));
   }
-  const status = room.playing ? "Playing now" : room.stream ? "Stream play" : "Waiting to start";
+  const status = t(
+    room.playing ? "rooms.playingNow" : room.stream ? "rooms.streamPlay" : "rooms.waiting",
+  );
   const details = [
     status,
-    ...(!room.playing && !room.canJoin && !room.mine ? ["No free seat"] : []),
-    ...(room.viewers > 0 ? [plural(room.viewers, "watcher", "watchers")] : []),
-    ...(room.mine ? ["You are in this room in another window"] : []),
+    ...(!room.playing && !room.canJoin && !room.mine ? [t("rooms.noFreeSeat")] : []),
+    ...(room.viewers > 0
+      ? [t(room.viewers === 1 ? "rooms.watcher" : "rooms.watchers", { count: room.viewers })]
+      : []),
+    ...(room.mine ? [t("rooms.mine")] : []),
   ].join(" · ");
   return {
     tag: "li",
@@ -253,28 +264,22 @@ function roomRow(room: LobbyRoom, title: string | null, role: LobbyRole | null):
   };
 }
 
-const RELAY_DOWN =
-  "The game server is not answering, so online play is off. Start the relay, then wait a moment.";
-
 /** Every open room, on the home page. */
 export function buildAllRooms(
   rooms: readonly LobbyRoom[],
   state: RoomsState,
   games: readonly GameEntry[],
+  t: Translate,
 ): ViewNode {
   return {
     tag: "section",
     className: "panel rooms",
     children: [
-      heading("Open rooms"),
+      heading(t("rooms.heading")),
       state === "unreachable"
-        ? note(RELAY_DOWN)
+        ? note(t("rooms.relayDown"))
         : rooms.length === 0
-          ? note(
-              state === "loading"
-                ? "Looking for rooms…"
-                : "No rooms are open. Choose a game to open one.",
-            )
+          ? note(state === "loading" ? t("rooms.loading") : t("rooms.none"))
           : {
               tag: "ul",
               className: "room-list",
@@ -283,6 +288,7 @@ export function buildAllRooms(
                   room,
                   games.find((game) => game.driver === room.driver)?.title ?? room.driver,
                   null,
+                  t,
                 ),
               ),
             },
@@ -322,10 +328,13 @@ export interface GameLobbyOptions {
   onRole: (role: LobbyRole) => void;
   onOpenRoom: () => void;
   onOpenStream: () => void;
+  /** Bound to the page's locale. */
+  t: Translate;
 }
 
 export function buildGameLobby(state: GameLobbyState, options: GameLobbyOptions): ViewNode {
   const { game, role, signedIn, roomsState } = state;
+  const { t } = options;
   const online = signedIn && roomsState !== "unreachable";
   const roleButton = (value: LobbyRole, text: string): ViewNode => ({
     tag: "button",
@@ -338,14 +347,14 @@ export function buildGameLobby(state: GameLobbyState, options: GameLobbyOptions)
   const watchable = state.rooms.filter((room) => room.canWatch);
 
   const list = (rooms: readonly LobbyRoom[], empty: string): ViewNode => {
-    if (!signedIn) return note("Sign in to see who is playing.");
-    if (roomsState === "unreachable") return note(RELAY_DOWN);
-    if (roomsState === "loading") return note("Looking for rooms…");
+    if (!signedIn) return note(t("gameLobby.signInToSee"));
+    if (roomsState === "unreachable") return note(t("rooms.relayDown"));
+    if (roomsState === "loading") return note(t("rooms.loading"));
     if (rooms.length === 0) return note(empty);
     return {
       tag: "ul",
       className: "room-list",
-      children: rooms.map((room) => roomRow(room, null, role)),
+      children: rooms.map((room) => roomRow(room, null, role, t)),
     };
   };
 
@@ -354,31 +363,31 @@ export function buildGameLobby(state: GameLobbyState, options: GameLobbyOptions)
       ? []
       : [
           choice(
-            "Play online",
-            "Open a room. It appears in this lobby, so others can join or watch.",
+            t("gameLobby.playOnline"),
+            t("gameLobby.playOnlineDesc"),
             {
               tag: "button",
               className: "button primary open-room",
-              text: "Open a room",
+              text: t("gameLobby.openRoom"),
               disabled: !online,
               onClick: options.onOpenRoom,
             },
           ),
         ]),
     choice(
-      "Play alone",
-      signedIn ? "Your best score is saved." : "Works without an account. Scores are not saved.",
-      link("button play-alone", gameHref(game.driver), "Play alone"),
+      t("gameLobby.playAlone"),
+      signedIn ? t("gameLobby.playAloneSignedIn") : t("gameLobby.playAloneGuest"),
+      link("button play-alone", gameHref(game.driver), t("gameLobby.playAlone")),
     ),
     ...(game.maxPlayers > 1
       ? [
           choice(
-            "Stream play",
-            "The game runs on your computer only. The others see your picture.",
+            t("gameLobby.streamPlay"),
+            t("gameLobby.streamPlayDesc"),
             {
               tag: "button",
               className: "button open-stream",
-              text: "Open a stream",
+              text: t("gameLobby.openStream"),
               disabled: !online,
               onClick: options.onOpenStream,
             },
@@ -399,13 +408,15 @@ export function buildGameLobby(state: GameLobbyState, options: GameLobbyOptions)
           {
             tag: "div",
             children: [
-              link("back", "#/", "All games"),
+              link("back", "#/", t("gameLobby.allGames")),
               { tag: "h1", text: game.title },
               {
                 tag: "p",
                 text: [
-                  game.genre ?? "Arcade",
-                  game.maxPlayers > 1 ? `up to ${game.maxPlayers} players` : "1 player",
+                  game.genre ?? t("games.genreDefault"),
+                  game.maxPlayers > 1
+                    ? t("gameLobby.upToPlayers", { count: game.maxPlayers })
+                    : t("gameLobby.onePlayer"),
                 ].join(" · "),
               },
             ],
@@ -416,7 +427,10 @@ export function buildGameLobby(state: GameLobbyState, options: GameLobbyOptions)
         tag: "div",
         className: "roles",
         attrs: { role: "group", "aria-label": "Your role" },
-        children: [roleButton("player", "Player"), roleButton("watcher", "Watcher")],
+        children: [
+          roleButton("player", t("gameLobby.rolePlayer")),
+          roleButton("watcher", t("gameLobby.roleWatcher")),
+        ],
       },
       ...(role === "player"
         ? [
@@ -425,8 +439,8 @@ export function buildGameLobby(state: GameLobbyState, options: GameLobbyOptions)
               tag: "section",
               className: "panel rooms",
               children: [
-                heading("Open rooms"),
-                list(open, "No room is open right now."),
+                heading(t("rooms.heading")),
+                list(open, t("gameLobby.roomsNone")),
               ],
             },
           ]
@@ -435,13 +449,10 @@ export function buildGameLobby(state: GameLobbyState, options: GameLobbyOptions)
               tag: "section",
               className: "panel rooms",
               children: [
-                heading("Rooms you can watch"),
+                heading(t("gameLobby.watchHeading")),
                 game.maxPlayers < 2 && game.netplayMode === "none"
-                  ? note("This game has no online matches, so there is nothing to watch.")
-                  : list(
-                      watchable,
-                      "Nobody is playing right now. A room appears here as soon as someone opens one.",
-                    ),
+                  ? note(t("gameLobby.noOnline"))
+                  : list(watchable, t("gameLobby.watchNone")),
               ],
             },
           ]),
@@ -449,36 +460,39 @@ export function buildGameLobby(state: GameLobbyState, options: GameLobbyOptions)
   };
 }
 
-const number = new Intl.NumberFormat("en-US");
-
 /** "today", "yesterday" or a date, in the viewer's own time zone. */
-export function dayText(iso: string, now: Date): string {
+export function dayText(iso: string, now: Date, t: Translate, locale: Locale): string {
   const day = new Date(iso);
   const midnight = (date: Date) =>
     new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
   const days = Math.round((midnight(now) - midnight(day)) / 86_400_000);
-  if (days <= 0) return "today";
-  if (days === 1) return "yesterday";
-  return day.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  if (days <= 0) return t("date.today");
+  if (days === 1) return t("date.yesterday");
+  return day.toLocaleDateString(intlLocale(locale), {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 }
-
-const UNREADABLE = "This game's score cannot be read yet.";
 
 /** The signed-in player's own games and best scores. */
 export function buildMyScores(
   mine: readonly MyGame[] | null,
   games: readonly GameEntry[],
   now: Date,
+  t: Translate,
+  locale: Locale,
 ): ViewNode {
+  const number = new Intl.NumberFormat(intlLocale(locale));
   return {
     tag: "section",
     className: "panel my-scores",
     children: [
-      heading("Your scores"),
+      heading(t("myScores.heading")),
       mine === null
-        ? note("The score server is not answering.")
+        ? note(t("myScores.unreachable"))
         : mine.length === 0
-          ? note("Games you play appear here with your best score.")
+          ? note(t("myScores.empty"))
           : {
               tag: "ul",
               className: "score-list",
@@ -495,18 +509,21 @@ export function buildMyScores(
                       ),
                       {
                         tag: "span",
-                        text: `Played ${plural(row.plays, "time", "times")}, last ${dayText(row.lastPlayedAt, now)}`,
+                        text: t(row.plays === 1 ? "myScores.playedOnce" : "myScores.playedTimes", {
+                          count: row.plays,
+                          day: dayText(row.lastPlayedAt, now, t, locale),
+                        }),
                       },
                     ],
                   },
                   row.bestScore === null
-                    ? { tag: "span", className: "no-score", text: "Score not readable yet" }
+                    ? { tag: "span", className: "no-score", text: t("myScores.noScore") }
                     : {
                         tag: "div",
                         className: "score",
                         children: [
                           { tag: "strong", text: number.format(row.bestScore) },
-                          { tag: "span", text: `Rank ${row.rank ?? 1}` },
+                          { tag: "span", text: t("myScores.rank", { rank: row.rank ?? 1 }) },
                         ],
                       },
                 ],
@@ -521,14 +538,17 @@ export function buildBestScores(
   bests: readonly GameBest[] | null,
   games: readonly GameEntry[],
   myName: string | null,
+  t: Translate,
+  locale: Locale,
 ): ViewNode {
+  const number = new Intl.NumberFormat(intlLocale(locale));
   return {
     tag: "section",
     className: "panel best-scores",
     children: [
-      heading("Best scores"),
+      heading(t("best.heading")),
       ...(bests === null
-        ? [note("The score server is not answering.")]
+        ? [note(t("best.unreachable"))]
         : [
             {
               tag: "ul",
@@ -540,13 +560,13 @@ export function buildBestScores(
                   className: best && best.name === myName ? "me" : "",
                   children: [
                     link("score-game", lobbyHref(game.driver), game.title),
-                    { tag: "span", className: "name", text: best?.name ?? "No score yet" },
+                    { tag: "span", className: "name", text: best?.name ?? t("best.none") },
                     ...(best ? [{ tag: "strong", text: number.format(best.score) }] : []),
                   ],
                 };
               }),
             } satisfies ViewNode,
-            note("As the players' browsers reported them. Not verified."),
+            note(t("best.note")),
           ]),
     ],
   };
@@ -557,16 +577,19 @@ export function buildBoard(
   board: readonly BoardEntry[] | null,
   myName: string | null,
   mine: MyGame | undefined,
+  t: Translate,
+  locale: Locale,
 ): ViewNode {
+  const number = new Intl.NumberFormat(intlLocale(locale));
   return {
     tag: "section",
     className: "panel board",
     children: [
-      heading("Scoreboard"),
+      heading(t("board.heading")),
       ...(board === null
-        ? [note("The score server is not answering.")]
+        ? [note(t("board.unreachable"))]
         : board.length === 0
-          ? [note(mine && mine.bestScore === null ? UNREADABLE : "No scores yet.")]
+          ? [note(mine && mine.bestScore === null ? t("board.unreadable") : t("board.none"))]
           : [
               {
                 tag: "ol",
@@ -581,7 +604,7 @@ export function buildBoard(
                   ],
                 })),
               } satisfies ViewNode,
-              note("Best score of each player, as their browser reported it. Not verified."),
+              note(t("board.note")),
             ]),
     ],
   };

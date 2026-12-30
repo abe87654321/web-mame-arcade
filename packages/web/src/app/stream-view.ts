@@ -1,5 +1,6 @@
 import type { PictureMode, StreamState } from "../netplay/stream";
 import type { ViewNode } from "../ui/view";
+import type { Translate } from "../i18n";
 
 /**
  * Stream-play overlay (T56). Returns a plain `ViewNode` tree from the stream
@@ -10,30 +11,37 @@ import type { ViewNode } from "../ui/view";
 export interface StreamViewOptions {
   onLeave: () => void;
   onPicture: (mode: PictureMode) => void;
+  /** Bound to the page's locale; missing keys fall back to English. */
+  t: Translate;
 }
 
-function statusText(state: StreamState): string {
+function statusText(state: StreamState, t: Translate): string {
   switch (state.status) {
     case "connecting":
-      return "connecting";
+      return t("stream.connecting");
     case "waiting-for-guests":
-      return "hosting · share this page's link";
+      return t("stream.waitingGuests");
     case "waiting-for-host":
-      return "waiting for the host's video";
+      return t("stream.waitingHost");
     case "playing":
-      return state.role === "host" ? "hosting" : state.role === "watcher" ? "watching" : "streaming";
+      return state.role === "host"
+        ? t("stream.hosting")
+        : state.role === "watcher"
+          ? t("stream.watching")
+          : t("stream.streaming");
     case "disconnected":
-      return "disconnected";
+      return t("stream.disconnected");
   }
 }
 
-function delayText(delay: NonNullable<StreamState["delay"]>): string {
+function delayText(delay: NonNullable<StreamState["delay"]>, t: Translate): string {
   const ms = (value: number | null): string =>
     value === null ? "—" : `${Math.round(value)} ms`;
-  return `ping ${ms(delay.rttMs)} · video ${ms(delay.videoMs)}`;
+  return t("stream.ping", { rtt: ms(delay.rttMs), video: ms(delay.videoMs) });
 }
 
 export function buildStream(state: StreamState, options: StreamViewOptions): ViewNode {
+  const { t } = options;
   return {
     tag: "aside",
     className: "viewer",
@@ -42,8 +50,8 @@ export function buildStream(state: StreamState, options: StreamViewOptions): Vie
         tag: "div",
         className: "viewer-head",
         children: [
-          { tag: "h2", className: "viewer-title", text: "Stream play" },
-          { tag: "span", className: "viewer-status", text: statusText(state) },
+          { tag: "h2", className: "viewer-title", text: t("stream.title") },
+          { tag: "span", className: "viewer-status", text: statusText(state, t) },
         ],
       },
       {
@@ -59,34 +67,26 @@ export function buildStream(state: StreamState, options: StreamViewOptions): Vie
               className: "viewer-slot__name",
               text:
                 player.name +
-                (player.host ? " · host" : "") +
-                (player.self ? " · you" : ""),
+                (player.host ? ` · ${t("stream.host")}` : "") +
+                (player.self ? ` · ${t("stream.you")}` : ""),
             },
           ],
         })),
       },
       ...(state.delay
-        ? [{ tag: "p", className: "stream-delay", text: delayText(state.delay) }]
+        ? [{ tag: "p", className: "stream-delay", text: delayText(state.delay, t) }]
         : []),
       ...(state.role === "watcher"
         ? [
             {
               tag: "p",
               className: "stream-hint",
-              text: state.full
-                ? "Every seat is taken, so you are watching."
-                : "You are watching. Your buttons do nothing here.",
+              text: state.full ? t("stream.full") : t("stream.watchingHint"),
             },
           ]
         : []),
       ...(state.role === "host"
-        ? [
-            {
-              tag: "p",
-              className: "stream-hint",
-              text: "Keep this tab visible: the game runs here for everyone.",
-            },
-          ]
+        ? [{ tag: "p", className: "stream-hint", text: t("stream.hostHint") }]
         : []),
       {
         tag: "div",
@@ -97,7 +97,12 @@ export function buildStream(state: StreamState, options: StreamViewOptions): Vie
                 {
                   tag: "button",
                   className: "btn ghost picture",
-                  text: `Picture: ${state.picture === "pyrowave" ? "PyroWave" : "video"}`,
+                  text: t("stream.picture", {
+                    mode:
+                      state.picture === "pyrowave"
+                        ? t("stream.picturePyrowave")
+                        : t("stream.pictureVideo"),
+                  }),
                   onClick: () =>
                     options.onPicture(state.picture === "pyrowave" ? "video" : "pyrowave"),
                 },
@@ -106,7 +111,7 @@ export function buildStream(state: StreamState, options: StreamViewOptions): Vie
           {
             tag: "button",
             className: "btn ghost leave",
-            text: "Leave",
+            text: t("stream.leave"),
             onClick: options.onLeave,
           },
         ],

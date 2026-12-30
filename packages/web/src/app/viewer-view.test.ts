@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ViewNode } from "../ui/view";
 import { buildViewer, type ViewerViewState } from "./viewer-view";
+import { translate } from "../i18n";
+
+const t = translate("en");
 
 function find(node: ViewNode, className: string): ViewNode | undefined {
   if (node.className?.split(" ").includes(className)) return node;
@@ -32,7 +35,7 @@ function state(overrides: Partial<ViewerViewState> = {}): ViewerViewState {
 
 describe("buildViewer", () => {
   it("shows the players and a live status", () => {
-    const tree = buildViewer(state(), { onLeave: vi.fn() });
+    const tree = buildViewer(state(), { onLeave: vi.fn(), t });
     expect(tree.className).toBe("viewer");
     expect(find(tree, "viewer-status")?.text).toContain("live");
     expect(findAll(tree, "viewer-slot__name").map((node) => node.text)).toEqual([
@@ -42,13 +45,13 @@ describe("buildViewer", () => {
   });
 
   it("shows a waiting note with no players yet", () => {
-    const tree = buildViewer(state({ players: [] }), { onLeave: vi.fn() });
+    const tree = buildViewer(state({ players: [] }), { onLeave: vi.fn(), t });
     expect(find(tree, "viewer-empty")?.text).toBe("waiting for players");
   });
 
   it("reflects each status", () => {
     const textFor = (status: ViewerViewState["status"]): string | undefined =>
-      find(buildViewer(state({ status }), { onLeave: vi.fn() }), "viewer-status")
+      find(buildViewer(state({ status }), { onLeave: vi.fn(), t }), "viewer-status")
         ?.text;
     expect(textFor("connecting")).toBe("connecting");
     expect(textFor("buffering")).toBe("buffering");
@@ -58,15 +61,15 @@ describe("buildViewer", () => {
 
   it("invokes onLeave from the leave button", () => {
     const onLeave = vi.fn();
-    const leave = find(buildViewer(state(), { onLeave }), "leave");
+    const leave = find(buildViewer(state(), { onLeave, t }), "leave");
     leave?.onClick?.();
     expect(onLeave).toHaveBeenCalledOnce();
   });
 
   it("flags a live video stream (T41)", () => {
-    expect(find(buildViewer(state({ video: false }), { onLeave: vi.fn() }), "viewer-video")).toBeUndefined();
+    expect(find(buildViewer(state({ video: false }), { onLeave: vi.fn(), t }), "viewer-video")).toBeUndefined();
     expect(
-      find(buildViewer(state({ video: true }), { onLeave: vi.fn() }), "viewer-video")?.text,
+      find(buildViewer(state({ video: true }), { onLeave: vi.fn(), t }), "viewer-video")?.text,
     ).toBe("video");
   });
 });

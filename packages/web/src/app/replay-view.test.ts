@@ -5,6 +5,7 @@ import {
   type ReplayViewOptions,
   type ReplayViewState,
 } from "./replay-view";
+import { translate } from "../i18n";
 
 function find(node: ViewNode, className: string): ViewNode | undefined {
   if (node.className?.split(" ").includes(className)) return node;
@@ -28,6 +29,7 @@ function options(overrides: Partial<ReplayViewOptions> = {}): ReplayViewOptions 
     onResume: vi.fn(),
     onRestart: vi.fn(),
     onLeave: vi.fn(),
+    t: translate("en"),
     ...overrides,
   };
 }

@@ -1,5 +1,6 @@
 import type { LobbyState } from "../netplay/match";
 import type { ViewNode } from "../ui/view";
+import type { Translate } from "../i18n";
 
 /**
  * Lobby overlay view (T27). Returns a plain `ViewNode` tree from a `LobbyState`
@@ -30,39 +31,41 @@ export interface LobbyViewOptions {
   onWatch?: () => void;
   /** Host toggles the LiveKit A/V fallback (T41); omitted in tests without it. */
   onToggleVideo?: (enabled: boolean) => void;
+  /** Bound to the page's locale; missing keys fall back to English. */
+  t: Translate;
 }
 
-function statusText(state: LobbyState): string {
+function statusText(state: LobbyState, t: Translate): string {
   switch (state.roomStatus) {
     case "waiting":
-      if (state.players.length === 0) return "Connecting";
+      if (state.players.length === 0) return t("lobby.connecting");
       return state.players.length > 1 && state.players.every((p) => p.connected && p.ready)
-        ? "Everyone is ready"
-        : "Waiting for players";
+        ? t("lobby.everyoneReady")
+        : t("lobby.waitingPlayers");
     case "playing":
-      return "Playing";
+      return t("lobby.playing");
     case "started":
-      return "Match in progress";
+      return t("lobby.inProgress");
     case "ended":
-      return "Match ended";
+      return t("lobby.ended");
     case "disconnected":
-      return "Disconnected";
+      return t("lobby.disconnected");
   }
 }
 
-function seat(player: LobbyState["players"][number]): ViewNode {
+function seat(player: LobbyState["players"][number], t: Translate): ViewNode {
   // Three lamp states: lit (ready), dark (connected, not ready), amber (connecting).
   const ready = player.ready
-    ? { className: "ready on", text: "Ready" }
+    ? { className: "ready on", text: t("lobby.ready") }
     : player.connected
-      ? { className: "ready off", text: "Not ready" }
-      : { className: "ready off connecting", text: "Connecting" };
+      ? { className: "ready off", text: t("lobby.notReady") }
+      : { className: "ready off connecting", text: t("lobby.connectingSeat") };
 
   const classes = ["seat", "lobby-slot"];
   if (player.self) classes.push("self");
   if (!player.connected) classes.push("connecting");
 
-  const role = [player.host ? "Host" : "", player.self ? "You" : ""]
+  const role = [player.host ? t("lobby.host") : "", player.self ? t("lobby.you") : ""]
     .filter((label) => label !== "")
     .join(" · ");
 
@@ -79,51 +82,48 @@ function seat(player: LobbyState["players"][number]): ViewNode {
 }
 
 /** Not a `lobby-slot`: that class marks occupied seats only. */
-function openSeat(slot: number): ViewNode {
+function openSeat(slot: number, t: Translate): ViewNode {
   return {
     tag: "li",
     className: "seat seat-open",
     children: [
       { tag: "span", className: "seat-id", text: `P${slot + 1}` },
-      { tag: "span", className: "seat-name", text: "Open seat" },
+      { tag: "span", className: "seat-name", text: t("lobby.openSeat") },
     ],
   };
 }
 
 /** Occupied and open seats in slot order. */
-function seatList(state: LobbyState, seats: number): ViewNode[] {
+function seatList(state: LobbyState, seats: number, t: Translate): ViewNode[] {
   const count = Math.max(seats, ...state.players.map((player) => player.slot + 1));
   return Array.from({ length: count }, (_, slot) => {
     const player = state.players.find((p) => p.slot === slot);
-    return player ? seat(player) : openSeat(slot);
+    return player ? seat(player, t) : openSeat(slot, t);
   });
 }
 
 /** Why the match cannot start yet, or what the guest is waiting for. */
-function hintText(state: LobbyState): string | undefined {
+function hintText(state: LobbyState, t: Translate): string | undefined {
   if (state.players.length === 0) return undefined;
-  if (!state.isHost) return "The host starts the game.";
-  if (!state.canStart) return "You can start once every other player is ready.";
+  if (!state.isHost) return t("lobby.hostStarts");
+  if (!state.canStart) return t("lobby.waitingForOthers");
   return undefined;
 }
 
-/** The players see different games, and it could not be repaired (T71). */
-const SYNC_LOST_HINT =
-  "The players no longer see the same game, and it could not be repaired. Leave and open a new room. If it happens again, the server's log says why.";
-
 /** Why "Share video" did not work (T57). */
-function videoHint(state: LobbyState): string | undefined {
+function videoHint(state: LobbyState, t: Translate): string | undefined {
   switch (state.videoError) {
     case "unavailable":
-      return "Video sharing needs a LiveKit server, and this relay has none. Friends can still follow the game with \"Watch instead\".";
+      return t("lobby.videoUnavailable");
     case "failed":
-      return "Could not connect to the video server. The game itself is not affected.";
+      return t("lobby.videoFailed");
     default:
       return undefined;
   }
 }
 
 export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNode {
+  const { t } = options;
   const self = state.players.find((player) => player.self);
   const actions: ViewNode[] = [];
   const links: ViewNode[] = [];
@@ -134,7 +134,7 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
     actions.push({
       tag: "button",
       className: "start-game primary",
-      text: "Start game",
+      text: t("lobby.startGame"),
       disabled: !state.canStart,
       onClick: options.onStart,
     });
@@ -145,7 +145,7 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
     actions.push({
       tag: "button",
       className: primary ? "ready-toggle primary" : "ready-toggle",
-      text: self.ready ? "Cancel ready" : "I'm ready",
+      text: self.ready ? t("lobby.cancelReady") : t("lobby.imReady"),
       onClick: () => options.onSetReady(!self.ready),
     });
   }
@@ -161,7 +161,7 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
     actions.push({
       tag: "button",
       className: "video-toggle",
-      text: state.video ? "Stop video" : "Share video",
+      text: state.video ? t("lobby.stopVideo") : t("lobby.shareVideo"),
       onClick: () => options.onToggleVideo?.(!state.video),
     });
   }
@@ -170,24 +170,24 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
     links.push({
       tag: "button",
       className: "watch",
-      text: "Watch instead",
+      text: t("lobby.watchInstead"),
       onClick: options.onWatch,
     });
   }
   links.push({
     tag: "button",
     className: "leave",
-    text: "Leave room",
+    text: t("lobby.leaveRoom"),
     onClick: options.onLeave,
   });
 
   // We have no seat in a match that runs without us, nor know who plays (T57).
   const outside = state.roomStatus === "started";
   const hint = outside
-    ? "This match started without you. You can watch it, or leave and start a new room."
+    ? t("lobby.startedWithoutYou")
     : waiting
-      ? hintText(state)
-      : videoHint(state);
+      ? hintText(state, t)
+      : videoHint(state, t);
 
   const panel: ViewNode = {
     tag: "aside",
@@ -201,23 +201,25 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
           {
             tag: "span",
             className: `lobby-status ${state.roomStatus}`,
-            text: statusText(state),
+            text: statusText(state, t),
           },
           // A collaborative pause (T29): any player paused the room. Shown
           // alongside the room status so it reads as a distinct condition.
           ...(state.paused
-            ? [{ tag: "span" as const, className: "lobby-paused", text: "Paused" }]
+            ? [{ tag: "span" as const, className: "lobby-paused", text: t("lobby.paused") }]
             : []),
         ],
       },
       ...(outside
         ? []
-        : [{ tag: "ul", className: "lobby-seats", children: seatList(state, options.seats) }]),
+        : [
+            { tag: "ul", className: "lobby-seats", children: seatList(state, options.seats, t) },
+          ]),
       ...(actions.length > 0
         ? [{ tag: "div", className: "lobby-actions", children: actions }]
         : []),
       ...(state.syncLost
-        ? [{ tag: "p", className: "lobby-hint sync-lost", text: SYNC_LOST_HINT }]
+        ? [{ tag: "p", className: "lobby-hint sync-lost", text: t("lobby.syncLost") }]
         : []),
       ...(hint ? [{ tag: "p", className: "lobby-hint", text: hint }] : []),
       { tag: "div", className: "lobby-links", children: links },
@@ -237,12 +239,12 @@ export function buildLobby(state: LobbyState, options: LobbyViewOptions): ViewNo
         tag: "button",
         className: `lobby-menu ${state.syncLost ? "sync-lost" : state.paused ? "paused" : state.roomStatus}`,
         text: options.menuOpen
-          ? "Close"
+          ? t("lobby.close")
           : state.syncLost
-            ? "Out of sync"
+            ? t("lobby.outOfSync")
             : state.paused
-              ? "Paused"
-              : statusText(state),
+              ? t("lobby.paused")
+              : statusText(state, t),
         onClick: options.onToggleMenu,
       },
       panel,
