@@ -9,7 +9,7 @@ import {
 } from "./keyboard";
 
 function fakeTarget(): KeyboardTarget & {
-  dispatch: (type: "keydown" | "keyup" | "blur", code: string) => boolean;
+  dispatch: (type: "keydown" | "keyup" | "blur", code: string, repeat?: boolean) => boolean;
 } {
   const listeners = new Map<string, Set<(event: KeyboardEvent) => void>>();
   return {
@@ -21,9 +21,10 @@ function fakeTarget(): KeyboardTarget & {
     removeEventListener(type, listener) {
       listeners.get(type)?.delete(listener);
     },
-    dispatch(type, code) {
+    dispatch(type, code, repeat = false) {
       const event = {
         code,
+        repeat,
         preventDefault: vi.fn(),
       } as unknown as KeyboardEvent;
       for (const listener of listeners.get(type) ?? []) listener(event);
@@ -112,6 +113,23 @@ describe("attachKeyboard", () => {
     detach();
     target.dispatch("keydown", "KeyZ");
     expect(state.pressed().has("KeyZ")).toBe(false);
+  });
+
+  it("fires onKeyEdge once per physical keydown, never on repeats or keyup", () => {
+    const target = fakeTarget();
+    const state = createKeyState();
+    const edges: string[] = [];
+    attachKeyboard(target, state, {
+      onKeyEdge: (code) => edges.push(code),
+    });
+    target.dispatch("keydown", "ControlLeft");
+    expect(edges).toEqual(["ControlLeft"]);
+    target.dispatch("keydown", "ControlLeft", true); // the OS auto-repeat
+    expect(edges).toEqual(["ControlLeft"]);
+    target.dispatch("keyup", "ControlLeft");
+    target.dispatch("blur", "");
+    expect(edges).toEqual(["ControlLeft"]);
+    expect(state.pressed().has("ControlLeft")).toBe(false);
   });
 
   it("clears held keys when the target loses focus", () => {

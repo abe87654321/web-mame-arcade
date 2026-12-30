@@ -59,6 +59,8 @@ export interface KeyboardTarget {
 export interface AttachKeyboardOptions {
   /** Codes whose browser default (scrolling, etc.) must be suppressed. */
   preventDefaultFor?: ReadonlySet<string>;
+  /** A physical key press (OS auto-repeat filtered out); no preventDefault. */
+  onKeyEdge?: (code: string) => void;
 }
 
 /** Wire DOM key events into a KeyState; returns a detach function. */
@@ -72,6 +74,7 @@ export function attachKeyboard(
     if (options.preventDefaultFor?.has(event.code)) {
       event.preventDefault();
     }
+    if (!event.repeat) options.onKeyEdge?.(event.code);
   };
   const onUp = (event: KeyboardEvent): void => {
     state.release(event.code);
