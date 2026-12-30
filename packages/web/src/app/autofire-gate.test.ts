@@ -25,7 +25,7 @@ function recordingState() {
 
 function mapReturning(state: TouchGameState | null | (() => TouchGameState)): TouchGameMap {
   return {
-    read: (_core: unknown, _slot: number) => {
+    read: () => {
       if (state === null) throw new Error("no machine yet");
       return typeof state === "function" ? state() : state;
     },
@@ -34,7 +34,7 @@ function mapReturning(state: TouchGameState | null | (() => TouchGameState)): To
 
 function mapThrowing(error: unknown): TouchGameMap {
   return {
-    read: (_core: unknown, _slot: number) => {
+    read: () => {
       throw error;
     },
   } as unknown as TouchGameMap;
@@ -87,7 +87,7 @@ describe("createAutofireGate", () => {
     let driving = false;
     const map: TouchGameMap = {
       stick: 4,
-      read: (_core: unknown, _slot: number) => ({
+      read: () => ({
         playing: true,
         ship: null,
         credits: 1,

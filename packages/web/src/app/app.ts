@@ -5,6 +5,7 @@ import { buildMameArgs } from "../core/options";
 import { loadBrowserCore } from "../core/browser";
 import { CoreCapabilityError } from "../core/errors";
 import type { Core, FrameInputs } from "../core/types";
+import { createAutofireState } from "../input/autofire";
 import { BUTTON_BITS } from "../input/buttons";
 import type { GamepadEventTarget, GamepadsProvider } from "../input/gamepad";
 import { createInputSetup, type InputSetup } from "../input/setup";
@@ -56,6 +57,7 @@ import {
   type PlayMode,
 } from "./arcade-client";
 import { createArcadePage, type ArcadeEnv, type ArcadePage } from "./arcade-page";
+import { createAutofireGate } from "./autofire-gate";
 import { buildLobby } from "./lobby-view";
 import { httpBase } from "../netplay/snapshot-url";
 import { createFullscreen, withoutOwnFullscreen } from "./fullscreen";
@@ -677,6 +679,9 @@ export function createApp(deps: AppDeps): AppController {
           active: () => stream?.state().status === "playing",
         });
       }
+      // A stream has no game to read here (a guest runs no core at all), so
+      // its auto-fire is plain rhythm, ungated.
+      const streamAutofire = touchMap ? undefined : createAutofireState({ managed: [] });
       play = createPlayController({
         core,
         entry,
@@ -687,6 +692,7 @@ export function createApp(deps: AppDeps): AppController {
         onStatus: setStatus,
         onInputs: (inputs) => recorder?.buttons(inputs[0] ?? 0),
         ...(inputSetup ? { inputConfig: () => inputSetup.config() } : {}),
+        ...(streamAutofire ? { autofire: streamAutofire } : {}),
         lockstep: {
           tick: (mask) => {
             if (role === "guest") tellSettings();
@@ -1238,8 +1244,51 @@ export function createApp(deps: AppDeps): AppController {
         let touch: TouchGame | null = null;
         const soloPacer = () =>
           createPacer({ frameMs: GAME_FRAME_MS, now: () => performance.now(), maxDebt: 2 });
+        // The page's auto-fire toggle (left Ctrl / the pad's X) and its
+        // indicator, shown only while on. Finger mode's touch view owns
+        // auto-fire, so neither exists there.
+        const indicator =
+          touchScreen && touchMap ? null : deps.env.doc.createElement("div");
+        if (indicator) indicator.className = "autofire-indicator";
+        const autofire =
+          touchScreen && touchMap
+            ? null
+            : createAutofireState({
+                managed: running ? [0] : [0, 1], // netplay sends only local slot 0
+                onChange: (slot, on) => {
+                  if (!indicator) return;
+                  indicator.className =
+                    slot === 0 && on ? "autofire-indicator on" : "autofire-indicator";
+                  indicator.textContent = slot === 0 && on ? t()("touch.autoFireOn") : "";
+                },
+              });
+        const gateMap = autofire ? TOUCH_GAMES[entry.driver] : undefined;
+        const gate =
+          autofire && gateMap
+            ? createAutofireGate({ core, map: gateMap, state: autofire })
+            : null;
+        if (autofire && !gate) {
+          // No touch map for this driver: plain rhythm for every slot.
+          autofire.setGate(0, null);
+          autofire.setGate(1, null);
+        }
+        if (indicator) deps.env.root.append(indicator);
         let frameLoop: { tick(localMask: number, inputs: FrameInputs): void } =
-          running ?? createSoloGame({ core, pacer: soloPacer() });
+          running ??
+          createSoloGame({
+            core,
+            pacer: soloPacer(),
+            ...(autofire && gate
+              ? {
+                  // A local slot plays its own game seat when alone.
+                  onFrame: () => {
+                    for (const s of [0, 1]) {
+                      if (autofire.isOn(s)) gate.update(s, s);
+                    }
+                  },
+                }
+              : {}),
+          });
         if (touchScreen && touchMap) {
           let menu: TouchMenu | null = null;
           const view = touchScreen.mount({
@@ -1300,6 +1349,23 @@ export function createApp(deps: AppDeps): AppController {
             frameLoop = touch;
           }
         }
+        // Online: the gate follows the match's frame clock. The read is keyed
+        // by frame, so a re-evaluation of our input for the same frame
+        // (resync, rollback) is a no-op; the mask is whatever was sampled.
+        if (running && autofire && gate) {
+          const match = running;
+          let lastGate = -1;
+          frameLoop = {
+            tick: (held) =>
+              match.tick((frame) => {
+                if (frame !== lastGate && autofire.isOn(0)) {
+                  lastGate = frame;
+                  gate.update(0, match.lobby().players.find((p) => p.self)?.slot ?? 0);
+                }
+                return held;
+              }),
+          };
+        }
         play = createPlayController({
           core,
           entry,
@@ -1313,6 +1379,7 @@ export function createApp(deps: AppDeps): AppController {
           ...(inputSetup ? { inputConfig: () => inputSetup.config() } : {}),
           lockstep: frameLoop,
           ...(screenUi && !touchScreen ? { screen: screenUi } : {}),
+          ...(autofire ? { autofire } : {}),
         });
         if (touch) setStatus("");
         if (!screenUi) deps.env.root.append(play.screen);

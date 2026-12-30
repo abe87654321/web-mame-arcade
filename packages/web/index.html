@@ -177,6 +177,24 @@
           transform: scale(1.35);
         }
       }
+      /* Keyboard/gamepad auto-fire (left Ctrl / X): shown only while on. */
+      .autofire-indicator {
+        display: none;
+        position: fixed;
+        top: 16px;
+        right: 16px;
+        z-index: 6;
+        pointer-events: none;
+        font: 700 13px/1 var(--font-body);
+      }
+      .autofire-indicator.on {
+        display: block;
+        padding: 9px 8px;
+        border-radius: var(--radius-md);
+        background: rgba(0, 0, 0, 0.72);
+        color: var(--on-canvas);
+        animation: touch-fire 0.5s;
+      }
       .touch-panel {
         position: fixed;
         top: 60px;

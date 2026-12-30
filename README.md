@@ -27,7 +27,8 @@ same game. Watchers follow a match live by replaying those same inputs.
 ## Features
 
 - **Play in the browser.** The emulator and the game run on the player's own machine, with keyboard
-  and gamepad support and remappable controls.
+  and gamepad support, remappable controls, and an auto-fire toggle (left Ctrl, or the gamepad's X
+  button).
 - **Play on a phone.** Every game is steered with your fingers, alone or online. A phone and
   a computer can play together.
 - **Lobby.** One page with every game, the open rooms, a player or watcher choice, and scoreboards.

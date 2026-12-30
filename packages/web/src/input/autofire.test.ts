@@ -21,7 +21,7 @@ describe("createAutofireState", () => {
   it("taps b1 on the shared rhythm while on with no gate", () => {
     const state = createAutofireState({ managed: [] });
     state.toggle(0);
-    const pattern = [0, 1, 2, 3, 4, 5, 6, 7].map((tick) => {
+    const pattern = [0, 1, 2, 3, 4, 5, 6, 7].map(() => {
       const on = state.b1(0) === b1;
       state.sampleTick();
       return on;
