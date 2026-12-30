@@ -108,9 +108,10 @@ export const DEFAULT_GAMEPAD_BINDINGS: PlayerBindings = playerBindings({
     { kind: "gamepadAxis", axis: 0, dir: "+" },
     { kind: "gamepadButton", index: 15 },
   ],
+  // b3 is unbound by default: the pad's X (index 2) toggles auto-fire. It
+  // stays assignable in the Controls panel.
   b1: [{ kind: "gamepadButton", index: 0 }],
   b2: [{ kind: "gamepadButton", index: 1 }],
-  b3: [{ kind: "gamepadButton", index: 2 }],
   b4: [{ kind: "gamepadButton", index: 3 }],
   b5: [{ kind: "gamepadButton", index: 4 }],
   b6: [{ kind: "gamepadButton", index: 5 }],

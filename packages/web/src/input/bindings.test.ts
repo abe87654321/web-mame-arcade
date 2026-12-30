@@ -52,6 +52,19 @@ describe("default bindings", () => {
       { kind: "gamepadButton", index: 9 },
     ]);
   });
+
+  it("leaves b3 unbound by default: the pad's X (index 2) toggles auto-fire", () => {
+    expect(DEFAULT_GAMEPAD_BINDINGS.b3).toEqual([]);
+    expect(DEFAULT_GAMEPAD_BINDINGS.b1).toEqual([
+      { kind: "gamepadButton", index: 0 },
+    ]);
+    expect(DEFAULT_GAMEPAD_BINDINGS.b2).toEqual([
+      { kind: "gamepadButton", index: 1 },
+    ]);
+    expect(DEFAULT_GAMEPAD_BINDINGS.b4).toEqual([
+      { kind: "gamepadButton", index: 3 },
+    ]);
+  });
 });
 
 describe("DEFAULT_INPUT_CONFIG", () => {
