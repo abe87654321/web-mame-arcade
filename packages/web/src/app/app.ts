@@ -586,6 +586,7 @@ export function createApp(deps: AppDeps): AppController {
         ...(map.second ? { second: map.second } : {}),
         ...(map.doubleTap ? { doubleTap: true } : {}),
         ...(map.stick ? { stick: map.stick } : {}),
+        ...(map.tapAttack ? { tapAttack: true } : {}),
         onPause: (on) => {
           configOpen = on;
           placePanel();
@@ -1215,6 +1216,7 @@ export function createApp(deps: AppDeps): AppController {
             ...(touchMap.second ? { second: touchMap.second } : {}),
             ...(touchMap.doubleTap ? { doubleTap: true } : {}),
             ...(touchMap.stick ? { stick: touchMap.stick } : {}),
+            ...(touchMap.tapAttack ? { tapAttack: true } : {}),
             onDown: (id, at, time) => controls.down(id, at, time),
             onMove: (id, at) => controls.move(id, at),
             onUp: (id, time, cancelled) => controls.up(id, time, cancelled),

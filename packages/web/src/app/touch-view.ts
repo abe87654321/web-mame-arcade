@@ -32,6 +32,8 @@ export interface TouchViewOptions {
   doubleTap?: boolean;
   /** The finger is a stick: it holds a direction, and there is no speed to set. */
   stick?: StickWays;
+  /** Button 1 is an attack, and a tap makes one while automatic fire is off. */
+  tapAttack?: boolean;
   /** The game's enemies can be slower than its player. */
   slowEnemies?: boolean;
   onDown: (id: number, at: Point, time: number) => void;
@@ -136,11 +138,14 @@ export function createTouchScreen(
         ? `Drag and hold to ${options.stick === 4 ? "drive" : "run"}.`
         : `Drag ${options.doubleTap ? "" : "or tap "}to move.`) +
         (options.second ? ` Press with a second finger ${options.second}.` : "") +
-        (options.doubleTap ? " Double-tap to turn automatic fire off or on." : ""),
+        (options.doubleTap
+          ? ` Double-tap to turn automatic ${options.tapAttack ? "attacks" : "fire"} off or on.`
+          : "") +
+        (options.tapAttack ? " While they are off, tap to attack once." : ""),
     );
     const fire = options.doubleTap ? add(root, "div", "touch-fire") : null;
     const printFire = (on: boolean): void => {
-      const text = `Auto fire ${on ? "on" : "off"}`;
+      const text = `Auto ${options.tapAttack ? "attack" : "fire"} ${on ? "on" : "off"}`;
       if (!fire || fire.textContent === text) return;
       // A new element starts its flash again.
       const label = doc.createElement("span");

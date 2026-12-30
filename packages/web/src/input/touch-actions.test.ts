@@ -322,3 +322,44 @@ describe("a stick with eight directions", () => {
     expect(g.to(100, 220)).toBe(down);
   });
 });
+
+describe("a tap that attacks", () => {
+  const setup = (tapAttack: boolean) => {
+    const controls = createActionControls({
+      reach: { left: 0, right: 256, top: 0, bottom: 224 },
+      settings: () => ({ sensitivity: 1, speed: 1 }),
+      stick: 8,
+      tapAttack,
+    });
+    const tap = (at: number, cancelled = false): boolean => {
+      controls.down(1, { x: 50, y: 200 }, at);
+      controls.up(1, at + 70, cancelled);
+      return controls.takeAttack();
+    };
+    return { controls, tap };
+  };
+
+  it("does so only while automatic fire is off, and at once", () => {
+    const { controls, tap } = setup(true);
+    expect([tap(1000), tap(1200)]).toEqual([false, false]);
+    expect(controls.firing()).toBe(false);
+    expect(tap(2000)).toBe(true);
+    expect(controls.takeAttack()).toBe(false);
+    expect(tap(3000, true)).toBe(false);
+    // The first tap of the two that turn the fire on again does attack.
+    expect([tap(4000), tap(4200)]).toEqual([true, false]);
+    expect(controls.firing()).toBe(true);
+  });
+
+  it("does not after a drag, or in another game", () => {
+    const { controls, tap } = setup(true);
+    tap(1000);
+    tap(1200);
+    controls.down(1, { x: 50, y: 200 }, 2000);
+    controls.move(1, { x: 70, y: 200 });
+    controls.up(1, 2100);
+    expect(controls.takeAttack()).toBe(false);
+    const other = setup(false);
+    expect([other.tap(1000), other.tap(1200), other.tap(2000)]).toEqual([false, false, false]);
+  });
+});

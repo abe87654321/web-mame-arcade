@@ -95,6 +95,12 @@ function createTouchPlayer(deps: PlayerDeps & { map: TouchGameMap; cost?: () => 
   let asks = false;
   let takeFrames = 0;
   let firing = controls.firing?.();
+  /** With `tapAttack`: frames left of the attack that a tap made. */
+  let attackFrames = 0;
+  /** The stick points to a side. */
+  let runs = false;
+  /** Frames since the last automatic attack began, in a game with `runAttack`. */
+  let sinceAttack = 0;
   /** Frames the player had, with those that the enemies missed. */
   let rhythm = 0;
   /** In the game, and still to be inserted. */
@@ -127,6 +133,15 @@ function createTouchPlayer(deps: PlayerDeps & { map: TouchGameMap; cost?: () => 
     phase = next;
     age = 0;
     report();
+  };
+
+  /** Automatic fire presses button 1 in this frame. */
+  const taps = (state: TouchGameState): boolean => {
+    // These games fire once per press, so automatic fire is quick tapping.
+    if (!map.runAttack) return rhythm % 4 < 2;
+    sinceAttack += 1;
+    if (sinceAttack >= (runs && state.grounded ? map.runAttack : 4)) sinceAttack = 0;
+    return sinceAttack < 2;
   };
 
   /** The coin button for this frame. */
@@ -181,6 +196,8 @@ function createTouchPlayer(deps: PlayerDeps & { map: TouchGameMap; cost?: () => 
       // Tank Force has no second button to press by mistake.
       const bombs = map.second !== undefined || !map.stick;
       if (controls.takeBomb() && acts(state) && bombs) bombFrames = PRESS;
+      if (controls.takeAttack?.() && acts(state)) attackFrames = PRESS;
+      runs = (mask & (BUTTON_BITS.left | BUTTON_BITS.right)) !== 0;
       return map.stick && !acts(state) ? 0 : mask;
     },
     /** The other buttons, for a frame that counts for the whole game. */
@@ -203,11 +220,11 @@ function createTouchPlayer(deps: PlayerDeps & { map: TouchGameMap; cost?: () => 
           enter("ready");
         }
       } else if (acts(state)) {
-        // These games fire once per press, so automatic fire is quick tapping.
-        if (rhythm % 4 < 2 && firing !== false) mask |= BUTTON_BITS.b1;
+        if (firing !== false ? taps(state) : attackFrames > 0) mask |= BUTTON_BITS.b1;
         if (bombFrames > 0) mask |= BUTTON_BITS.b2;
       }
       if (bombFrames > 0) bombFrames -= 1;
+      if (attackFrames > 0) attackFrames -= 1;
       age += 1;
       return mask;
     },
@@ -353,10 +370,12 @@ export function createTouchMatchPlayer(
   /** Player 2 can only join player 1's game, or pays for both. */
   const paysForTwo = (): boolean =>
     forBoth() || (map.pair === true && deps.slot() > 0 && look(map, core, 0)?.playing !== true);
+  /** The game waits for this player alone, who goes on with one coin and the own Start. */
+  let offered = false;
   const player = createTouchPlayer({
     ...deps,
-    cost: () => (paysForTwo() ? 2 : 1),
-    autoContinue: () => (!map.turns || forBoth()) && deps.autoContinue(),
+    cost: () => (!offered && paysForTwo() ? 2 : 1),
+    autoContinue: () => (offered || !map.turns || forBoth()) && deps.autoContinue(),
   });
   const foresight = createForesight(map);
 
@@ -364,6 +383,7 @@ export function createTouchMatchPlayer(
     buttons(frame, held) {
       const state = look(map, core, deps.slot());
       if (!state) return held;
+      offered = state.offers === true;
       const ship = foresight.ship(state, deps.nextFrame(), frame);
       const mask = held | player.steer({ ...state, ship }) | player.press(state);
       foresight.sent(frame, mask);

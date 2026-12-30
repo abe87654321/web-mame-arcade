@@ -20,6 +20,7 @@ import {
  *
  * In a game where a tank drives (T85) or a soldier runs (T86), the first finger is a stick
  * instead: it holds the direction from where it landed, so nobody has to know where they are.
+ * In Rygar (T87) a tap attacks once while the automatic attacks are off.
  */
 
 /** The second tap of a double tap comes this soon after the first one. */
@@ -96,7 +97,9 @@ export function createActionControls(options: {
   slowStick?: boolean;
   /** The first finger is a stick with this many directions. */
   stick?: StickWays;
-}): TouchControls & { firing(): boolean } {
+  /** With automatic fire off, a tap attacks once. */
+  tapAttack?: boolean;
+}): TouchControls & { firing(): boolean; takeAttack(): boolean } {
   const { reach, settings } = options;
   const fly = createStick(options);
   const stick = options.stick
@@ -111,6 +114,7 @@ export function createActionControls(options: {
   let tapped: number | null = null;
   let press = false;
   let fire = true;
+  let attack = false;
 
   const follow = (ship: Point): void => {
     if (!first) return;
@@ -147,7 +151,11 @@ export function createActionControls(options: {
       const held = time - first.since;
       if (first.canTap && !cancelled && held >= TAP_MIN_MS && held <= TAP_MAX_MS) {
         if (first.again) fire = !fire;
-        else tapped = time;
+        else {
+          tapped = time;
+          // At once: when a second tap follows, one attack more does no harm.
+          if (!fire && options.tapAttack) attack = true;
+        }
       }
       // A flick can be over before a frame has seen it.
       if (!cancelled && lastShip) follow(lastShip);
@@ -177,5 +185,10 @@ export function createActionControls(options: {
       return wanted;
     },
     firing: () => fire,
+    takeAttack() {
+      const wanted = attack;
+      attack = false;
+      return wanted;
+    },
   };
 }

@@ -59,6 +59,8 @@ export interface TouchControls {
   takeBomb(): boolean;
   /** Automatic fire is on; always, if not given. */
   firing?(): boolean;
+  /** True once per tap that attacks once, in a game with `tapAttack`. */
+  takeAttack?(): boolean;
 }
 
 /** A finger that takes the ship along. */

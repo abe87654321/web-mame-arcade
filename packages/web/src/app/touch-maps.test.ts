@@ -87,6 +87,12 @@ const GAMES = {
     state: { playing: true, ship: null, drives: true, credits: 12 },
     over: 0xe000,
   },
+  rygar: {
+    slot: 1,
+    memory: { 0xc029: [3], 0xc030: [0x8e, 0xc1], 0xc03a: [2], 0xc18e: [3], 0xc1be: [1, 1, 0, 4] },
+    state: { playing: true, ship: null, drives: true, grounded: false, credits: 2 },
+    over: 0xc029,
+  },
 } as const;
 
 /** Plays one seat of a match of this game, whose memory a test sets. */
@@ -450,6 +456,138 @@ describe("touch game maps", () => {
       for (const step of [0, 1, 2, 4]) {
         const machine = core({ ...FIGHT, 0xe000: [step, 4] });
         expect(TOUCH_GAMES.commando!.read(machine, 0)).toMatchObject({ playing: false, drives: false });
+      }
+    });
+  });
+
+  describe("Rygar", () => {
+    const setup = playerOf(TOUCH_GAMES.rygar!);
+    /** Player 1's turn in a game for two. */
+    const FIGHT = {
+      0xc029: [3], 0xc030: [0x9e, 0xc0], 0xc09e: [1], 0xc18e: [3],
+      0xc0ce: [1, 0, 0, 4], 0xc1be: [1, 0, 0, 4],
+    };
+    const CONT = [0x43, 0x4f, 0x4e, 0x54];
+    const doubleTap = (g: ReturnType<typeof setup>): void => {
+      for (const at of [1000, 1200]) {
+        g.controls.down(1, { x: 100, y: 200 }, at);
+        g.controls.up(1, at + 70);
+      }
+    };
+
+    it("jumps with a second finger and runs on", () => {
+      const g = setup(0, FIGHT);
+      g.run(60);
+      g.controls.down(1, { x: 100, y: 200 }, 0);
+      g.controls.move(1, { x: 110, y: 200 });
+      g.run(1);
+      g.controls.down(2, { x: 200, y: 200 }, 0);
+      const masks = g.run(40);
+      expect(g.count(masks, "right")).toBe(40);
+      expect(g.count(masks.slice(0, 4), "b2")).toBe(4);
+      expect(g.count(masks, "b2")).toBe(4);
+    });
+
+    it("attacks less often where an attack stops him: running on the ground", () => {
+      const g = setup(0, FIGHT);
+      g.run(60);
+      expect(g.count(g.run(96), "b1")).toBe(48);
+      g.controls.down(1, { x: 100, y: 200 }, 0);
+      g.controls.move(1, { x: 110, y: 200 });
+      // Two frames each.
+      expect(g.count(g.run(96), "b1")).toBe((2 * 96) / TOUCH_GAMES.rygar!.runAttack!);
+      g.set(0xc0cf, 1);
+      expect(g.count(g.run(96), "b1")).toBe(48);
+      // Up or down a rope, or crouching, he does not run.
+      g.set(0xc0cf, 0);
+      g.controls.move(1, { x: 110, y: 230 });
+      expect(g.count(g.run(96), "b1")).toBe(48);
+    });
+
+    it("attacks once per tap while the automatic attacks are off", () => {
+      const g = setup(0, FIGHT);
+      g.run(60);
+      doubleTap(g);
+      expect(g.count(g.run(60), "b1")).toBe(0);
+      expect(g.seen.at(-1)!.firing).toBe(false);
+      g.controls.down(1, { x: 100, y: 200 }, 5000);
+      expect(g.count(g.run(5), "b1")).toBe(0);
+      g.controls.up(1, 5070);
+      const masks = g.run(40);
+      // One press, long enough for the game to notice.
+      expect(masks.slice(0, 5).map((mask) => mask & BUTTON_BITS.b1)).toEqual([16, 16, 16, 16, 0]);
+      expect(g.count(masks, "b1")).toBe(4);
+    });
+
+    it("presses nothing in the partner's turn, and saves nothing up", () => {
+      const g = setup(1, FIGHT);
+      g.run(60);
+      doubleTap(g);
+      g.controls.down(1, { x: 100, y: 200 }, 5000);
+      g.controls.up(1, 5070);
+      g.controls.down(1, { x: 100, y: 200 }, 6000);
+      g.controls.move(1, { x: 110, y: 200 });
+      g.controls.down(2, { x: 200, y: 200 }, 6100);
+      expect(g.run(60).every((mask) => mask === 0)).toBe(true);
+      expect(g.seen.at(-1)!.phase).toBe("playing");
+      g.set(0xc030, 0x8e, 0xc1);
+      expect(g.run(20)).toEqual(Array(20).fill(BUTTON_BITS.right));
+    });
+
+    it.each([0, 1])("goes on with one coin and player %i's own Start", (slot) => {
+      const g = setup(slot, { ...FIGHT, 0xc030: slot ? [0x8e, 0xc1] : [0x9e, 0xc0] }, true);
+      g.run(80);
+      g.set(0xd14c, ...CONT);
+      const before = g.run(95);
+      // Both buttons at once would skip the countdown.
+      expect(g.count(before.slice(1), "b1") + g.count(before, "b2")).toBe(0);
+      expect(g.seen.at(-1)).toMatchObject({ phase: "continuing", missing: 1 });
+      expect(g.count(g.run(20), "coin")).toBeGreaterThan(0);
+      g.set(0xc03a, 1);
+      expect(g.count(g.run(60), "start")).toBeGreaterThan(0);
+      g.set(0xc03a, 0);
+      g.set(0xd14c, 0, 0, 0, 0);
+      g.run(20);
+      expect(g.seen.at(-1)!.phase).toBe("playing");
+    });
+
+    it("leaves the partner's countdown alone", () => {
+      const g = setup(1, FIGHT, true);
+      g.run(80);
+      g.set(0xd14c, ...CONT);
+      expect(g.run(400).every((mask) => mask === 0)).toBe(true);
+      expect(g.seen.at(-1)!.phase).toBe("playing");
+    });
+
+    it("does not pay for a game that player 1 cannot start for both", () => {
+      const lost = (slot: number) => {
+        const g = setup(slot, FIGHT, true);
+        g.run(80);
+        g.set(0xc029, 0);
+        return g;
+      };
+      expect(lost(0).run(300).every((mask) => mask === 0)).toBe(true);
+      const two = lost(1);
+      two.run(20);
+      expect(two.seen.at(-1)).toMatchObject({ phase: "continuing", missing: 2 });
+    });
+
+    it("types the name after a high score, but not the partner's", () => {
+      const naming = { ...FIGHT, 0xc09e: [5] };
+      const mine = setup(0, naming);
+      mine.run(60);
+      expect(mine.count(mine.run(40), "b1")).toBe(20);
+      const other = setup(1, naming);
+      other.run(60);
+      expect(other.run(40).every((mask) => mask === 0)).toBe(true);
+    });
+
+    it("does not take the title screen or the demo for a game", () => {
+      for (const memory of [{ ...FIGHT, 0xc029: [2] }, { ...FIGHT, 0xc02e: [0x20] }]) {
+        expect(TOUCH_GAMES.rygar!.read(core(memory), 0)).toMatchObject({
+          playing: false,
+          drives: false,
+        });
       }
     });
   });
