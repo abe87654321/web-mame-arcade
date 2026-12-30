@@ -1,5 +1,6 @@
 import { PLAYER_SLOTS } from "@wma/protocol";
 import type { FrameInputs } from "../core/types";
+import { TOGGLE_PAD_BUTTON, type AutofireState } from "./autofire";
 import { toWireMask } from "./buttons";
 import type { InputDevice, InputConfig } from "./bindings";
 import { sameDevice } from "./devices";
@@ -59,6 +60,7 @@ export function sampleFrameInputs(
   gamepads: readonly (GamepadLike | null)[],
   state: SampleState,
   options?: AxisOptions,
+  autofire?: AutofireState,
 ): FrameInputs {
   const pressed = keys.pressed();
   const masks = Array.from({ length: PLAYER_SLOTS }, (_, slot) => {
@@ -68,8 +70,9 @@ export function sampleFrameInputs(
       state.devices[slot] = device;
       state.axes[slot] = createAxisState();
       state.live[slot] = null;
+      autofire?.padChanged(slot);
     }
-    if (!bindings) return 0;
+    if (!bindings) return autofire?.b1(slot) ?? 0;
     // The keyboard is always live from its key bindings, so a player can use
     // the keyboard AND an assigned gamepad at the same time; an assigned pad
     // adds its own bits on top.
@@ -86,15 +89,22 @@ export function sampleFrameInputs(
       if ((state.live[slot] ?? null) !== liveId) {
         state.live[slot] = liveId;
         state.axes[slot] = createAxisState();
+        autofire?.padChanged(slot);
       }
       if (live) {
         const axisState = state.axes[slot] ?? createAxisState();
         state.axes[slot] = axisState;
+        // The pad's X toggles this slot's auto-fire on its rising edge.
+        autofire?.padSample(slot, live.buttons[TOGGLE_PAD_BUTTON]?.pressed ?? false);
         mask |= playerMaskFromPad(bindings, live, axisState, options);
       }
     }
+    // Auto-fire taps b1 into the slot's own mask (host-local; the mask is all
+    // that reaches the wire).
+    mask |= autofire?.b1(slot) ?? 0;
     return mask;
   });
+  autofire?.sampleTick();
   return [
     toWireMask(masks[0] ?? 0),
     toWireMask(masks[1] ?? 0),
