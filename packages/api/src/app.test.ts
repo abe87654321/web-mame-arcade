@@ -419,4 +419,15 @@ describe("lobby plays (T59)", () => {
       entries: [{ rank: 1, name: "alice", score: 5000, achievedAt: "t" }],
     });
   });
+
+  it("serves the best score of every game without signing in (T90)", async () => {
+    query.mockResolvedValueOnce({
+      rows: [{ driver: "raiden", name: "alice", score: "5000", updated_at: "t" }],
+    });
+    const res = await app.inject({ url: "/api/scores/best" });
+    expect(res.json()).toEqual({
+      verified: false,
+      entries: [{ driver: "raiden", name: "alice", score: 5000, achievedAt: "t" }],
+    });
+  });
 });

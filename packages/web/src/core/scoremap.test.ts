@@ -62,6 +62,15 @@ describe("decodeScore", () => {
     ).toBe(10490);
   });
 
+  it("adds the zero that a game only draws, after dividing", () => {
+    // Commando keeps 1500 as 00 01 50.
+    const commando = entry({ format: "bcd", endian: "big", multiplier: 10 });
+    expect(decodeScore(new Uint8Array([0x00, 0x01, 0x50]), commando)).toBe(1500);
+    // Raiden II keeps 5385 and shows 5380.
+    const raiden2 = entry({ format: "binary", len: 2, divisor: 10, multiplier: 10 });
+    expect(decodeScore(new Uint8Array([0x09, 0x15]), raiden2)).toBe(5380);
+  });
+
   it("rejects a byte length that differs from the entry", () => {
     expect(() => decodeScore(new Uint8Array([0x45, 0x23]), entry({ len: 3 }))).toThrow(
       /length/,

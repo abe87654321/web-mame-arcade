@@ -343,14 +343,27 @@ export function createApp(deps: AppDeps): AppController {
   const startRecorder = (
     entry: GameEntry,
     mode: PlayMode,
-    source: { readScore: () => number; active: () => boolean },
+    source: { core: Core | null; slot: () => number; active: () => boolean },
   ): void => {
     const { session, client } = deps.env.arcade;
     const user = session.get();
     if (!user) return;
     const id = newPlayId();
+    const { core, slot } = source;
     const active = createScoreRecorder({
-      ...source,
+      active: source.active,
+      readScore: () => {
+        if (!core) throw new Error("no core");
+        return core.readScore(slot());
+      },
+      // The finger controls know when a game is on (T76), so a demo does not count.
+      playing: () => {
+        try {
+          return core ? TOUCH_GAMES[entry.driver]?.read(core, slot()).playing : undefined;
+        } catch {
+          return undefined;
+        }
+      },
       save: (score) => {
         client
           .savePlay(user.token, { id, driver: entry.driver, mode, score })
@@ -641,10 +654,8 @@ export function createApp(deps: AppDeps): AppController {
       if (role !== "watcher") {
         startRecorder(entry, "stream", {
           // Only the host runs the game, so a guest's score is not known here.
-          readScore: () => {
-            if (!hosted) throw new Error("no core");
-            return hosted.readScore(0);
-          },
+          core: hosted ?? null,
+          slot: () => 0,
           active: () => stream?.state().status === "playing",
         });
       }
@@ -1196,10 +1207,8 @@ export function createApp(deps: AppDeps): AppController {
         }
         const running = match;
         startRecorder(entry, running ? "online" : "solo", {
-          readScore: () =>
-            core.readScore(
-              running?.lobby().players.find((player) => player.self)?.slot ?? 0,
-            ),
+          core,
+          slot: () => running?.lobby().players.find((player) => player.self)?.slot ?? 0,
           active: () => !running || running.status() === "running",
         });
         let touch: TouchGame | null = null;

@@ -86,7 +86,12 @@ export class MameCore implements Core {
     if (!entry) {
       throw new CoreCapabilityError("readScore", `T32b (no scoremap, slot ${slot})`);
     }
-    const bytes = this.readMemory(entry.cpu, entry.space, Number(entry.addr), entry.len);
+    const { cpu, space, elsewhere } = entry;
+    const moved = elsewhere?.when.every(
+      ({ addr, value }) => this.readMemory(cpu, space, Number(addr), 1)[0] === value,
+    );
+    const addr = Number(moved ? elsewhere!.addr : entry.addr);
+    const bytes = this.readMemory(cpu, space, addr, entry.len);
     return decodeScore(bytes, entry);
   }
 

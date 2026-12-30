@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Publish a built WASM core (and its scoremap, if any) into the web app's
-# public/ directory and point packages/web/public/games.json at the new core
+# Publish a built WASM core into the web app's public/ directory and point packages/web/public/games.json at the new core
 # hash. The core hash is the sha256 of the freshly built .wasm, so this runs
 # AFTER core/build-wasm.sh <driver>.
 #
@@ -14,8 +13,6 @@ REPO_ROOT="${WMA_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 OUT_ROOT="$REPO_ROOT/core/out"
 PUBLIC="$REPO_ROOT/packages/web/public"
 GAMES="$PUBLIC/games.json"
-SCOREMAP_SRC_DIR="$REPO_ROOT/core/scoremap"
-SCOREMAP_DST_DIR="$PUBLIC/static/scoremap"
 
 usage() {
   cat <<EOF
@@ -23,8 +20,8 @@ Usage: core/publish-web.sh <driver> [--core-hash <hash>] [--dry-run]
 
 Copies core/out/<driver>/<hash>/ into
 packages/web/public/static/cores/<driver>/<core_hash>/, updates the <driver>
-entry's coreVersion (and mameCommit) in packages/web/public/games.json, and
-copies core/scoremap/<driver>.json into public/static/scoremap/ when present.
+entry's coreVersion (and mameCommit) in packages/web/public/games.json. Score
+maps need no publishing: the web app takes them from core/scoremap/.
 
   --core-hash <hash>  publish this build instead of the newest one
   --dry-run           print what would happen; write nothing
@@ -81,7 +78,6 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "core hash:   $CORE_HASH"
   echo "publish to:  $DEST"
   echo "games.json:  $DRIVER coreVersion -> $CORE_HASH"
-  echo "scoremap:    core/scoremap/$DRIVER.json -> public/static/scoremap/ (if present)"
   exit 0
 fi
 
@@ -111,16 +107,7 @@ if (mameCommit) entry.mameCommit = mameCommit;
 fs.writeFileSync(file, JSON.stringify(games, null, 2) + "\n");
 NODE
 
-if [[ -f "$SCOREMAP_SRC_DIR/$DRIVER.json" ]]; then
-  mkdir -p "$SCOREMAP_DST_DIR"
-  cp "$SCOREMAP_SRC_DIR/$DRIVER.json" "$SCOREMAP_DST_DIR/$DRIVER.json"
-  SCOREMAP_NOTE="published"
-else
-  SCOREMAP_NOTE="none (browser shows no live score)"
-fi
-
 echo "driver:      $DRIVER"
 echo "core hash:   $CORE_HASH"
 echo "published:   $DEST"
 echo "games.json:  coreVersion set"
-echo "scoremap:    $SCOREMAP_NOTE"

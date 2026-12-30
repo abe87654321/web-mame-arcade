@@ -24,8 +24,13 @@ verifier reads on replay (docs/05).
       "addr": "0x4e80",                     // 0x-prefixed hex byte address
       "len": 3,                             // 1-8 bytes
       "format": "bcd",                      // "bcd" | "binary"
-      "endian": "little"                    // optional; default "little"
-      "divisor": 10                         // optional; default 1 (see below)
+      "endian": "little",                   // optional; default "little"
+      "divisor": 10,                        // optional; default 1 (see below)
+      "multiplier": 10,                     // optional; default 1 (see below)
+      "elsewhere": {                        // optional (see below)
+        "addr": "0x4f80",
+        "when": [{ "addr": "0x4e00", "value": 1 }]
+      }
     }
   ]
 }
@@ -36,9 +41,16 @@ verifier reads on replay (docs/05).
 - `space` maps to MAME's address-space enum: `program` → `AS_PROGRAM`,
   `io` → `AS_IO`.
 - `divisor` (optional, ≥1): the decoded value is divided by it (integer
-  division). Some games store the score **scaled** — e.g. twinbee/cobra keep the
-  score ×10 — so a `divisor` of 10 recovers the on-screen score. Omitting it
-  means 1 (no scaling).
+  division). Some games store the score **scaled**, so a `divisor` of 10 recovers
+  the on-screen score. Omitting it means 1 (no scaling).
+- `multiplier` (optional, ≥1): the result is multiplied by it, after the division.
+  Many games leave the last zero out of memory and only draw it (commando,
+  geminij, gwar, tigerh, twincobr). With both set to 10 the last digit becomes 0:
+  raiden2 counts single points but always draws a 0 there.
+- `elsewhere` (optional): while the byte at **every** address of `when` has its
+  `value`, the score is read at `elsewhere.addr` instead of `addr`. For games where
+  players take turns: tigerh swaps the two players' records when the turn changes,
+  and gridlee writes a player's score back only when their turn ends.
 
 ## Decoding
 
@@ -75,6 +87,7 @@ many games and is a good starting hint; gridlee has no entry.
 
 ## Where it is served
 
-The canonical file lives at `core/scoremap/<driver>.json`. The browser fetches a
-copy from `/static/scoremap/<driver>.json` (a missing 404 means "no live score"
+The canonical file lives at `core/scoremap/<driver>.json`. The browser fetches it
+from `/static/scoremap/<driver>.json`; the Vite config serves and builds that path
+straight from `core/scoremap/`, so there is no copy to publish (a missing 404 means "no live score"
 for that driver, not an error).

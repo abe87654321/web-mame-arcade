@@ -95,15 +95,3 @@ test("publishes artifacts and points games.json at the new core hash", () => {
   assert.equal(games[0].coreVersion, HASH);
   assert.equal(games[0].mameCommit, COMMIT);
 });
-
-test("copies the scoremap when one exists", () => {
-  const root = fixture();
-  const scoremapSrc = join(root, "core", "scoremap");
-  mkdirSync(scoremapSrc, { recursive: true });
-  writeFileSync(join(scoremapSrc, "gridlee.json"), '{"v":1,"players":[]}');
-
-  const r = run(root, "gridlee");
-  assert.equal(r.status, 0, r.stderr);
-  const dst = join(root, "packages", "web", "public", "static", "scoremap", "gridlee.json");
-  assert.ok(existsSync(dst), "scoremap copied");
-});

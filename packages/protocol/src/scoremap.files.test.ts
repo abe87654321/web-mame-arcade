@@ -7,17 +7,14 @@ import { parseScoreMap } from "./scoremap";
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const scoremapDir = join(repoRoot, "core", "scoremap");
 
-/**
- * T47: the local-dev drivers that must ship a scoremap. `raiden`/`raiden2` are
- * not listed yet — their WASM cores render a black screen (T49), so their
- * scoremaps are blocked and tracked there.
- */
-const REQUIRED_DRIVERS = ["twinbee", "twincobr"] as const;
+const games = JSON.parse(
+  readFileSync(join(repoRoot, "packages", "web", "public", "games.json"), "utf8"),
+) as { driver: string; maxPlayers: number }[];
 
 /**
  * Guards the committed data files (not just the schema): every
- * `core/scoremap/*.json` must parse, and the T47 drivers must be present with a
- * slot-0 entry. A malformed or missing file fails here before it can reach the
+ * `core/scoremap/*.json` must parse, and every game of the lobby must have a map
+ * with each of its players. A malformed or missing file fails here before it can reach the
  * browser loader or the native verifier.
  */
 describe("committed scoremaps (core/scoremap/*.json)", () => {
@@ -33,10 +30,12 @@ describe("committed scoremaps (core/scoremap/*.json)", () => {
     }
   });
 
-  it.each(REQUIRED_DRIVERS)("ships a %s scoremap with a slot-0 entry", (driver) => {
+  it.each(games)("has every player of $driver", ({ driver, maxPlayers }) => {
     const map = parseScoreMap(
       JSON.parse(readFileSync(join(scoremapDir, `${driver}.json`), "utf8")),
     );
-    expect(map.players.some((player) => player.slot === 0)).toBe(true);
+    expect(map.players.map((player) => player.slot)).toEqual(
+      Array.from({ length: maxPlayers }, (_, slot) => slot),
+    );
   });
 });

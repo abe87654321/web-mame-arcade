@@ -106,6 +106,7 @@ function fakeClient() {
     register: vi.fn(async () => ""),
     myGames: vi.fn(async () => []),
     board: vi.fn(async () => []),
+    bests: vi.fn(async () => []),
     savePlay: vi.fn(async () => {}),
     rooms: vi.fn(async () => []),
   } satisfies ArcadeClient;

@@ -325,6 +325,32 @@ export async function listPlayBoard(
   }));
 }
 
+export interface GameBest {
+  driver: string;
+  name: string;
+  score: bigint;
+  achievedAt: string;
+}
+
+/** Best unverified score of each game and who holds it; games without one are left out (T90). */
+export async function listGameBests(pool: PgPool): Promise<GameBest[]> {
+  // The same order as `listPlayBoard`, so both name the same player on a tie.
+  const { rows } = await pool.query(
+    `SELECT DISTINCT ON (g.driver) g.driver, u.name, p.score, p.updated_at
+       FROM plays p
+       JOIN games g ON g.id = p.game_id
+       JOIN users u ON u.id = p.user_id
+      WHERE p.score IS NOT NULL
+      ORDER BY g.driver, p.score DESC, p.updated_at ASC`,
+  );
+  return (rows as (Omit<RawPlayBoard, "user_id"> & { driver: string })[]).map((row) => ({
+    driver: row.driver,
+    name: row.name,
+    score: BigInt(row.score),
+    achievedAt: row.updated_at,
+  }));
+}
+
 interface RawPlayedGame {
   driver: string;
   plays: string;

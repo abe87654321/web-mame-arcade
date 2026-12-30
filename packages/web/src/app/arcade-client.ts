@@ -30,6 +30,13 @@ export interface BoardEntry {
   score: number;
 }
 
+/** The best score of one game, and who holds it. */
+export interface GameBest {
+  driver: string;
+  name: string;
+  score: number;
+}
+
 /** A room as the relay's `GET /rooms` lists it (docs/contracts/ws-messages.md). */
 export interface RelayRoom {
   room: string;
@@ -44,6 +51,8 @@ export interface ArcadeClient {
   register(name: string, password: string): Promise<string>;
   myGames(token: string): Promise<MyGame[]>;
   board(driver: string): Promise<BoardEntry[]>;
+  /** One entry per game that has a score. */
+  bests(): Promise<GameBest[]>;
   savePlay(token: string, play: PlayReport): Promise<void>;
   rooms(token: string): Promise<RelayRoom[]>;
 }
@@ -103,6 +112,7 @@ export function createArcadeClient(options: {
           `/api/games/${encodeURIComponent(driver)}/scores`,
         )
       ).entries,
+    bests: async () => (await call<{ entries: GameBest[] }>("/api/scores/best")).entries,
     savePlay: (token, { id, ...play }) =>
       call<void>(`/api/plays/${id}`, {
         method: "PUT",

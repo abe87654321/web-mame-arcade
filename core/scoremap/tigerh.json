@@ -1,0 +1,43 @@
+{
+  "v": 1,
+  "players": [
+    {
+      "slot": 0,
+      "cpu": ":maincpu",
+      "space": "program",
+      "addr": "0xc225",
+      "len": 3,
+      "format": "bcd",
+      "endian": "little",
+      "multiplier": 10,
+      "elsewhere": {
+        "addr": "0xc237",
+        "when": [
+          {
+            "addr": "0xc22b",
+            "value": 4
+          }
+        ]
+      }
+    },
+    {
+      "slot": 1,
+      "cpu": ":maincpu",
+      "space": "program",
+      "addr": "0xc225",
+      "len": 3,
+      "format": "bcd",
+      "endian": "little",
+      "multiplier": 10,
+      "elsewhere": {
+        "addr": "0xc237",
+        "when": [
+          {
+            "addr": "0xc22b",
+            "value": 1
+          }
+        ]
+      }
+    }
+  ]
+}

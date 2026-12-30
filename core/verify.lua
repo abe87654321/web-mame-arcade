@@ -66,11 +66,28 @@ end
 local function parse_scoremap(text)
     local version = tonumber(text:match('"v"%s*:%s*(%d+)')) or 1
     local players = {}
-    local body = text:match('"players"%s*:%s*%[(.-)%]')
+    local body = text:match('"players"%s*:%s*(%b[])')
     if not body then
         return { version = version, players = players }
     end
     for entry in body:gmatch("%b{}") do
+        -- Taken out first, because it has an "addr" of its own.
+        local elsewhere = nil
+        entry = entry:gsub('"elsewhere"%s*:%s*(%b{})', function(inner)
+            elsewhere = { when = {} }
+            -- What is left without the conditions is the address of the score.
+            local rest = inner:gsub('"when"%s*:%s*(%b[])', function(list)
+                for item in list:gmatch("%b{}") do
+                    elsewhere.when[#elsewhere.when + 1] = {
+                        addr = tonumber(item:match('"addr"%s*:%s*"0x([0-9a-fA-F]+)"'), 16),
+                        value = tonumber(item:match('"value"%s*:%s*(%d+)')),
+                    }
+                end
+                return ""
+            end)
+            elsewhere.addr = tonumber(rest:match('"addr"%s*:%s*"0x([0-9a-fA-F]+)"'), 16)
+            return ""
+        end)
         local addr_hex = entry:match('"addr"%s*:%s*"0x([0-9a-fA-F]+)"')
         local len_val = entry:match('"len"%s*:%s*(%d+)')
         local fmt = entry:match('"format"%s*:%s*"([^"]+)"')
@@ -84,6 +101,8 @@ local function parse_scoremap(text)
                 format = fmt,
                 endian = entry:match('"endian"%s*:%s*"([^"]+)"') or "little",
                 divisor = tonumber(entry:match('"divisor"%s*:%s*(%d+)')) or 1,
+                multiplier = tonumber(entry:match('"multiplier"%s*:%s*(%d+)')) or 1,
+                elsewhere = elsewhere,
             }
         end
     end
@@ -141,8 +160,8 @@ local function decode_score(bytes, scoremap)
     -- Some games store the score scaled (e.g. ×10); divisor recovers the
     -- on-screen score (docs/contracts/scoremap.md).
     local d = scoremap.divisor or 1
-    if d > 1 then value = math.floor(value / d) end
-    return value
+    if d > 1 then value = value // d end
+    return value * (scoremap.multiplier or 1)
 end
 
 -- A scoremap may only point at RAM-backed addresses (docs/contracts/scoremap.md):
@@ -287,10 +306,19 @@ for _, entry in ipairs(slots_to_read) do
     if entry.addr then
         local entry_cpu = m.devices[entry.cpu or ":maincpu"] or cpu
         local entry_space = entry_cpu.spaces[entry.space or "program"] or mem
+        local addr = entry.addr
+        local elsewhere = entry.elsewhere
+        if elsewhere then
+            local moved = true
+            for _, c in ipairs(elsewhere.when) do
+                moved = moved and read_direct_byte(entry_space, c.addr) == c.value
+            end
+            if moved then addr = elsewhere.addr end
+        end
         local bytes = {}
         local missing = false
         for i = 0, entry.len - 1 do
-            local byte = read_direct_byte(entry_space, entry.addr + i)
+            local byte = read_direct_byte(entry_space, addr + i)
             if byte == nil then
                 missing = true
                 break
