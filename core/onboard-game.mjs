@@ -7,19 +7,8 @@
  * ships a black-screen core (T49).
  *
  * It does not build or publish anything; it is the read-only version check in
- * front of the steps documented in docs/tasks (T51). The full per-game flow is:
- *   1. node core/onboard-game.mjs --list
- *   2. add the driver's SOURCES to core/drivers.sh, then core/build-native.sh <driver>
- *   3. node core/onboard-game.mjs --check <driver>     (romset OK + netplay mode)
- *   4. add a packages/web/public/games.json entry (romHash from step 1/3;
- *      screen from the driver's GAME() line: ROT0/ROT180 horizontal, ROT90/ROT270
- *      vertical; supportsSave/netplayMode from step 3 — every game must netplay unless
- *      MAME says savestate="unsupported")
- *   5. core/build-wasm.sh <driver> && core/publish-web.sh <driver>
- *   6. prove netplay with e2e/save-integrity.e2e.ts (forward == reload); only a
- *      PASS justifies netplayMode "lockstep"
- *   7. (optional) discover core/scoremap/<driver>.json   (T47 workflow)
- *   8. node --test core/test/rom-audit.test.mjs && pnpm --filter @wma/e2e test:e2e -g boot
+ * front of the steps documented in docs/tasks/T51-onboard-game.md. The steps are
+ * only written down there, so that they cannot drift apart.
  *
  * Usage: node core/onboard-game.mjs [--list | --check <driver> | --help]
  */
@@ -177,7 +166,7 @@ function usage() {
       "  --list            zips in roms/ without a catalogue entry, with sha256\n" +
       "  --check <driver>  romHash, catalogue/drivers.sh status, and ROM audit\n" +
       "  --help            this message\n\n" +
-      "See docs/tasks/README.md (T51) for the full intake flow.",
+      "See docs/tasks/T51-onboard-game.md for the full intake flow.",
   );
 }
 
