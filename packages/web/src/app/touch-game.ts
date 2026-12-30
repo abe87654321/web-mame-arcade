@@ -94,8 +94,7 @@ function createTouchPlayer(
 ) {
   const { controls, map } = deps;
   /** There is something to steer, and it fires. */
-  const acts = (state: TouchGameState): boolean =>
-    map.stick ? state.drives === true : state.ship !== null;
+  const acts = (state: TouchGameState): boolean => canAct(map, state);
   const pays = (): number => deps.pays?.() ?? 1;
   let phase: TouchPhase = "ready";
   /** Frames since the phase began. */
@@ -254,8 +253,13 @@ function createTouchPlayer(
   };
 }
 
+/** There is something for this player to steer (and to fire from). */
+export function canAct(map: TouchGameMap, state: TouchGameState): boolean {
+  return map.stick ? state.drives === true : state.ship !== null;
+}
+
 /** The game's state for player `slot`, or null while MAME is still loading it. */
-function look(
+export function look(
   map: TouchGameMap,
   core: Pick<Core, "readMemory">,
   slot: number,
