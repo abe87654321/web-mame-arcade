@@ -274,7 +274,7 @@ export const ja: Dictionary = {
  */
 export const jaGames: GameNames = {
   twinbee: { title: "兵蜂", genre: "縦シューティング" },
-  commando: { title: "戦場の狼", genre: "アクションシューティング" },
+  commando: { title: "戦場の狼", genre: "縦シューティング" },
   rygar: { title: "アルゴスの戦士", genre: "横スクロールアクション" },
   raiden: { title: "雷電", genre: "縦シューティング" },
   raiden2: { title: "雷電 II", genre: "縦シューティング" },
@@ -282,6 +282,6 @@ export const jaGames: GameNames = {
   gridlee: { title: "グリッドリー", genre: "アリーナシューティング" },
   tankfrce: { title: "タンクフォース", genre: "タンクアクション" },
   tigerh: { title: "タイガーヘリ", genre: "縦シューティング" },
-  gwar: { title: "ゲバラ", genre: "アクションシューティング" },
+  gwar: { title: "ゲバラ", genre: "縦スクロールアクション" },
   twincobr: { title: "究極タイガー", genre: "縦シューティング" },
 };
