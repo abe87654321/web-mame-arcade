@@ -84,7 +84,7 @@ function createTouchPlayer(deps: PlayerDeps & { map: TouchGameMap; cost?: () => 
   const { controls, map } = deps;
   /** There is something to steer, and it fires. */
   const acts = (state: TouchGameState): boolean =>
-    map.fourWay ? state.drives === true : state.ship !== null;
+    map.stick ? state.drives === true : state.ship !== null;
   let phase: TouchPhase = "ready";
   /** Frames since the phase began. */
   let age = 0;
@@ -178,9 +178,10 @@ function createTouchPlayer(deps: PlayerDeps & { map: TouchGameMap; cost?: () => 
         firing = controls.firing?.();
         report();
       }
-      // A game driven with a stick has no second button to press by mistake.
-      if (controls.takeBomb() && acts(state) && !map.fourWay) bombFrames = PRESS;
-      return map.fourWay && !acts(state) ? 0 : mask;
+      // Tank Force has no second button to press by mistake.
+      const bombs = map.second !== undefined || !map.stick;
+      if (controls.takeBomb() && acts(state) && bombs) bombFrames = PRESS;
+      return map.stick && !acts(state) ? 0 : mask;
     },
     /** The other buttons, for a frame that counts for the whole game. */
     press(state: TouchGameState): number {

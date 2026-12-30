@@ -186,7 +186,7 @@ describe("a stick with four directions", () => {
     const controls = createActionControls({
       reach: { left: 0, right: 288, top: 0, bottom: 224 },
       settings: () => ({ sensitivity, speed: 0.3 }),
-      fourWay: true,
+      stick: 4,
     });
     return {
       controls,
@@ -270,5 +270,55 @@ describe("a stick with four directions", () => {
       controls.up(1, at + 70);
     }
     expect(controls.firing()).toBe(false);
+  });
+});
+
+describe("a stick with eight directions", () => {
+  const { up, down, left, right } = BUTTON_BITS;
+  const setup = () => {
+    const controls = createActionControls({
+      reach: { left: 0, right: 224, top: 0, bottom: 256 },
+      settings: () => ({ sensitivity: 1, speed: 1 }),
+      stick: 8,
+    });
+    controls.down(1, { x: 100, y: 300 }, 1000);
+    /** The finger goes this way from where it landed, 10 pixels far. */
+    const turn = (degrees: number): number => {
+      const angle = (degrees * Math.PI) / 180;
+      controls.move(1, { x: 100 + 10 * Math.cos(angle), y: 300 + 10 * Math.sin(angle) });
+      return controls.steer(null, 0);
+    };
+    const to = (x: number, y: number): number => {
+      controls.move(1, { x, y });
+      return controls.steer(null, 0);
+    };
+    return { controls, turn, to };
+  };
+
+  it("knows all eight, all the way round and back", () => {
+    const ways = [right, right | down, down, down | left, left, left | up, up, up | right];
+    const g = setup();
+    for (let i = 0; i <= 16; i += 1) expect(g.turn(i * 45)).toBe(ways[i % 8]);
+    for (let i = 16; i >= 0; i -= 1) expect(g.turn(i * 45)).toBe(ways[i % 8]);
+  });
+
+  it("does not flutter between two of them", () => {
+    const g = setup();
+    expect(g.turn(-90)).toBe(up);
+    expect(g.turn(-65)).toBe(up);
+    expect(g.turn(-60)).toBe(up | right);
+    expect(g.turn(-70)).toBe(up | right);
+    expect(g.turn(-75)).toBe(up);
+    // Also where the angle jumps from 180 to -180 degrees.
+    expect(g.turn(180)).toBe(left);
+    expect(g.turn(-160)).toBe(left);
+    expect(g.turn(160)).toBe(left);
+  });
+
+  it("turns back soon after a finger that goes far", () => {
+    const g = setup();
+    for (let y = 300; y >= 200; y -= 4) g.to(100, y);
+    expect(g.to(100, 200)).toBe(up);
+    expect(g.to(100, 220)).toBe(down);
   });
 });
