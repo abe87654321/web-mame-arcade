@@ -44,6 +44,7 @@ enter `scores`. The board on the page says "Not verified".
   repeats the call as the score rises; the row keeps the highest. `score` is null without a scoremap (T47).
 - `GET /api/me/games` (token) - per game: times played, best score, rank, last played.
 - `GET /api/games/:driver/scores` - best score per player, top 10.
+- `GET /api/scores/best` - per game: the best score and who holds it, for "Best scores" on the home page (T90).
 
 Recording starts when the player presses Start, and stops three samples after their game is over, so the
 demo's score does not count (`packages/web/src/app/score-recorder.ts`; `touch-maps.ts` knows when a game is on). A stream guest runs no core, so only the play is recorded.

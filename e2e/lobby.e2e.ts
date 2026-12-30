@@ -66,7 +66,7 @@ test("two players and a watcher meet through the lobby alone", async ({ browser 
   await register(bob, `bob-${run}`);
   await register(carol, `carol-${run}`);
 
-  await alice.getByRole("link", { name: /TwinBee/ }).click();
+  await alice.locator(".game-card", { hasText: "TwinBee" }).click();
   await alice.getByRole("button", { name: "Open a room" }).click();
   await expect(alice.locator(".lobby-slot")).toHaveCount(1);
 
@@ -78,7 +78,7 @@ test("two players and a watcher meet through the lobby alone", async ({ browser 
   await expect(alice.locator(".status:not(:empty)")).toHaveText("playing online");
 
   // Carol chooses to watch it on the game's page.
-  await carol.getByRole("link", { name: /TwinBee/ }).click();
+  await carol.locator(".game-card", { hasText: "TwinBee" }).click();
   // As a player she cannot join a running match, only watch it (T61).
   await expect(carol.locator(".room")).toHaveCount(1);
   await expect(carol.getByRole("link", { name: "Join" })).toHaveCount(0);
@@ -116,6 +116,16 @@ test("two players and a watcher meet through the lobby alone", async ({ browser 
   await expect(alice.locator(".score-list li")).toHaveCount(2);
   await expect(alice.locator(".score-list")).toContainText("20,000");
   await expect(alice.locator(".score-list")).toContainText("Score not readable yet");
+
+  // The home page names who is best in each game (T90), also for someone not signed in.
+  const guest = await visit(browser);
+  for (const page of [alice, guest]) {
+    await expect(page.locator(".best-list li")).toHaveCount(12);
+    const twinbee = page.locator(".best-list li", { hasText: "TwinBee" });
+    await expect(twinbee).toContainText(`bob-${run}`);
+    await expect(twinbee).toContainText("34,500");
+    await expect(page.locator(".best-list li", { hasText: "Rygar" })).toContainText("No score yet");
+  }
 
   // The name stays known after a restart of the page, and rooms show up live.
   await bob.reload();

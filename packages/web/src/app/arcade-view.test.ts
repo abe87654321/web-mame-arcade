@@ -3,6 +3,7 @@ import type { GameEntry } from "../catalogue";
 import type { ViewNode } from "../ui/view";
 import type { LobbyRoom } from "./arcade-client";
 import {
+  buildBestScores,
   buildBoard,
   buildGameLobby,
   buildGames,
@@ -109,6 +110,15 @@ describe("lobby views (T59)", () => {
     const tree = buildBoard([{ rank: 1, name: "alice", score: 5 }], "alice", undefined);
     expect(all(tree, "me")).toHaveLength(1);
     expect(text(tree)).toContain("Not verified");
+  });
+
+  it("lists every game with who holds its best score, and marks mine (T90)", () => {
+    const other = { ...game, driver: "twinbee", title: "TwinBee" };
+    const tree = buildBestScores([{ driver: "raiden", name: "alice", score: 12500 }], [game, other], "alice");
+    expect(text(tree)).toMatch(/alice.*12,500/s);
+    expect(text(tree)).toMatch(/TwinBee.*No score yet/s);
+    expect(all(tree, "me")).toHaveLength(1);
+    expect(text(buildBestScores(null, [game], null))).toContain("not answering");
   });
 
   it("counts days by the calendar, not by 24 hours", () => {

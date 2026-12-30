@@ -453,6 +453,8 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   demo after the game over no longer counts. No core was rebuilt. A stream guest's score is still not recorded: only
   the host runs the game. Docs: 05, contracts/scoremap, `core/scoremap/README.md`. Depends: T47, T59, T76.
   Test: `pnpm --filter @wma/e2e test:e2e scores` (real cores and ROMs; the numbers were read off the picture).
+- [x] **T90 Best scores of all games** – the home page lists every game with its best score and the player who holds
+  it, signed in or not. Adds `GET /api/scores/best`. Docs: 05. Depends: T59, T89. Test: `test:lobby`.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

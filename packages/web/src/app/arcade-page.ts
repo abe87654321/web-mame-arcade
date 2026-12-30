@@ -6,11 +6,13 @@ import {
   newRoomId,
   type ArcadeClient,
   type BoardEntry,
+  type GameBest,
   type MyGame,
   type RelayRoom,
 } from "./arcade-client";
 import {
   buildAllRooms,
+  buildBestScores,
   buildBoard,
   buildGameLobby,
   buildGames,
@@ -79,6 +81,7 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
   let roomsState: RoomsState = "loading";
   let mine: MyGame[] | null | undefined;
   let board: BoardEntry[] | null | undefined;
+  let bests: GameBest[] | null | undefined;
   const form: SignInForm = {
     mode: "sign-in",
     name: "",
@@ -102,6 +105,7 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
   const roomsHost = game ? null : element("div", "slot", main);
   const mainHost = element("div", "slot", main);
   const accountHost = element("div", "slot", side);
+  const bestsHost = game ? null : element("div", "slot", side);
   const boardHost = element("div", "slot", side);
 
   /**
@@ -167,6 +171,9 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
         paint(roomsHost, user ? buildAllRooms(rooms, roomsState, games) : null);
       }
       paint(mainHost, buildGames(games, rooms));
+      if (bestsHost && bests !== undefined) {
+        paint(bestsHost, buildBestScores(bests, games, user?.name ?? null));
+      }
       if (user && mine !== undefined) paint(boardHost, buildMyScores(mine, games, now()));
       else paint(boardHost, null);
     }
@@ -284,6 +291,17 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
         (error: unknown) => {
           // A game the API was not seeded with simply has no scores yet.
           board = error instanceof ArcadeError && error.code === "unknown_game" ? [] : null;
+          if (!closed) render();
+        },
+      );
+    } else {
+      client.bests().then(
+        (rows) => {
+          bests = rows;
+          if (!closed) render();
+        },
+        () => {
+          bests = null;
           if (!closed) render();
         },
       );

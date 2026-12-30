@@ -1,6 +1,6 @@
 import type { GameEntry } from "../catalogue";
 import type { ViewNode } from "../ui/view";
-import type { BoardEntry, LobbyRoom, MyGame } from "./arcade-client";
+import type { BoardEntry, GameBest, LobbyRoom, MyGame } from "./arcade-client";
 import { pixelArt } from "./pixel-art";
 import { gameHref, lobbyHref, streamHref, streamWatchHref, watchHref } from "./router";
 
@@ -512,6 +512,42 @@ export function buildMyScores(
                 ],
               })),
             },
+    ],
+  };
+}
+
+/** Who holds the best score of each game, on the home page (T90). */
+export function buildBestScores(
+  bests: readonly GameBest[] | null,
+  games: readonly GameEntry[],
+  myName: string | null,
+): ViewNode {
+  return {
+    tag: "section",
+    className: "panel best-scores",
+    children: [
+      heading("Best scores"),
+      ...(bests === null
+        ? [note("The score server is not answering.")]
+        : [
+            {
+              tag: "ul",
+              className: "best-list",
+              children: games.map((game): ViewNode => {
+                const best = bests.find((entry) => entry.driver === game.driver);
+                return {
+                  tag: "li",
+                  className: best && best.name === myName ? "me" : "",
+                  children: [
+                    link("score-game", lobbyHref(game.driver), game.title),
+                    { tag: "span", className: "name", text: best?.name ?? "No score yet" },
+                    ...(best ? [{ tag: "strong", text: number.format(best.score) }] : []),
+                  ],
+                };
+              }),
+            } satisfies ViewNode,
+            note("As the players' browsers reported them. Not verified."),
+          ]),
     ],
   };
 }

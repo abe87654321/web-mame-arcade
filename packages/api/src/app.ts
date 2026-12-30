@@ -12,6 +12,7 @@ import {
   findUserByName,
   getMatch,
   listBoard,
+  listGameBests,
   listGames,
   listPlayBoard,
   listPlayedGames,
@@ -310,6 +311,11 @@ export function buildApp(options: AppOptions): FastifyInstance {
       })),
     };
   });
+
+  app.get("/api/scores/best", async () => ({
+    verified: false,
+    entries: (await listGameBests(pool)).map((row) => ({ ...row, score: Number(row.score) })),
+  }));
 
   app.get<{ Params: { driver: string } }>(
     "/api/games/:driver/scores",
