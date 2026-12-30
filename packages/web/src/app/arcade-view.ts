@@ -8,9 +8,8 @@ import {
   gameName,
   intlLocale,
   LOCALE_LABELS,
-  LOCALES,
+  SWITCH_LOCALES,
   type Locale,
-  type SwitchLocale,
   type Translate,
 } from "../i18n";
 
@@ -90,10 +89,10 @@ export function buildTopbar(
     canSignOut: boolean;
     onSignOut: () => void;
     t: Translate;
-    /** The page's active locale, for the switcher's highlight. */
+    /** The page's active locale, for the switcher's selected option. */
     locale: Locale;
     /** Pick another language; the page repainted and `<html lang/dir>` flip. */
-    onLocale: (code: SwitchLocale) => void;
+    onLocale: (code: Locale) => void;
   },
 ): ViewNode {
   const { t } = options;
@@ -115,15 +114,21 @@ export function buildTopbar(
         className: "topbar-right",
         children: [
           {
-            tag: "div",
-            className: "lang-switch",
-            attrs: { role: "group", "aria-label": t("lang.label") },
-            children: LOCALES.map((code): ViewNode => ({
-              tag: "button",
-              className: code === options.locale ? "lang on" : "lang",
+            tag: "select",
+            className: "lang-select",
+            attrs: { "aria-label": t("lang.label") },
+            onInput: (value) => {
+              if ((SWITCH_LOCALES as readonly string[]).includes(value)) {
+                options.onLocale(value as Locale);
+              }
+            },
+            children: SWITCH_LOCALES.map((code): ViewNode => ({
+              tag: "option",
+              attrs: {
+                value: code,
+                ...(code === options.locale ? { selected: "" } : {}),
+              },
               text: LOCALE_LABELS[code],
-              attrs: { "aria-pressed": String(code === options.locale) },
-              onClick: () => options.onLocale(code),
             })),
           },
           ...(name === null

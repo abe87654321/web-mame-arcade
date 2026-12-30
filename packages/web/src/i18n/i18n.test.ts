@@ -6,6 +6,7 @@ import {
   interpolate,
   isRtl,
   LOCALES,
+  SWITCH_LOCALES,
   translate,
 } from "./index";
 import { en } from "./en";
@@ -114,5 +115,9 @@ describe("i18n core (T1)", () => {
 
   it("lists the six switchable locales with Chinese first", () => {
     expect(LOCALES).toEqual(["zh", "ja", "de", "fr", "es", "ar"]);
+  });
+
+  it("offers every language in the switcher, with English last", () => {
+    expect(SWITCH_LOCALES).toEqual(["zh", "ja", "de", "fr", "es", "ar", "en"]);
   });
 });

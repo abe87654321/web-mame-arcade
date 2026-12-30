@@ -1,24 +1,33 @@
 import type { en } from "./en";
 
 /**
- * The six switchable locales, in the order the home-page switcher shows them.
- * 中文 (zh) is first, by request. English is the base/fallback and is not a
- * switchable option (the code is already English).
+ * The six non-English locales, in a stable order. 中文 (zh) is first, by
+ * request. English is the base/fallback dictionary and is not *detected* from
+ * the browser (English browsers fall back to the 中文 default), so it stays out
+ * of `LOCALES` and `detectLocale`.
  */
 export const LOCALES = ["zh", "ja", "de", "fr", "es", "ar"] as const;
 export type SwitchLocale = (typeof LOCALES)[number];
 
-/** Each language's own name, for the switcher's buttons (shown in every locale). */
-export const LOCALE_LABELS: Record<SwitchLocale, string> = {
+/** Every locale, including the English base. */
+export type Locale = SwitchLocale | "en";
+
+/**
+ * Every language the home-page switcher offers, in dropdown order: 中文 first
+ * (by request), English last.
+ */
+export const SWITCH_LOCALES: readonly Locale[] = [...LOCALES, "en"];
+
+/** Each language's own name, for the switcher (shown in every locale). */
+export const LOCALE_LABELS: Record<Locale, string> = {
   zh: "中文",
   ja: "日本語",
   de: "Deutsch",
   fr: "Français",
   es: "Español",
   ar: "العربية",
+  en: "English",
 };
-/** Every locale, including the English base. */
-export type Locale = SwitchLocale | "en";
 
 /** Interpolation values for `{name}` placeholders. */
 export type TranslateVars = Record<string, string | number>;

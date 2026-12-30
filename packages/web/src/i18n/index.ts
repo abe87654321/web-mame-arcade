@@ -2,6 +2,7 @@ import { en } from "./en";
 import {
   LOCALE_LABELS,
   LOCALES,
+  SWITCH_LOCALES,
   type Dictionary,
   type GameNames,
   type Locale,
@@ -98,7 +99,7 @@ export function applyLocaleToDoc(doc: Document, locale: Locale): void {
   doc.documentElement.dir = isRtl(locale) ? "rtl" : "ltr";
 }
 
-export { LOCALE_LABELS, LOCALES };
+export { LOCALE_LABELS, LOCALES, SWITCH_LOCALES };
 export type {
   Dictionary,
   GameNames,

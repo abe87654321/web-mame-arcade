@@ -168,7 +168,7 @@ describe("Chinese (zh) game names and the language switcher", () => {
     expect(text(tree)).toContain("纵版射击");
   });
 
-  it("lists the languages in the topbar, 中文 first, and reports a pick", () => {
+  it("offers every language in the topbar dropdown, 中文 first, English last", () => {
     const onLocale = vi.fn();
     const tree = buildTopbar(null, {
       canSignOut: false,
@@ -177,20 +177,27 @@ describe("Chinese (zh) game names and the language switcher", () => {
       locale: "zh",
       onLocale,
     });
-    const switcher = all(tree, "lang-switch")[0];
-    const buttons = switcher?.children ?? [];
-    expect(buttons.map((button) => button.text)).toEqual([
+    const select = all(tree, "lang-select")[0];
+    const options = select?.children ?? [];
+    expect(options.map((option) => option.text)).toEqual([
       "中文",
       "日本語",
       "Deutsch",
       "Français",
       "Español",
       "العربية",
+      "English",
     ]);
-    expect(buttons[0]?.attrs?.["aria-pressed"]).toBe("true");
-    expect(buttons[1]?.attrs?.["aria-pressed"]).toBe("false");
-    buttons[1]?.onClick?.();
+    // The active locale's option is the selected one.
+    expect(options[0]?.attrs?.selected).toBe("");
+    expect(options[1]?.attrs?.selected).toBeUndefined();
+    // Changing the selection reports the picked locale.
+    select?.onInput?.("ja");
     expect(onLocale).toHaveBeenCalledWith("ja");
+    // A value the select can't produce is ignored.
+    onLocale.mockClear();
+    select?.onInput?.("not-a-locale");
+    expect(onLocale).not.toHaveBeenCalled();
   });
 });
 

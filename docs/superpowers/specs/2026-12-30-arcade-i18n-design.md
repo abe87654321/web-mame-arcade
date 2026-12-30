@@ -40,7 +40,7 @@ Chinese (era arcade-hall names). The three the user fixed are marked ✅.
 | jackal | Jackal | 赤色要塞 | ✅ user-fixed |
 | raiden | Raiden | 雷电 | Seibu 1990 |
 | raiden2 | Raiden II | 雷电 2 | |
-| geminij | Gemini Wing | 双子之翼 | |
+| geminij | Gemini Wing | 昆虫世界 | |
 | tankfrce | Tank Force | 坦克大战 2 | Namco 1991; a.k.a. 坦克力量 |
 | tigerh | Tiger-Heli | 老虎直升机 | Toaplan 1985; a.k.a. 虎式直升机 |
 | gwar | Guerrilla War | 古巴战士 | SNK 1987 = ゲバラ; a.k.a. 古巴英雄 |

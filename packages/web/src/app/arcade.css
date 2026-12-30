@@ -86,31 +86,26 @@ canvas,
   gap: 16px;
   min-width: 0;
 }
-.lang-switch {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-.lang {
+/* The language switcher is a dropdown, not a row of buttons. It keeps the
+   native control (so the arrow lands on the right side in RTL, left in LTR)
+   and is styled to match the theme. */
+.lang-select {
   box-sizing: border-box;
-  padding: 6px 8px;
-  color: var(--fg-2);
-  background: none;
+  padding: 6px 10px;
+  color: var(--fg);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   font: 700 12px/1.2 var(--font-body);
   white-space: nowrap;
   cursor: pointer;
 }
-.lang:hover {
-  color: var(--fg);
+.lang-select:hover {
   background: var(--surface-warm);
 }
-.lang.on {
-  color: var(--accent-on);
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+.lang-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .notice {
   padding: 12px clamp(16px, 4vw, 48px) !important;
