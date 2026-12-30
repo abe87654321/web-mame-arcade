@@ -115,6 +115,11 @@ export interface StreamDeps {
   now: () => number;
   /** Host: the captured canvas track, once the core draws. */
   getVideoTrack: () => MediaStreamTrack | null;
+  /**
+   * Host: nobody needs that track now. A captured canvas is copied for every frame
+   * drawn, also when nobody gets the copy, and that slows a phone's game down (T91).
+   */
+  releaseVideoTrack?: () => void;
   /** Host: MAME's audio track; null until the emulator opened its audio. */
   getAudioTrack: () => MediaStreamTrack | null;
   /** Host: the sound codecs this browser can send, in its own order. */
@@ -166,7 +171,7 @@ const MAX_VIDEO_BITRATE = 6_000_000;
  * games draw. The host's canvas is as large as its window, and the extra pixels
  * show nothing more while every guest and watcher costs the host an encode.
  */
-const VIDEO_SHORT_SIDE = 480;
+export const VIDEO_SHORT_SIDE = 480;
 /**
  * Sound a guest keeps in reserve, ms. Packets that arrive later than this leave
  * a hole, and a hole in music is heard far more than this delay is.
@@ -472,6 +477,7 @@ export function createStream(deps: StreamDeps): Stream {
     guest.pictures = channel;
     guest.videoTrack = null;
     void guest.video.replaceTrack(null).catch(ignore("stream-video-error"));
+    releaseVideo();
     channel.onclose = () => {
       if (guest.pictures !== channel) return;
       guest.pictures = null;
@@ -570,11 +576,17 @@ export function createStream(deps: StreamDeps): Stream {
     listen(channel, slot, () => guests.get(slot) === guest);
   }
 
+  /** Host: stop capturing the canvas once no guest is sent its video. */
+  function releaseVideo(): void {
+    if (![...guests.values()].some((guest) => guest.videoTrack)) deps.releaseVideoTrack?.();
+  }
+
   function dropGuest(slot: number): void {
     const guest = guests.get(slot);
     guests.delete(slot);
     if (guest?.messages) deps.messages?.onClose?.(slot);
     guest?.peer.close();
+    if (guest?.videoTrack) releaseVideo();
   }
 
   /** Host: (re)connect one guest with a fresh offer. */

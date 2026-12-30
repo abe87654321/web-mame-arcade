@@ -455,6 +455,8 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   Test: `pnpm --filter @wma/e2e test:e2e scores` (real cores and ROMs; the numbers were read off the picture).
 - [x] **T90 Best scores of all games** – the home page lists every game with its best score and the player who holds
   it, signed in or not. Adds `GET /api/scores/best`. Docs: 05. Depends: T59, T89. Test: `test:lobby`.
+- [x] **T91 A phone that hosts a stream keeps its speed** – the canvas is captured only while a guest or watcher gets
+  its video, and a phone draws it no larger than that video (short side 480). Depends: T83. Test: `touch-stream.e2e.ts`.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is
