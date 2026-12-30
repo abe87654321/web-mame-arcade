@@ -1,3 +1,4 @@
+import { englishContext } from "./locale";
 import { expect, type Browser, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -45,7 +46,7 @@ function press(page: Page, selector: string): Promise<void> {
 
 export async function runVideoFlow(browser: Browser): Promise<void> {
   const room = `lk-${Date.now().toString(36)}`;
-  const context = await browser.newContext();
+  const context = await englishContext(browser);
   const open = async (sub: string, href: string): Promise<Page> => {
     const page = await context.newPage();
     await page.goto(`/?token=${mintToken(SECRET, sub)}${href}`);

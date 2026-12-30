@@ -1,13 +1,254 @@
 import type { Dictionary, GameNames } from "./types";
-import { en } from "./en";
 
-// Placeholder until the Chinese (zh) translation is filled in. Spreading `en`
-// keeps this a valid, complete dictionary so every commit compiles; a missing
-// key would still be a type error once this is written out by hand.
-export const zh: Dictionary = { ...en };
+/**
+ * 中文 (Simplified). Key set is the English base's; a missing key is a compile
+ * error. The era-appropriate arcade-hall names live in `zhGames` below.
+ */
+export const zh: Dictionary = {
+  // App shell + status (app.ts, main.ts)
+  "app.title": "网络街机厅",
+  "topbar.signOut": "退出登录",
+  "status.loading": "加载中...",
+  "status.loadingGame": "正在加载 {title}...",
+  "status.watching": "正在观看 {title}",
+  "status.connectingRoom": "正在连接房间...",
+  "status.loadingReplay": "正在加载 {title} 的录像...",
+  "status.replaying": "正在回放 {title}",
+  "status.failedLoad": "加载 {title} 失败：{error}",
+  "status.signInToEnter": "登录后才能进入这个房间。",
+  "status.waitingPlayers": "等待玩家加入...",
+  "status.onlyHostCanStart": "只有房主可以开始游戏",
+  "notFound.noSuchPage": "没有这个页面：{path}",
+  "notFound.unknownGame": "不知道的游戏：{driver}",
+  "match.connecting": "正在连接房间...",
+  "match.waitingForPeers": "等待玩家...",
+  "match.waiting": "同步中...",
+  "match.running": "联机对战中",
+  "match.paused": "已暂停",
+  "match.started": "对局已经开始，你可以观战",
+  "controls.panel": "操作设置",
+  "controls.leave": "退出游戏",
 
-// Era arcade-hall names. Task 1 keeps only the drivers the core tests exercise;
-// the full 12-driver table lands with the zh translation.
+  // Sign in (arcade-view buildSignIn)
+  "signin.createAccount": "创建账号",
+  "signin.signIn": "登录",
+  "signin.note": "需要账号才能联机、观战和保存分数。",
+  "signin.playerName": "玩家昵称",
+  "signin.password": "密码",
+  "signin.passwordLong": "密码，至少 8 个字符",
+  "signin.createButton": "创建账号",
+  "signin.signInButton": "登录",
+  "signin.switchRegister": "我已经有账号了",
+  "signin.switchSignin": "创建账号",
+
+  // Games + rooms (arcade-view buildGames / buildAllRooms / roomRow)
+  "games.heading": "游戏",
+  "games.genreDefault": "街机",
+  "games.roomOpen": "{count} 个房间开放中",
+  "games.roomsOpen": "{count} 个房间开放中",
+  "rooms.heading": "开放中的房间",
+  "rooms.relayDown": "游戏服务器没有响应，联机暂不可用。启动中继后稍等片刻。",
+  "rooms.loading": "正在查找房间…",
+  "rooms.none": "还没有开放中的房间。选一个游戏开一个吧。",
+  "rooms.join": "加入",
+  "rooms.watch": "观战",
+  "rooms.playingNow": "正在对战",
+  "rooms.streamPlay": "串流",
+  "rooms.waiting": "等待开始",
+  "rooms.noFreeSeat": "没有空位",
+  "rooms.watcher": "{count} 名观众",
+  "rooms.watchers": "{count} 名观众",
+  "rooms.mine": "你在另一个窗口加入了这个房间",
+
+  // Per-game lobby (arcade-view buildGameLobby)
+  "gameLobby.allGames": "全部游戏",
+  "gameLobby.upToPlayers": "最多 {count} 人",
+  "gameLobby.onePlayer": "1 人",
+  "gameLobby.rolePlayer": "玩家",
+  "gameLobby.roleWatcher": "观众",
+  "gameLobby.signInToSee": "登录后查看谁在对战。",
+  "gameLobby.playOnline": "联机对战",
+  "gameLobby.playOnlineDesc": "开一个房间。它会出现在这里，别人可以加入或观战。",
+  "gameLobby.openRoom": "开一个房间",
+  "gameLobby.playAlone": "单人游玩",
+  "gameLobby.playAloneSignedIn": "你的最高分会被保存。",
+  "gameLobby.playAloneGuest": "无需账号。分数不会被保存。",
+  "gameLobby.streamPlay": "串流游玩",
+  "gameLobby.streamPlayDesc": "游戏只在你电脑上运行，别人看你的画面。",
+  "gameLobby.openStream": "开一路串流",
+  "gameLobby.roomsNone": "现在没有开放中的房间。",
+  "gameLobby.watchHeading": "可以观战的房间",
+  "gameLobby.noOnline": "这个游戏没有联机对局，所以没有可看的。",
+  "gameLobby.watchNone": "现在没人玩。有人开房间后会出现在这里。",
+
+  // Scores (arcade-view buildMyScores / buildBestScores / buildBoard / dayText)
+  "myScores.heading": "我的分数",
+  "myScores.unreachable": "分数服务器没有响应。",
+  "myScores.empty": "你玩过的游戏会出现在这里，附上你的最高分。",
+  "myScores.playedOnce": "玩过 {count} 次，最近 {day}",
+  "myScores.playedTimes": "玩过 {count} 次，最近 {day}",
+  "myScores.noScore": "分数暂不可读",
+  "myScores.rank": "第 {rank} 名",
+  "best.heading": "最高纪录",
+  "best.unreachable": "分数服务器没有响应。",
+  "best.none": "暂无分数",
+  "best.note": "来自玩家浏览器的上报。未经验证。",
+  "board.heading": "排行榜",
+  "board.unreachable": "分数服务器没有响应。",
+  "board.unreadable": "这个游戏的分数暂不可读。",
+  "board.none": "暂无分数。",
+  "board.note": "每位玩家的最高分（其浏览器上报）。未经验证。",
+  "date.today": "今天",
+  "date.yesterday": "昨天",
+
+  // Sign-in errors (arcade-page)
+  "error.invalidLogin": "昵称或密码不正确。",
+  "error.invalidCredentials": "请输入昵称，以及至少 8 个字符的密码。",
+  "error.nameTaken": "这个昵称已被占用。换一个，或登录。",
+  "error.unreachable": "账号服务器没有响应。启动 API 后再试一次。",
+  "error.signInAgain": "请重新登录。",
+
+  // In-game lobby overlay (lobby-view)
+  "lobby.connecting": "连接中",
+  "lobby.everyoneReady": "全员就绪",
+  "lobby.waitingPlayers": "等待玩家",
+  "lobby.playing": "对战中",
+  "lobby.inProgress": "对局进行中",
+  "lobby.ended": "对局结束",
+  "lobby.disconnected": "已断开连接",
+  "lobby.ready": "就绪",
+  "lobby.notReady": "未就绪",
+  "lobby.connectingSeat": "连接中",
+  "lobby.host": "房主",
+  "lobby.you": "你",
+  "lobby.openSeat": "空位",
+  "lobby.startGame": "开始游戏",
+  "lobby.cancelReady": "取消就绪",
+  "lobby.imReady": "我准备好了",
+  "lobby.stopVideo": "停止视频",
+  "lobby.shareVideo": "共享视频",
+  "lobby.watchInstead": "改为观战",
+  "lobby.leaveRoom": "离开房间",
+  "lobby.close": "关闭",
+  "lobby.outOfSync": "画面不同步",
+  "lobby.paused": "已暂停",
+  "lobby.hostStarts": "由房主开始游戏。",
+  "lobby.waitingForOthers": "等其他玩家就绪后你就可以开始。",
+  "lobby.startedWithoutYou": "对局没等你就开始了。你可以观战，或离开后开一个新房间。",
+  "lobby.syncLost":
+    "玩家之间已经看不到同一个画面，而且无法修复。请离开并开一个新房间。如果再次发生，服务器日志会说明原因。",
+  "lobby.videoUnavailable":
+    "共享视频需要 LiveKit 服务器，而这个中继没有配置。朋友仍可以用「改为观战」跟着看。",
+  "lobby.videoFailed": "无法连接视频服务器。不影响游戏本身。",
+
+  // Live scoreboard (scoreboard-view)
+  "scoreboard.title": "分数",
+  "scoreboard.none": "暂无分数",
+
+  // Viewer overlay (viewer-view)
+  "viewer.live": "直播",
+  "viewer.connecting": "连接中",
+  "viewer.buffering": "缓冲中",
+  "viewer.liveStatus": "实时",
+  "viewer.ended": "对局结束",
+  "viewer.reconnecting": "重连中",
+  "viewer.video": "视频",
+  "viewer.players": "玩家",
+  "viewer.waitingPlayers": "等待玩家",
+  "viewer.leave": "离开",
+
+  // Stream-play overlay (stream-view)
+  "stream.title": "串流游玩",
+  "stream.connecting": "连接中",
+  "stream.waitingGuests": "等待玩家 · 分享本页链接",
+  "stream.waitingHost": "等待主播画面",
+  "stream.hosting": "房主",
+  "stream.watching": "观看",
+  "stream.streaming": "串流中",
+  "stream.disconnected": "已断开",
+  "stream.ping": "延迟 {rtt} · 视频 {video}",
+  "stream.host": "房主",
+  "stream.you": "你",
+  "stream.full": "座位已满，你正在观战。",
+  "stream.watchingHint": "你正在观战，这里的按键不起作用。",
+  "stream.hostHint": "请保持此标签页可见：游戏在这里为所有人运行。",
+  "stream.picture": "画面：{mode}",
+  "stream.picturePyrowave": "PyroWave",
+  "stream.pictureVideo": "视频",
+  "stream.leave": "离开",
+
+  // Replay overlay (replay-view)
+  "replay.title": "回放 · {driver}",
+  "replay.loading": "正在加载录像...",
+  "replay.playing": "播放中",
+  "replay.paused": "已暂停",
+  "replay.ended": "对局结束",
+  "replay.error": "出错",
+  "replay.players": "玩家",
+  "replay.noPlayers": "未记录到玩家",
+  "replay.failedLoad": "录像加载失败",
+  "replay.resume": "继续",
+  "replay.pause": "暂停",
+  "replay.restart": "重播",
+  "replay.leave": "离开",
+
+  // Netplay dev overlay (netplay-overlay) — localized lightly; metric labels stay English.
+  "netplay.title": "netplay",
+  "netplay.noPeers": "无其他玩家",
+
+  // Touch / Config menu (touch-view)
+  "touch.config": "设置",
+  "touch.close": "关闭",
+  "touch.coin": "投币",
+  "touch.start": "开始",
+  "touch.enemySpeed": "敌人速度",
+  "touch.sensitivity": "手指灵敏度",
+  "touch.topSpeed": "机体最高速度",
+  "touch.autoContinue": "自动续关",
+  "touch.credits": "剩余投币：{count}",
+  "touch.starting": "开始中…",
+  "touch.continuing": "续关中…",
+  "touch.asked": "打开设置，按 Start 使用伙伴的一条命",
+  "touch.openCoin": "打开设置，按投币键",
+  "touch.openCoinTwice": "打开设置，连按两次投币键",
+  "touch.openStart": "打开设置，按 Start",
+  "touch.autoFireOn": "自动射击已开",
+  "touch.autoFireOff": "自动射击已关",
+  "touch.autoAttackOn": "自动攻击已开",
+  "touch.autoAttackOff": "自动攻击已关",
+  "touch.dragRun": "按住拖动奔跑",
+  "touch.dragDrive": "按住拖动行驶",
+  // Base fragments carry no trailing period: the sentence's final `.` is
+  // appended by the view, so the aim clause never doubles it.
+  "touch.aim": " 并瞄准",
+  "touch.dragOrTapMove": "拖动或点按移动",
+  "touch.dragMove": "拖动移动",
+  "touch.secondFinger": " 用第二根手指按下{second}。",
+  "touch.slideAim": " 滑动它换个方向瞄准。",
+  "touch.doubleTapFire": " 双击开关自动{fire}。",
+  "touch.tapAttack": " 关闭时，点一下攻击一次。",
+  "touch.wordFire": "射击",
+  "touch.wordAttack": "攻击",
+
+  // Language switcher (arcade-view buildTopbar)
+  "lang.label": "语言",
+};
+
+/**
+ * The arcade-hall names people used when these cabinets were imported to
+ * mainland China. `gridlee` is deliberately absent: it has no era name, so it
+ * keeps the catalogue's English one (and exercises the fallback).
+ */
 export const zhGames: GameNames = {
   twinbee: { title: "兵蜂", genre: "纵版射击" },
+  commando: { title: "战场之狼", genre: "横版射击" },
+  jackal: { title: "赤色要塞", genre: "横版动作" },
+  rygar: { title: "阿尔戈斯战士", genre: "横版动作" },
+  raiden: { title: "雷电", genre: "纵版射击" },
+  raiden2: { title: "雷电 2", genre: "纵版射击" },
+  geminij: { title: "双子之翼", genre: "纵版射击" },
+  tankfrce: { title: "坦克大战 2", genre: "坦克对战" },
+  tigerh: { title: "老虎直升机", genre: "纵版射击" },
+  gwar: { title: "古巴战士", genre: "横版射击" },
+  twincobr: { title: "究极虎", genre: "纵版射击" },
 };

@@ -19,6 +19,7 @@ import {
   buildMyScores,
   buildSignIn,
   buildTopbar,
+  localizedGames,
   type LobbyRole,
   type RoomsState,
   type SignInForm,
@@ -130,7 +131,10 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
     const locale = deps.locale.get();
     const t = translate(locale);
     const user = session.get();
-    const rooms = lobbyRooms(relayRooms, games, user?.name ?? null);
+    // The page's names for the catalogue, in the page's language.
+    const named = localizedGames(games, locale);
+    const pageGame = game ? localizedGames([game], locale)[0]! : null;
+    const rooms = lobbyRooms(relayRooms, named, user?.name ?? null);
     paint(
       top,
       buildTopbar(user?.name ?? null, {
@@ -140,26 +144,28 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
           sessionChanged();
         },
         t,
+        locale,
+        onLocale: (code) => deps.locale.set(code),
       }),
     );
-    if (game) {
+    if (pageGame) {
       paint(
         mainHost,
         buildGameLobby(
           {
-            game,
+            game: pageGame,
             role: lastRole,
             signedIn: user !== null,
             roomsState,
-            rooms: rooms.filter((room) => room.driver === game.driver),
+            rooms: rooms.filter((room) => room.driver === pageGame.driver),
           },
           {
             onRole: (role) => {
               lastRole = role;
               render();
             },
-            onOpenRoom: () => deps.navigate(gameHref(game.driver, openId(game.driver))),
-            onOpenStream: () => deps.navigate(streamHref(game.driver, openId(game.driver))),
+            onOpenRoom: () => deps.navigate(gameHref(pageGame.driver, openId(pageGame.driver))),
+            onOpenStream: () => deps.navigate(streamHref(pageGame.driver, openId(pageGame.driver))),
             t,
           },
         ),
@@ -170,7 +176,7 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
           buildBoard(
             board,
             user?.name ?? null,
-            mine?.find((row) => row.driver === game.driver),
+            mine?.find((row) => row.driver === pageGame.driver),
             t,
             locale,
           ),
@@ -178,14 +184,14 @@ export function createArcadePage(deps: ArcadePageDeps): ArcadePage {
       }
     } else {
       if (roomsHost) {
-        paint(roomsHost, user ? buildAllRooms(rooms, roomsState, games, t) : null);
+        paint(roomsHost, user ? buildAllRooms(rooms, roomsState, named, t) : null);
       }
-      paint(mainHost, buildGames(games, rooms, t));
+      paint(mainHost, buildGames(named, rooms, t));
       if (bestsHost && bests !== undefined) {
-        paint(bestsHost, buildBestScores(bests, games, user?.name ?? null, t, locale));
+        paint(bestsHost, buildBestScores(bests, named, user?.name ?? null, t, locale));
       }
       if (user && mine !== undefined)
-        paint(boardHost, buildMyScores(mine, games, now(), t, locale));
+        paint(boardHost, buildMyScores(mine, named, now(), t, locale));
       else paint(boardHost, null);
     }
     paint(accountHost, user ? null : signInTree(t));

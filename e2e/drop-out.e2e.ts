@@ -1,3 +1,4 @@
+import { englishContext } from "./support/locale";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { expect, test, type Browser, type Page } from "@playwright/test";
@@ -90,7 +91,7 @@ async function open(
   boot: Boot = { state: 1, bytes: 4 },
 ) {
   // A window of its own: a tab behind another one gets almost no animation frames.
-  const page = await (await browser.newContext()).newPage();
+  const page = await (await englishContext(browser)).newPage();
   page.on("pageerror", (error) => console.log(`[${name}] ${String(error)}`));
   await page.route("**/src/main.ts*", (route) =>
     route.fulfill({ contentType: "text/javascript", body: testApp(mode, boot) }),

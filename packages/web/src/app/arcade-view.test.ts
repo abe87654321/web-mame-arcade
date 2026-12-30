@@ -8,7 +8,9 @@ import {
   buildGameLobby,
   buildGames,
   buildMyScores,
+  buildTopbar,
   dayText,
+  localizedGames,
   type GameLobbyState,
 } from "./arcade-view";
 import { translate, type Locale } from "../i18n";
@@ -145,5 +147,49 @@ describe("lobby views (T59)", () => {
     expect(dayText(new Date(2026, 11, 26, 23, 50).toISOString(), now, t, locale)).toBe(
       "yesterday",
     );
+  });
+});
+
+describe("Chinese (zh) game names and the language switcher", () => {
+  it("renames games the locale knows and keeps unknown ones in English", () => {
+    const bee = { ...game, driver: "twinbee", title: "TwinBee", genre: "Vertical shooter" };
+    const unknown = { ...game, driver: "mystery", title: "Mystery", genre: "Arena shooter" };
+    const [zhBee, zhUnknown] = localizedGames([bee, unknown], "zh");
+    expect(zhBee!.title).toBe("兵蜂");
+    expect(zhBee!.genre).toBe("纵版射击");
+    expect(zhUnknown!.title).toBe("Mystery");
+    expect(zhUnknown!.genre).toBe("Arena shooter");
+  });
+
+  it("shows a renamed game's card in Chinese", () => {
+    const bee = { ...game, driver: "twinbee", title: "TwinBee", genre: "Vertical shooter" };
+    const tree = buildGames([localizedGames([bee], "zh")[0]!], [], translate("zh"));
+    expect(text(tree)).toContain("兵蜂");
+    expect(text(tree)).toContain("纵版射击");
+  });
+
+  it("lists the languages in the topbar, 中文 first, and reports a pick", () => {
+    const onLocale = vi.fn();
+    const tree = buildTopbar(null, {
+      canSignOut: false,
+      onSignOut: vi.fn(),
+      t: translate("zh"),
+      locale: "zh",
+      onLocale,
+    });
+    const switcher = all(tree, "lang-switch")[0];
+    const buttons = switcher?.children ?? [];
+    expect(buttons.map((button) => button.text)).toEqual([
+      "中文",
+      "日本語",
+      "Deutsch",
+      "Français",
+      "Español",
+      "العربية",
+    ]);
+    expect(buttons[0]?.attrs?.["aria-pressed"]).toBe("true");
+    expect(buttons[1]?.attrs?.["aria-pressed"]).toBe("false");
+    buttons[1]?.onClick?.();
+    expect(onLocale).toHaveBeenCalledWith("ja");
   });
 });

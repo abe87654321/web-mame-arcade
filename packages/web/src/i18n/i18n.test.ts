@@ -41,8 +41,7 @@ describe("i18n core (T1)", () => {
 
   it("translates the bound locale", () => {
     expect(translate("en")("status.loadingGame", { title: "Raiden" })).toBe("loading Raiden...");
-    // In Task 1 every locale is a spread of en, so it matches the English value.
-    expect(translate("zh")("status.loadingGame", { title: "Raiden" })).toBe("loading Raiden...");
+    expect(translate("zh")("status.loadingGame", { title: "Raiden" })).toBe("正在加载 Raiden...");
   });
 
   it("returns the key itself when neither the locale nor English has it", () => {

@@ -74,6 +74,38 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+.lang-switch {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.lang {
+  box-sizing: border-box;
+  padding: 6px 8px;
+  color: var(--fg-2);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: 700 12px/1.2 var(--font-body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lang:hover {
+  color: var(--fg);
+  background: var(--surface-warm);
+}
+.lang.on {
+  color: var(--accent-on);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
 .notice {
   padding: 12px clamp(16px, 4vw, 48px) !important;
   background: var(--accent-press);

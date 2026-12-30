@@ -7,6 +7,16 @@ import type { en } from "./en";
  */
 export const LOCALES = ["zh", "ja", "de", "fr", "es", "ar"] as const;
 export type SwitchLocale = (typeof LOCALES)[number];
+
+/** Each language's own name, for the switcher's buttons (shown in every locale). */
+export const LOCALE_LABELS: Record<SwitchLocale, string> = {
+  zh: "中文",
+  ja: "日本語",
+  de: "Deutsch",
+  fr: "Français",
+  es: "Español",
+  ar: "العربية",
+};
 /** Every locale, including the English base. */
 export type Locale = SwitchLocale | "en";
 

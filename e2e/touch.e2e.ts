@@ -24,7 +24,22 @@ interface PlayWindow {
   };
 }
 
-test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
+// The page's home language is 中文; these specs assert the English wording, so
+// the persisted locale is pinned to "en" (see e2e/support/locale.ts).
+test.use({
+  viewport: { width: 390, height: 664 },
+  hasTouch: true,
+  isMobile: true,
+  storageState: {
+    cookies: [],
+    origins: [
+      {
+        origin: "http://localhost:5173",
+        localStorage: [{ name: "wma.locale", value: "en" }],
+      },
+    ],
+  },
+});
 
 test.beforeEach(() => {
   test.skip(

@@ -1,3 +1,4 @@
+import { englishContext } from "./support/locale";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { mintToken } from "./support/token";
 
@@ -144,7 +145,7 @@ async function report(page: Page, mode: string): Promise<void> {
 }
 
 test("a guest plays the host's only copy of the game over video", async ({ browser }) => {
-  const context = await browser.newContext();
+  const context = await englishContext(browser);
   const host = await open(context, "alice");
   await expect(host.locator(".viewer-status")).toContainText("hosting");
   await expect
@@ -223,7 +224,7 @@ async function expectMoving(page: Page): Promise<void> {
 const leave = (page: Page): Promise<void> => page.locator(".leave").dispatchEvent("click");
 
 test("others watch a full stream, and a player who left comes back (T61)", async ({ browser }) => {
-  const context = await browser.newContext();
+  const context = await englishContext(browser);
   const stream = "/game/pattern/room/pattern-full/stream";
   const lobby = "/lobby/pattern";
   const host = await open(context, "alice", stream);
@@ -275,7 +276,7 @@ test("a watcher's screen is filled by the game, not by the host's window (T64)",
   browser,
 }) => {
   const path = "/game/tall/room/tall-shape/stream";
-  const wide = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const wide = await englishContext(browser, { viewport: { width: 1280, height: 720 } });
   const host = await open(wide, "alice", path);
   await expect(host.locator(".viewer-status")).toContainText("hosting");
 
@@ -284,7 +285,7 @@ test("a watcher's screen is filled by the game, not by the host's window (T64)",
     ["phone-on-its-side", { width: 844, height: 390 }, "height"],
     ["desktop", { width: 1280, height: 720 }, "height"],
   ] as const) {
-    const context = await browser.newContext({ viewport });
+    const context = await englishContext(browser, { viewport });
     const page = await open(context, name, `${path}/watch`);
     await expectVideo(page);
     // The ping and video times stay in the panel, however small its strip is (T67).
@@ -353,7 +354,7 @@ async function measureLag(host: Page, watcher: Page, count: number): Promise<num
 }
 
 test("a watcher sees the host's picture soon after it is drawn (T65)", async ({ browser }) => {
-  const context = await browser.newContext();
+  const context = await englishContext(browser);
   const path = "/game/pattern/room/lag/stream";
   const host = await open(context, "alice", path);
   await expect(host.locator(".viewer-status")).toContainText("hosting");

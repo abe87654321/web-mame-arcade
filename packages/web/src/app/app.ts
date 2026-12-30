@@ -97,7 +97,7 @@ import { createSessionStore, type SessionStorageLike } from "./session";
 import { buildStream } from "./stream-view";
 import { buildViewer, type ViewerViewState } from "./viewer-view";
 import { readInputScript } from "./test-input";
-import { applyLocaleToDoc, translate, type Translate } from "../i18n";
+import { applyLocaleToDoc, gameName, translate, type Translate } from "../i18n";
 import { createLocaleManager, type LocaleManager } from "../i18n/store";
 
 /**
@@ -317,6 +317,10 @@ export function createApp(deps: AppDeps): AppController {
   /** The page's current translator; missing keys fall back to English. */
   const t = (): Translate => translate(deps.env.locale.get());
 
+  /** The game's name in the page's language (the catalogue itself stays English). */
+  const gameTitle = (entry: GameEntry): string =>
+    gameName(entry.driver, deps.env.locale.get(), entry.title);
+
   const setStatus = (text: string): void => {
     deps.env.status.textContent = text;
   };
@@ -530,7 +534,7 @@ export function createApp(deps: AppDeps): AppController {
     renderViewer();
     deps.env.root.append(host);
     deps.env.root.append(scoreboardHost);
-    setStatus(t()("status.watching", { title: entry.title }));
+    setStatus(t()("status.watching", { title: gameTitle(entry) }));
     const loop = (): void => {
       viewer?.tick(now());
       viewerHandle = deps.env.scheduler.request(loop);
@@ -733,7 +737,7 @@ export function createApp(deps: AppDeps): AppController {
           }
           deps.env.root.append(screenUi);
         }
-        setStatus(t()("status.loadingGame", { title: entry.title }));
+        setStatus(t()("status.loadingGame", { title: gameTitle(entry) }));
         void loadCore(entry, { netplay: true, canvas: deps.env.screen })
           .then((core) => {
             if (myToken !== token) {
@@ -748,7 +752,9 @@ export function createApp(deps: AppDeps): AppController {
           })
           .catch((error: unknown) => {
             if (myToken !== token) return;
-            setStatus(t()("status.failedLoad", { title: entry.title, error: String(error) }));
+            setStatus(
+              t()("status.failedLoad", { title: gameTitle(entry), error: String(error) }),
+            );
           });
       },
       ...(deps.env.createStreamPicture
@@ -880,7 +886,7 @@ export function createApp(deps: AppDeps): AppController {
       };
       renderReplay();
       deps.env.root.append(host);
-      setStatus(t()("status.loadingReplay", { title: entry.title }));
+      setStatus(t()("status.loadingReplay", { title: gameTitle(entry) }));
       const loadReplay = deps.loadReplay;
       if (!loadReplay) {
         state = { ...state, status: "error", error: "replay loading is not configured" };
@@ -922,7 +928,7 @@ export function createApp(deps: AppDeps): AppController {
             })),
           };
           renderReplay();
-          setStatus(t()("status.replaying", { title: entry.title }));
+          setStatus(t()("status.replaying", { title: gameTitle(entry) }));
           const loop = (): void => {
             replay?.tick(now());
             replayHandle = deps.env.scheduler.request(loop);
@@ -1025,7 +1031,7 @@ export function createApp(deps: AppDeps): AppController {
       : null;
     if (scoreboardHost) scoreboardHost.className = besidePicture("scoreboard-host", entry);
 
-    setStatus(t()("status.loadingGame", { title: entry.title }));
+    setStatus(t()("status.loadingGame", { title: gameTitle(entry) }));
     // The page always runs the core, alone too (T78). A core that runs itself
     // reads MAME's own keys (Ctrl and Alt fire) and no gamepad, not our controls.
     void loadCore(entry, { netplay: true, canvas: deps.env.screen })
@@ -1072,7 +1078,7 @@ export function createApp(deps: AppDeps): AppController {
               renderTree(
                 deps.env.doc,
                 buildLobby(state, {
-                  title: entry.title,
+                  title: gameTitle(entry),
                   seats: entry.maxPlayers,
                   docked,
                   menuOpen,
@@ -1351,7 +1357,7 @@ export function createApp(deps: AppDeps): AppController {
           renderTree(
             deps.env.doc,
             notFound(
-              t()("status.failedLoad", { title: entry.title, error: String(error) }),
+              t()("status.failedLoad", { title: gameTitle(entry), error: String(error) }),
             ),
           ),
         );

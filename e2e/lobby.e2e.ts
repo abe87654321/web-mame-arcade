@@ -1,3 +1,4 @@
+import { englishContext } from "./support/locale";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 /**
@@ -28,7 +29,7 @@ await startApp({
 const run = Date.now().toString(36);
 
 async function visit(browser: Browser): Promise<Page> {
-  const page = await (await browser.newContext({ deviceScaleFactor: process.env.SHOTS ? 2 : 1 })).newPage();
+  const page = await (await englishContext(browser, { deviceScaleFactor: process.env.SHOTS ? 2 : 1 })).newPage();
   page.on("pageerror", (error) => console.log(String(error)));
   await page.route("**/src/main.ts*", (route) =>
     route.fulfill({ contentType: "text/javascript", body: TEST_APP }),

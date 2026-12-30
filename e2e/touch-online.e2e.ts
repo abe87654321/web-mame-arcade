@@ -8,6 +8,7 @@
  * Tank Force, Commando, Rygar and Guerrilla War have a stick, and their own tests in
  * touch-tank.e2e.ts, touch-commando.e2e.ts, touch-rygar.e2e.ts and touch-gwar.e2e.ts.
  */
+import { englishContext } from "./support/locale";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,8 +60,8 @@ for (const phoneSlot of [1, 0]) {
     );
     const plan = PLANS[driver]!;
     const room = `touch-${phoneSlot}-${Date.now().toString(36)}`;
-    const desktop = await browser.newContext({ viewport: { width: 700, height: 600 } });
-    const mobile = await browser.newContext({
+    const desktop = await englishContext(browser, { viewport: { width: 700, height: 600 } });
+    const mobile = await englishContext(browser, {
       viewport: { width: 390, height: 664 },
       hasTouch: true,
       isMobile: true,

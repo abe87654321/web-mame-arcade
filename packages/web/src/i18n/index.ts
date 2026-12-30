@@ -1,5 +1,12 @@
 import { en } from "./en";
-import { LOCALES, type Dictionary, type GameNames, type Locale, type LocaleKey } from "./types";
+import {
+  LOCALE_LABELS,
+  LOCALES,
+  type Dictionary,
+  type GameNames,
+  type Locale,
+  type LocaleKey,
+} from "./types";
 import { zh as zhDict, zhGames } from "./zh";
 import { ja as jaDict, jaGames } from "./ja";
 import { de as deDict, deGames } from "./de";
@@ -91,7 +98,7 @@ export function applyLocaleToDoc(doc: Document, locale: Locale): void {
   doc.documentElement.dir = isRtl(locale) ? "rtl" : "ltr";
 }
 
-export { LOCALES };
+export { LOCALE_LABELS, LOCALES };
 export type {
   Dictionary,
   GameNames,

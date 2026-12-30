@@ -3,7 +3,16 @@ import type { ViewNode } from "../ui/view";
 import type { BoardEntry, GameBest, LobbyRoom, MyGame } from "./arcade-client";
 import { pixelArt } from "./pixel-art";
 import { gameHref, lobbyHref, streamHref, streamWatchHref, watchHref } from "./router";
-import { intlLocale, type Locale, type Translate } from "../i18n";
+import {
+  gameGenre,
+  gameName,
+  intlLocale,
+  LOCALE_LABELS,
+  LOCALES,
+  type Locale,
+  type SwitchLocale,
+  type Translate,
+} from "../i18n";
 
 /**
  * The lobby page's views (T59): plain `ViewNode` trees, like the other views, so
@@ -38,6 +47,19 @@ const link = (className: string, href: string, text: string): ViewNode => ({
   text,
   attrs: { href },
 });
+/**
+ * The catalogue's entries, renamed in the page's language (the catalogue itself
+ * stays English, the single source of truth). Names and genres the locale does
+ * not have keep the catalogue's English value.
+ */
+export function localizedGames(games: readonly GameEntry[], locale: Locale): GameEntry[] {
+  return games.map((game) => ({
+    ...game,
+    title: gameName(game.driver, locale, game.title),
+    ...(game.genre ? { genre: gameGenre(game.driver, locale, game.genre) } : {}),
+  }));
+}
+
 const heading = (text: string): ViewNode => ({ tag: "h2", text });
 const note = (text: string): ViewNode => ({ tag: "p", className: "note", text });
 
@@ -64,7 +86,15 @@ function screen(game: GameEntry, size: string): ViewNode {
 
 export function buildTopbar(
   name: string | null,
-  options: { canSignOut: boolean; onSignOut: () => void; t: Translate },
+  options: {
+    canSignOut: boolean;
+    onSignOut: () => void;
+    t: Translate;
+    /** The page's active locale, for the switcher's highlight. */
+    locale: Locale;
+    /** Pick another language; the page repainted and `<html lang/dir>` flip. */
+    onLocale: (code: SwitchLocale) => void;
+  },
 ): ViewNode {
   const { t } = options;
   return {
@@ -80,27 +110,45 @@ export function buildTopbar(
           { tag: "span", text: t("app.title") },
         ],
       },
-      ...(name === null
-        ? []
-        : [
-            {
-              tag: "div",
-              className: "account",
-              children: [
-                { tag: "span", className: "account-name", text: name },
-                ...(options.canSignOut
-                  ? [
-                      {
-                        tag: "button",
-                        className: "button quiet",
-                        text: t("topbar.signOut"),
-                        onClick: options.onSignOut,
-                      },
-                    ]
-                  : []),
-              ],
-            },
-          ]),
+      {
+        tag: "div",
+        className: "topbar-right",
+        children: [
+          {
+            tag: "div",
+            className: "lang-switch",
+            attrs: { role: "group", "aria-label": t("lang.label") },
+            children: LOCALES.map((code): ViewNode => ({
+              tag: "button",
+              className: code === options.locale ? "lang on" : "lang",
+              text: LOCALE_LABELS[code],
+              attrs: { "aria-pressed": String(code === options.locale) },
+              onClick: () => options.onLocale(code),
+            })),
+          },
+          ...(name === null
+            ? []
+            : [
+                {
+                  tag: "div",
+                  className: "account",
+                  children: [
+                    { tag: "span", className: "account-name", text: name },
+                    ...(options.canSignOut
+                      ? [
+                          {
+                            tag: "button",
+                            className: "button quiet",
+                            text: t("topbar.signOut"),
+                            onClick: options.onSignOut,
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+              ]),
+        ],
+      },
     ],
   };
 }

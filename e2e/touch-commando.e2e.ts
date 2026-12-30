@@ -6,6 +6,7 @@
  * Needs the built core and the ROM (both gitignored); skipped without them, as in
  * CI. Run: pnpm --filter @wma/e2e test:e2e touch-commando.e2e.ts
  */
+import { englishContext } from "./support/locale";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -151,7 +152,7 @@ async function shots(host: Page, slot: number): Promise<number> {
 
 test("commando: is played with fingers", async ({ browser }) => {
   test.setTimeout(480_000);
-  const page = await (await browser.newContext(PHONE)).newPage();
+  const page = await (await englishContext(browser, PHONE)).newPage();
   await page.goto("/#/game/commando");
   await begin(page);
   await run(page, page, 0);
@@ -185,8 +186,8 @@ for (const phoneSlot of [1, 0]) {
   test(`commando online: a phone is player ${phoneSlot + 1} against a computer`, async ({ browser }) => {
     test.setTimeout(480_000);
     const room = `commando-${phoneSlot}-${Date.now().toString(36)}`;
-    const computer = await (await browser.newContext(COMPUTER)).newPage();
-    const phone = await (await browser.newContext(PHONE)).newPage();
+    const computer = await (await englishContext(browser, COMPUTER)).newPage();
+    const phone = await (await englishContext(browser, PHONE)).newPage();
     const pages = phoneSlot === 0 ? [phone, computer] : [computer, phone];
     const hashes = [collectHashes(computer), collectHashes(phone)] as const;
     const desyncs = [desyncFrames(computer), desyncFrames(phone)] as const;
@@ -252,7 +253,7 @@ for (const phoneSlot of [1, 0]) {
     const sides = phoneSlot ? [COMPUTER, PHONE] : [PHONE, COMPUTER];
     const pages: Page[] = [];
     for (const [i, side] of sides.entries()) {
-      const page = await (await browser.newContext(side)).newPage();
+      const page = await (await englishContext(browser, side)).newPage();
       pages.push(page);
       await page.goto(`/?token=${mintToken("dev", `commando-s${i + 1}`)}#/game/commando/room/${room}/stream`);
       if (i > 0) continue;
