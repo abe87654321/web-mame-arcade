@@ -363,3 +363,80 @@ describe("a tap that attacks", () => {
     expect([other.tap(1000), other.tap(1200), other.tap(2000)]).toEqual([false, false, false]);
   });
 });
+
+describe("a second finger that aims", () => {
+  const setup = (sensitivity = 1) => {
+    const controls = createActionControls({
+      reach: { left: 0, right: 224, top: 0, bottom: 299 },
+      settings: () => ({ sensitivity, speed: 1 }),
+      stick: 8,
+      aims: true,
+    });
+    const run = (): number => controls.steer(null, 0);
+    return { controls, run };
+  };
+  const { right, up } = BUTTON_BITS;
+
+  it("lets the gun follow the first finger until the second one slides", () => {
+    const { controls, run } = setup();
+    expect(controls.aim()).toBeNull();
+    controls.down(1, { x: 50, y: 200 }, 0);
+    expect(controls.aim()).toBeNull();
+    controls.move(1, { x: 62, y: 200 });
+    expect([run(), controls.aim()]).toEqual([right, 2]);
+    controls.down(2, { x: 150, y: 200 }, 100);
+    expect([run(), controls.aim()]).toEqual([right, 2]);
+    controls.move(2, { x: 150, y: 188 });
+    expect([run(), controls.aim()]).toEqual([right, 0]);
+    controls.move(2, { x: 138, y: 200 });
+    expect([run(), controls.aim()]).toEqual([right, 6]);
+    // It runs another way and still aims there, also when the second finger is back in its middle.
+    controls.move(1, { x: 50, y: 180 });
+    controls.move(2, { x: 149, y: 200 });
+    expect(controls.aim()).toBe(6);
+    expect(run() & up).toBe(up);
+    controls.up(2, 900);
+    expect(controls.aim()).not.toBe(6);
+    expect(controls.takeBomb()).toBe(false);
+  });
+
+  it("uses button 2 when the second finger lifts without aiming", () => {
+    const { controls } = setup();
+    controls.down(1, { x: 50, y: 200 }, 0);
+    controls.down(2, { x: 150, y: 200 }, 100);
+    controls.move(2, { x: 152, y: 201 });
+    expect(controls.takeBomb()).toBe(false);
+    controls.up(2, 200);
+    expect([controls.takeBomb(), controls.takeBomb()]).toEqual([true, false]);
+    controls.down(2, { x: 150, y: 200 }, 300);
+    controls.up(2, 400, true);
+    expect(controls.takeBomb()).toBe(false);
+    // Neither was a tap of the first finger.
+    controls.up(1, 250);
+    expect(controls.firing()).toBe(true);
+  });
+
+  it("does one or the other, whatever the sensitivity is", () => {
+    for (const sensitivity of [0.5, 1, 3]) {
+      for (let slide = 0; slide < 16; slide += 1) {
+        const { controls } = setup(sensitivity);
+        controls.down(1, { x: 50, y: 200 }, 0);
+        controls.down(2, { x: 150, y: 200 }, 100);
+        controls.move(2, { x: 150 + slide, y: 200 });
+        const aimed = controls.aim() !== null;
+        controls.up(2, 200);
+        expect(controls.takeBomb()).toBe(!aimed);
+      }
+    }
+  });
+
+  it("goes on aiming when the first finger lifts, and does not run", () => {
+    const { controls, run } = setup();
+    controls.down(1, { x: 50, y: 200 }, 0);
+    controls.move(1, { x: 70, y: 200 });
+    controls.down(2, { x: 150, y: 200 }, 100);
+    controls.move(2, { x: 150, y: 220 });
+    controls.up(1, 200);
+    expect([run(), controls.aim()]).toEqual([0, 4]);
+  });
+});

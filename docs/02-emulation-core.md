@@ -142,7 +142,7 @@ the check.
 
 ## Touch controls (T76)
 A game with `controls: "phone"` in the catalogue (Raiden, Raiden II, Twin Cobra, Jackal, Gemini
-Wing, Tiger-Heli, Gridlee, TwinBee, Tank Force, Commando, Rygar) opens the touch page when the device's main pointer is a
+Wing, Tiger-Heli, Gridlee, TwinBee, Tank Force, Commando, Rygar, Guerrilla War) opens the touch page when the device's main pointer is a
 finger, alone and in an online match. A computer keeps the usual controls, so the two can play together. The core and
 ROM are the same.
 - `input/touch.ts` turns fingers into directions and bombs: drag moves the ship by the distance the finger moves, a
@@ -206,6 +206,20 @@ ROM are the same.
   on with one coin and their own Start. `offers` says so: it is not `playing`, and auto continue works there for player 1
   too. Nothing is pressed meanwhile, because buttons 1 and 2 together skip the countdown. From round 21 on the game
   offers no more. The name after a high score takes up to 90 seconds, and button 1 is tapped through it.
+- Guerrilla War (T88) sets `aims` with `stick: 8`: the gun turns apart from running. It follows the first finger; a second
+  one is a stick of its own that aims while it slides and stays down, and presses button 2 when it lifts without having
+  slid. The dial has 12 clicks a turn, but the game turns the player by an eighth for each click, whatever the click was,
+  on foot and in a tank. So the controls work with the eight directions the game keeps in RAM, not with the dial's place.
+- `input/dial.ts` holds B5 or B6 until the gun is there, the short way round: about 7 frames a click, 27 for half a turn.
+  RAM says the direction but not how far the dial is towards the next click, nor what buttons still on their way will do
+  online. It counts both and lets RAM correct the count, also after a snapshot or a new life, so the gun does not turn
+  past the finger and back. A turn that a quick flick began is finished after the finger has lifted.
+- On foot quick tapping fires three times as fast as holding button 1. In a tank every shell costs a grenade, so there
+  `holdFire` makes automatic fire hold the button.
+- In Guerrilla War player 2 joins player 1's game with one credit; from the title or the countdown to continue, player 2's
+  Start is for both and takes two (`pair`). A coin of player 2 is two credits (`coinPays`). A high score is signed after
+  the last life while the game still runs, for about 30 seconds; the controls tap button 1 through it, and press nothing
+  in the countdown, which button 1 cuts short.
 - A game that starts up fills its memory with test patterns. The controls wait until its credits stand still.
 
 ## Browser wrapper (`web/src/core/`)

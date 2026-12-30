@@ -34,6 +34,8 @@ export interface TouchViewOptions {
   stick?: StickWays;
   /** Button 1 is an attack, and a tap makes one while automatic fire is off. */
   tapAttack?: boolean;
+  /** The gun follows the finger, or a second one that slides. */
+  aims?: boolean;
   /** The game's enemies can be slower than its player. */
   slowEnemies?: boolean;
   onDown: (id: number, at: Point, time: number) => void;
@@ -135,9 +137,10 @@ export function createTouchScreen(
       "span",
       "",
       (options.stick
-        ? `Drag and hold to ${options.stick === 4 ? "drive" : "run"}.`
+        ? `Drag and hold to ${options.stick === 4 ? "drive" : "run"}${options.aims ? " and aim" : ""}.`
         : `Drag ${options.doubleTap ? "" : "or tap "}to move.`) +
         (options.second ? ` Press with a second finger ${options.second}.` : "") +
+        (options.aims ? " Slide it to aim another way." : "") +
         (options.doubleTap
           ? ` Double-tap to turn automatic ${options.tapAttack ? "attacks" : "fire"} off or on.`
           : "") +

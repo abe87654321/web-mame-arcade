@@ -155,6 +155,7 @@
   },
   {
     "driver": "gwar",
+    "controls": "phone",
     "title": "Guerrilla War",
     "genre": "Run and gun",
     "art": "soldier",

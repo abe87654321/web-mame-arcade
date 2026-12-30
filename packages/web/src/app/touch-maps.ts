@@ -36,6 +36,10 @@ export interface TouchGameState {
    * presses their own Start. Not `playing` meanwhile.
    */
   offers?: boolean;
+  /** With `aims`: where the gun points, in eighths of a turn clockwise from up. */
+  aim?: number;
+  /** Automatic fire holds button 1: it is slower, and in a tank every shell costs a grenade. */
+  holdFire?: boolean;
 }
 
 export interface TouchGameMap {
@@ -74,6 +78,13 @@ export interface TouchGameMap {
   tapAttack?: boolean;
   /** An attack stops the player, so there is one in this many frames while they run. */
   runAttack?: number;
+  /**
+   * With `stick`: buttons 5 and 6 turn the gun apart from running. It follows the first
+   * finger, or a second one that slides; that one uses button 2 only as a tap.
+   */
+  aims?: boolean;
+  /** Credits for one coin of each player; 1 if not given. */
+  coinPays?: readonly number[];
 }
 
 type Reader = Pick<Core, "readMemory">;
@@ -543,6 +554,50 @@ const RYGAR: TouchGameMap = {
   },
 };
 
+/** Player 1's record in Guerrilla War, and how far player 2's is behind it. */
+const GUERRILLA = 0xe3bc;
+const GUERRILLA_SIZE = 0x64;
+
+/**
+ * Guerrilla War (`snk/snk.cpp`, set `gwar`), found by reading the program and by playing it.
+ * A player can join, and go on, with their own Start. The title and the countdown to continue
+ * are the same step, where player 1's Start is for one and player 2's for both.
+ */
+const GUERRILLA_WAR: TouchGameMap = {
+  // It has 400 lines, but the finger needs pixels as high as they are wide.
+  picture: { left: 0, right: 224, top: 0, bottom: 299 },
+  reach: { left: 0, right: 224, top: 0, bottom: 299 },
+  second: "to throw a grenade, or to get in or out of a tank",
+  pair: true,
+  coinPays: [1, 2],
+  doubleTap: true,
+  stick: 8,
+  aims: true,
+  read(core, slot) {
+    const record = GUERRILLA + slot * GUERRILLA_SIZE;
+    // Bit 3: a paid game; the demo has bit 1. Both, or bit 4, is a memory test.
+    const paid = (byte(core, 0xe3ad) & 0x1a) === 8;
+    // 0 on foot, 1 in a tank, 0xff not in the game.
+    const place = byte(core, record + 1);
+    const joined = paid && place !== 0xff;
+    // With this one. A player without any is writing a name, or about to leave.
+    const lives = byte(core, record + 0x30);
+    const playing = joined && lives !== 0;
+    // Two decimal digits.
+    const credits = byte(core, 0xe3aa);
+    return {
+      playing,
+      ship: null,
+      drives: playing,
+      credits: (credits >> 4) * 10 + (credits & 0xf),
+      // The dial has 12 clicks, but each one turns him by an eighth, on foot and in a tank.
+      aim: (byte(core, record + 0x17) >> 1) & 7,
+      ...(place === 1 ? { holdFire: true } : {}),
+      ...(joined && lives === 0 ? { naming: true } : {}),
+    };
+  },
+};
+
 /** Games that can be played by touch, by MAME driver. */
 export const TOUCH_GAMES: Readonly<Record<string, TouchGameMap>> = {
   raiden: RAIDEN,
@@ -556,4 +611,5 @@ export const TOUCH_GAMES: Readonly<Record<string, TouchGameMap>> = {
   tankfrce: TANK_FORCE,
   commando: COMMANDO,
   rygar: RYGAR,
+  gwar: GUERRILLA_WAR,
 };

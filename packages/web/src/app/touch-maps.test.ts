@@ -100,7 +100,7 @@ const playerOf =
   (map: TouchGameMap) =>
   (slot: number, memory: Record<number, number[]>, auto = false) => {
     const machine = core(memory);
-    const seen: { phase: TouchPhase; missing: number; firing: boolean | undefined }[] = [];
+    const seen: { phase: TouchPhase; credits: number; missing: number; firing?: boolean }[] = [];
     let frame = 0;
     let next: number | null = null;
     const controls = createGameControls(map, () => ({ sensitivity: 1, speed: 1 }));
@@ -112,10 +112,15 @@ const playerOf =
       nextFrame: () => next ?? frame,
       now: () => frame * 16,
       autoContinue: () => auto,
-      onChange: (phase, _credits, missing, firing) => seen.push({ phase, missing, firing }),
+      onChange: (phase, credits, missing, firing) =>
+        seen.push({ phase, credits, missing, ...(firing === undefined ? {} : { firing }) }),
     });
     const run = (frames: number): number[] =>
-      Array.from({ length: frames }, () => player.buttons(frame++, 0));
+      Array.from({ length: frames }, () => {
+        const mask = player.buttons(frame, 0);
+        frame += 1;
+        return mask;
+      });
     const count = (masks: number[], button: keyof typeof BUTTON_BITS): number =>
       masks.filter((mask) => mask & BUTTON_BITS[button]).length;
     const set = (addr: number, ...bytes: number[]): void =>
@@ -589,6 +594,124 @@ describe("touch game maps", () => {
           drives: false,
         });
       }
+    });
+  });
+
+  describe("Guerrilla War", () => {
+    const map = TOUCH_GAMES.gwar!;
+    const setup = playerOf(map);
+    /** Player 1 is on foot and player 2 is out. */
+    const FIGHT = { 0xe3ad: [0x88], 0xe3bd: [0], 0xe3ec: [3], 0xe421: [0xff] };
+    const both = { ...FIGHT, 0xe421: [0], 0xe450: [2] };
+    const { b1, b5, b6, right } = BUTTON_BITS;
+
+    it("reads each player's aim, on foot and in a tank, and the credits", () => {
+      const machine = core({ ...both, 0xe3aa: [0x12], 0xe3d3: [0xe], 0xe437: [6] });
+      expect(map.read(machine, 0)).toEqual({
+        playing: true, ship: null, drives: true, credits: 12, aim: 7,
+      });
+      expect(map.read(machine, 1).aim).toBe(3);
+      machine.ram.set(0xe3bd, 1);
+      expect(map.read(machine, 0)).toMatchObject({ playing: true, aim: 7, holdFire: true });
+    });
+
+    it("does not take the title, the countdown or the demo for a game", () => {
+      for (const step of [0, 0x20, 4, 6, 0x22, 0xa2]) {
+        const machine = core({ ...both, 0xe3ad: [step] });
+        for (const slot of [0, 1]) {
+          expect(map.read(machine, slot)).toMatchObject({ playing: false, drives: false });
+        }
+      }
+    });
+
+    it("does not take the memory test for a game", () => {
+      for (const byte of [0x55, 0xaa, 0xff]) {
+        const machine = core({ 0xe3aa: Array(200).fill(byte) });
+        expect(map.read(machine, 0)).toMatchObject({ playing: false, drives: false });
+      }
+    });
+
+    it("keeps the coin until the memory test is over", () => {
+      const g = setup(0, { 0xe3aa: [0xff] });
+      g.player.coin();
+      g.player.start();
+      expect(g.run(200).every((mask) => mask === 0)).toBe(true);
+      g.set(0xe3aa, 0);
+      expect(g.count(g.run(80), "coin")).toBeGreaterThan(0);
+      g.set(0xe3aa, 1);
+      expect(g.count(g.run(80), "start")).toBeGreaterThan(0);
+    });
+
+    it("turns the gun where he runs, and elsewhere with a second finger", () => {
+      const g = setup(0, FIGHT);
+      g.run(60);
+      g.controls.down(1, { x: 50, y: 250 }, 0);
+      g.controls.move(1, { x: 70, y: 250 });
+      expect(g.run(1)[0]! & (right | b5 | b6)).toBe(right | b6);
+      g.set(0xe3d3, 4);
+      g.run(5);
+      expect(g.run(1)[0]! & (right | b5 | b6)).toBe(right);
+      g.controls.down(2, { x: 150, y: 250 }, 0);
+      g.controls.move(2, { x: 150, y: 230 });
+      expect(g.run(1)[0]! & (right | b5 | b6)).toBe(right | b5);
+      expect(g.count(g.run(20), "b2")).toBe(0);
+    });
+
+    it("throws a grenade when a second finger taps, and runs on", () => {
+      const g = setup(0, FIGHT);
+      g.run(60);
+      g.controls.down(1, { x: 50, y: 250 }, 0);
+      g.controls.move(1, { x: 70, y: 250 });
+      g.controls.down(2, { x: 150, y: 250 }, 0);
+      expect(g.count(g.run(20), "b2")).toBe(0);
+      g.controls.up(2, 100);
+      const masks = g.run(20);
+      expect(g.count(masks, "b2")).toBe(4);
+      expect(g.count(masks, "right")).toBe(20);
+    });
+
+    it("taps to fire on foot, and holds the button in a tank", () => {
+      const g = setup(0, FIGHT);
+      g.run(60);
+      expect(g.count(g.run(40), "b1")).toBe(20);
+      g.set(0xe3bd, 1);
+      expect(g.count(g.run(40), "b1")).toBe(40);
+    });
+
+    it("writes the name after a high score, and pays only after that", () => {
+      const g = setup(0, FIGHT, true);
+      g.run(80);
+      g.set(0xe3ec, 0);
+      const typing = g.run(300);
+      expect(g.count(typing.slice(20), "b1")).toBe(140);
+      expect(g.count(typing, "coin") + g.count(typing, "start")).toBe(0);
+      g.set(0xe3bd, 0xff);
+      g.set(0xe3ad, 0x20);
+      const after = g.run(200);
+      // Button 1 would cut the countdown short.
+      expect(after.every((mask) => (mask & b1) === 0)).toBe(true);
+      expect(g.count(after, "coin")).toBeGreaterThan(0);
+    });
+
+    it("asks player 2 for one coin, which pays for both", () => {
+      const g = setup(1, {});
+      g.run(80);
+      expect(g.seen.at(-1)).toMatchObject({ missing: 1 });
+      g.player.coin();
+      g.run(5);
+      expect(g.seen.at(-1)).toMatchObject({ missing: 0, credits: 2 });
+      g.set(0xe3aa, 2);
+      g.run(80);
+      expect(g.seen.at(-1)).toMatchObject({ missing: 0, credits: 2 });
+      const one = setup(1, { 0xe3aa: [1] });
+      one.run(80);
+      expect(one.seen.at(-1)).toMatchObject({ missing: 1 });
+      // Player 1 plays, so player 2 pays for one.
+      for (const [addr, byte] of [[0xe3ad, 0x88], [0xe3ec, 3], [0xe421, 0xff]] as const) {
+        one.set(addr, byte);
+      }
+      one.run(5);
+      expect(one.seen.at(-1)).toMatchObject({ missing: 0 });
     });
   });
 });

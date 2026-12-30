@@ -441,6 +441,12 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   Docs: 02 ("Touch controls"). Depends: T75, T86.
   Test: `pnpm --filter @wma/e2e test:e2e touch-rygar` (real core and ROM, emulated phone). A bot with extra lives also
   played the real game through rounds 1 and 2 with this rhythm of attacks. Not run: a real phone.
+- [x] **T88 Guerrilla War with fingers on a phone** – alone, online and in stream play: drag and hold to run and aim,
+  slide a second finger to aim another way, tap with it for a grenade or a tank, and double tap to turn automatic fire off
+  and on. The last of the five games in `docs/superpowers/specs/2026-12-29-one-finger-touch-design.md`. No core was
+  rebuilt: both players' aim is in work RAM.
+  Docs: 02 ("Touch controls"). Depends: T63, T87.
+  Test: `pnpm --filter @wma/e2e test:e2e touch-gwar` (real core and ROM, emulated phone). Not run: a real phone.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is
