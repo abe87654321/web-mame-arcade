@@ -43,6 +43,9 @@ same game. Watchers follow a match live by replaying those same inputs.
   start.
 - **Verified scores (in development).** The server will replay each match in native MAME before a
   score reaches the leaderboard.
+- **Six languages.** 中文 (the default), 日本語, Deutsch, Français, Español and العربية, switched on
+  the home page and remembered per browser. Arabic reads right-to-left while the game picture stays
+  left-to-right, and games keep their era names (兵蜂, 戦場の狼, 赤色要塞, ...).
 
 ## What's new
 
@@ -244,6 +247,16 @@ progress. Stream play works differently: only the host runs MAME, and the others
 CI runs lint, type checks and unit tests on every push and pull request. Work is organised as small
 tasks, one branch each. Read [DEVELOPMENT.md](DEVELOPMENT.md) for the workflow and
 [AGENTS.md](AGENTS.md) for the coding rules.
+
+### Languages
+
+The interface lives in [`packages/web/src/i18n/`](packages/web/src/i18n): `en.ts` holds the full key
+set, and every other language is a dictionary file with exactly the same keys — a missing one is a
+compile error, so `pnpm typecheck` is the translation gate. To add a language, write a new
+dictionary file, register it in `DICTS` in [`index.ts`](packages/web/src/i18n/index.ts), and add its
+code to `LOCALES` (and `LOCALE_LABELS`) in [`types.ts`](packages/web/src/i18n/types.ts). Per-game
+names and genres sit next to the dictionary (`zhGames`, `jaGames`, ...); a game the locale does not
+know keeps its English name.
 
 ## Documentation
 
