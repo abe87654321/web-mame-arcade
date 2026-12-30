@@ -5,7 +5,8 @@
  *
  * Needs the built cores and the ROMs (both gitignored); a game without them is
  * skipped, as in CI. Run: pnpm --filter @wma/e2e test:e2e touch-stream.e2e.ts
- * Tank Force is driven, not flown, and has its own tests in touch-tank.e2e.ts.
+ * Tank Force and Commando have a stick, and their own tests in touch-tank.e2e.ts and
+ * touch-commando.e2e.ts.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";

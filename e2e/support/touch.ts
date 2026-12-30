@@ -10,6 +10,8 @@ interface State {
   playing: boolean;
   ship: { x: number; y: number } | null;
   credits: number;
+  /** In a game with a stick, in place of the ship. */
+  drives?: boolean;
 }
 
 /**

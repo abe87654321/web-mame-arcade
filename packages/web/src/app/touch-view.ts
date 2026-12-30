@@ -1,4 +1,5 @@
 import type { Bounds, Point, TouchSettings } from "../input/touch";
+import type { StickWays } from "../input/touch-actions";
 import type { TouchPhase } from "./touch-game";
 import type { StorageLike } from "../input/remap";
 
@@ -30,7 +31,7 @@ export interface TouchViewOptions {
   /** A double tap turns automatic fire off and on, and a tap does not move the ship. */
   doubleTap?: boolean;
   /** The finger is a stick: it holds a direction, and there is no speed to set. */
-  fourWay?: boolean;
+  stick?: StickWays;
   /** The game's enemies can be slower than its player. */
   slowEnemies?: boolean;
   onDown: (id: number, at: Point, time: number) => void;
@@ -131,8 +132,8 @@ export function createTouchScreen(
       hint,
       "span",
       "",
-      (options.fourWay
-        ? "Drag and hold to drive."
+      (options.stick
+        ? `Drag and hold to ${options.stick === 4 ? "drive" : "run"}.`
         : `Drag ${options.doubleTap ? "" : "or tap "}to move.`) +
         (options.second ? ` Press with a second finger ${options.second}.` : "") +
         (options.doubleTap ? " Double-tap to turn automatic fire off or on." : ""),
@@ -170,7 +171,7 @@ export function createTouchScreen(
 
     for (const name of SLIDERS) {
       if (name === "enemySpeed" && (options.online || !options.slowEnemies)) continue;
-      if (name === "speed" && options.fourWay) continue;
+      if (name === "speed" && options.stick) continue;
       const { label, min, max, step } = RANGES[name];
       const row = add(panel, "label", "");
       add(row, "span", "", label);

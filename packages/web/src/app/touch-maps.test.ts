@@ -81,6 +81,12 @@ const GAMES = {
     state: { playing: true, ship: null, drives: true, credits: 3 },
     over: 0x2fc277,
   },
+  commando: {
+    slot: 1,
+    memory: { 0xe000: [3, 4], 0xe019: [3], 0xe030: [0x12], 0xe100: [0xff] },
+    state: { playing: true, ship: null, drives: true, credits: 12 },
+    over: 0xe000,
+  },
 } as const;
 
 /** Plays one seat of a match of this game, whose memory a test sets. */
@@ -360,6 +366,90 @@ describe("touch game maps", () => {
       for (const step of [0xe, 2, 0xc, 0xa]) {
         const machine = core({ ...ROUND, 0x2fc277: [step, 0xa] });
         expect(TOUCH_GAMES.tankfrce!.read(machine, 1)).toMatchObject({ playing: false });
+      }
+    });
+  });
+
+  describe("Commando", () => {
+    const setup = playerOf(TOUCH_GAMES.commando!);
+    /** Player 1's turn. */
+    const FIGHT = { 0xe000: [3, 4], 0xe019: [0], 0xe030: [0], 0xe100: [0xff] };
+
+    it("runs in eight directions and throws a grenade without stopping", () => {
+      const g = setup(0, FIGHT);
+      g.run(60);
+      g.controls.down(1, { x: 100, y: 200 }, 0);
+      g.controls.move(1, { x: 109, y: 191 });
+      const masks = g.run(40);
+      expect(g.count(masks, "up")).toBe(40);
+      expect(g.count(masks, "right")).toBe(40);
+      expect(g.count(masks, "b1")).toBe(20);
+      expect(g.count(masks, "b2")).toBe(0);
+      g.controls.down(2, { x: 200, y: 200 }, 0);
+      const both = g.run(40);
+      expect(g.count(both, "up")).toBe(40);
+      expect(g.count(both, "b2")).toBe(4);
+    });
+
+    it("presses nothing in the partner's turn, and plays on in its own", () => {
+      const g = setup(1, FIGHT);
+      g.run(60);
+      g.controls.down(1, { x: 100, y: 200 }, 0);
+      g.controls.move(1, { x: 100, y: 190 });
+      g.controls.down(2, { x: 200, y: 200 }, 0);
+      expect(g.run(60).every((mask) => mask === 0)).toBe(true);
+      expect(g.seen.at(-1)!.phase).toBe("playing");
+      g.set(0xe019, 1);
+      const mine = g.run(20);
+      expect(g.count(mine, "up")).toBe(20);
+      // The grenade was not saved up for later.
+      expect(g.count(mine, "b2")).toBe(0);
+    });
+
+    it("presses nothing while he falls, or between two areas", () => {
+      const g = setup(0, FIGHT);
+      g.run(60);
+      g.set(0xe100, 0x3f);
+      expect(g.run(40).every((mask) => mask === 0)).toBe(true);
+      g.set(0xe100, 0xff);
+      for (const step of [1, 2, 5, 6, 7, 8]) {
+        g.set(0xe001, step);
+        expect(g.run(40).every((mask) => mask === 0)).toBe(true);
+        expect(g.seen.at(-1)!.phase).toBe("playing");
+      }
+    });
+
+    it("types the name after a high score, but not the partner's", () => {
+      const naming = { ...FIGHT, 0xe001: [9] };
+      const mine = setup(0, naming);
+      mine.run(60);
+      expect(mine.count(mine.run(40), "b1")).toBe(20);
+      const other = setup(1, naming);
+      other.run(60);
+      expect(other.run(40).every((mask) => mask === 0)).toBe(true);
+    });
+
+    it("goes on for both with player 2's two coins, and never with player 1's one", () => {
+      const lost = (slot: number) => {
+        const g = setup(slot, FIGHT, true);
+        g.run(80);
+        g.set(0xe000, 1, 0);
+        return g;
+      };
+      const two = lost(1);
+      for (const credits of [1, 2]) {
+        // The first coin also waits until the lost game has been seen.
+        expect(two.count(two.run(credits === 1 ? 105 : 25), "coin")).toBeGreaterThan(0);
+        two.set(0xe030, credits);
+      }
+      expect(two.count(two.run(100), "start")).toBeGreaterThan(0);
+      expect(lost(0).run(300).every((mask) => mask === 0)).toBe(true);
+    });
+
+    it("does not take the title screen or the demo for a game", () => {
+      for (const step of [0, 1, 2, 4]) {
+        const machine = core({ ...FIGHT, 0xe000: [step, 4] });
+        expect(TOUCH_GAMES.commando!.read(machine, 0)).toMatchObject({ playing: false, drives: false });
       }
     });
   });

@@ -87,6 +87,7 @@
   },
   {
     "driver": "commando",
+    "controls": "phone",
     "title": "Commando",
     "genre": "Run and gun",
     "art": "soldier",

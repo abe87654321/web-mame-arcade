@@ -1,5 +1,6 @@
 import type { Core } from "../core/types";
 import type { Bounds, Point } from "../input/touch";
+import type { StickWays } from "../input/touch-actions";
 import type { PlayerMemory } from "./enemy-hold";
 
 /**
@@ -26,7 +27,7 @@ export interface TouchGameState {
   naming?: boolean;
   /** This player lost the last life, and Start takes one of the partner's. */
   asks?: boolean;
-  /** With `fourWay`, in place of `ship`: this player's tank is on the field. */
+  /** With `stick`, in place of `ship`: this player's tank or soldier is on the field. */
   drives?: boolean;
 }
 
@@ -58,10 +59,10 @@ export interface TouchGameMap {
    */
   doubleTap?: boolean;
   /**
-   * With `doubleTap`: the finger is a stick with four directions, not a place to go
-   * to, and `read` needs no `ship`.
+   * With `doubleTap`: the finger is a stick with this many directions, not a place to
+   * go to, and `read` needs no `ship`.
    */
-  fourWay?: boolean;
+  stick?: StickWays;
 }
 
 type Reader = Pick<Core, "readMemory">;
@@ -441,7 +442,7 @@ const TANK_FORCE: TouchGameMap = {
   reach: { left: 0, right: 288, top: 0, bottom: 224 },
   aspect: 4 / 3,
   doubleTap: true,
-  fourWay: true,
+  stick: 4,
   read(core, slot) {
     const at = (addr: number): number => core.readMemory!(":c117", "program", addr, 1)[0]!;
     // 4 a round, 6 its results, 8 the map before the next one, 0x10 the results when all
@@ -460,6 +461,37 @@ const TANK_FORCE: TouchGameMap = {
   },
 };
 
+/**
+ * Commando (`capcom/commando.cpp`, set `commando`), found by playing it and by reading the
+ * program. Two players take turns, and each of them plays with their own buttons.
+ */
+const COMMANDO: TouchGameMap = {
+  picture: { left: 0, right: 224, top: 0, bottom: 256 },
+  reach: { left: 0, right: 224, top: 0, bottom: 256 },
+  second: "to throw a grenade up the screen",
+  turns: true,
+  doubleTap: true,
+  stick: 8,
+  read(core, slot) {
+    // 1 the title and the high scores, 2 the title with a credit, 3 a paid game.
+    const playing = byte(core, 0xe000) === 3;
+    // 4 is the fighting. The others: a life begins, an area is cleared, 8 the end, 9 a name.
+    const step = byte(core, 0xe001);
+    // Counts the turns; its lowest bit is the player.
+    const mine = playing && (byte(core, 0xe019) & 1) === slot;
+    // Two decimal digits.
+    const credits = byte(core, 0xe030);
+    return {
+      playing,
+      ship: null,
+      // 0xff the soldier runs, less while he falls.
+      drives: mine && step === 4 && byte(core, 0xe100) === 0xff,
+      credits: (credits >> 4) * 10 + (credits & 0xf),
+      ...(mine && step === 9 ? { naming: true } : {}),
+    };
+  },
+};
+
 /** Games that can be played by touch, by MAME driver. */
 export const TOUCH_GAMES: Readonly<Record<string, TouchGameMap>> = {
   raiden: RAIDEN,
@@ -471,4 +503,5 @@ export const TOUCH_GAMES: Readonly<Record<string, TouchGameMap>> = {
   gridlee: GRIDLEE,
   twinbee: TWINBEE,
   tankfrce: TANK_FORCE,
+  commando: COMMANDO,
 };

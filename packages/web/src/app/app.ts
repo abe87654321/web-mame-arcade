@@ -585,7 +585,7 @@ export function createApp(deps: AppDeps): AppController {
         online: true,
         ...(map.second ? { second: map.second } : {}),
         ...(map.doubleTap ? { doubleTap: true } : {}),
-        ...(map.fourWay ? { fourWay: true } : {}),
+        ...(map.stick ? { stick: map.stick } : {}),
         onPause: (on) => {
           configOpen = on;
           placePanel();
@@ -1214,7 +1214,7 @@ export function createApp(deps: AppDeps): AppController {
             slowEnemies: touchMap.player !== undefined,
             ...(touchMap.second ? { second: touchMap.second } : {}),
             ...(touchMap.doubleTap ? { doubleTap: true } : {}),
-            ...(touchMap.fourWay ? { fourWay: true } : {}),
+            ...(touchMap.stick ? { stick: touchMap.stick } : {}),
             onDown: (id, at, time) => controls.down(id, at, time),
             onMove: (id, at) => controls.move(id, at),
             onUp: (id, time, cancelled) => controls.up(id, time, cancelled),

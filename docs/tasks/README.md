@@ -427,6 +427,13 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   Docs: 02 ("Touch controls"). Depends: T84.
   Test: `pnpm --filter @wma/e2e test:e2e touch-tank` (real core and ROM, emulated phone). Not run: a real phone, and
   more than the first round and the start of the second.
+- [x] **T86 Commando with fingers on a phone** – alone, online and in stream play: drag and hold to run in eight
+  directions, a second finger throws a grenade without stopping him, a double tap turns automatic fire off and on. It
+  types the name after a high score by itself. The third of the five games in
+  `docs/superpowers/specs/2026-12-29-one-finger-touch-design.md`. No core was rebuilt.
+  Docs: 02 ("Touch controls"). Depends: T75, T85.
+  Test: `pnpm --filter @wma/e2e test:e2e touch-commando` (real core and ROM, emulated phone). A bot also played the real
+  game through area 1 into area 2, and to a high score. Not run: a real phone.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

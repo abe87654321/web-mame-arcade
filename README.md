@@ -28,7 +28,7 @@ same game. Watchers follow a match live by replaying those same inputs.
 
 - **Play in the browser.** The emulator and the game run on the player's own machine, with keyboard
   and gamepad support and remappable controls.
-- **Play on a phone.** Eight shooting games and Tank Force are steered with your fingers, alone or online. A phone and
+- **Play on a phone.** Eight shooting games, Tank Force and Commando are steered with your fingers, alone or online. A phone and
   a computer can play together.
 - **Lobby.** One page with every game, the open rooms, a player or watcher choice, and scoreboards.
 - **Play online.** Inputs travel directly between browsers over WebRTC. Matches run in lockstep, or
@@ -48,7 +48,7 @@ same game. Watchers follow a match live by replaying those same inputs.
 
 December 2026:
 
-- **Finger controls** for eight shooting games and Tank Force on phones and tablets, with a Config menu.
+- **Finger controls** for eight shooting games, Tank Force and Commando on phones and tablets, with a Config menu.
 - **Games lobby** with accounts, open rooms, scoreboards and optional pictures of the real games.
 - **Two more online games:** Twin Cobra and Guerrilla War. All 12 games can now be played online.
 - **Stream play**, with watchers and the PyroWave picture.
@@ -67,7 +67,7 @@ The project is under active development and has no production release yet.
 | Area | Status |
 | --- | --- |
 | Solo play, online play, stream play, spectating and replays | Implemented |
-| Finger controls on phones and tablets | Implemented for nine games |
+| Finger controls on phones and tablets | Implemented for ten games |
 | Accounts, game catalogue and leaderboard API | Implemented |
 | Score verification | In progress: the native replay step does not work yet (T48) |
 | Production deployment | Planned (T42) |
@@ -78,7 +78,7 @@ Task numbers refer to the [task list](docs/tasks/README.md).
 
 | Game | Driver | Online play | Finger controls |
 | --- | --- | --- | --- |
-| Commando | `commando` | Lockstep | No |
+| Commando | `commando` | Lockstep | Yes |
 | Gemini Wing | `geminij` | Lockstep | Yes |
 | Gridlee | `gridlee` | Lockstep | Yes |
 | Guerrilla War | `gwar` | Lockstep | No |
@@ -180,6 +180,8 @@ alone, online and in stream play:
   stopping it, and a **double tap** turns automatic fire off and on, so that you can keep a bell's color.
 - **Tank Force** is driven: drag and hold to go up, down, left or right, and lift the finger to stop. A
   **double tap** turns automatic fire off and on. There is one button, so a second finger does nothing.
+- **Commando** runs the same way in eight directions, and a second finger throws a grenade up the screen without
+  stopping him. Two players take turns: player 2 puts in two coins and presses Start.
 - **Config** opens a menu with Coin, Start, finger sensitivity, top speed and auto continue. When you play
   Raiden, Raiden II, Twin Cobra or Gemini Wing alone, it can also slow the enemies.
 

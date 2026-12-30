@@ -18,46 +18,58 @@ import {
  * automatic fire off and on. A tap does not move the ship, so none of these wait
  * to see whether another tap follows. Like `touch.ts`: no DOM and no clock.
  *
- * In a game that is driven, not flown (T85), the first finger is a stick instead: it
- * holds the direction from where it landed, so nobody has to know where the tank is.
+ * In a game where a tank drives (T85) or a soldier runs (T86), the first finger is a stick
+ * instead: it holds the direction from where it landed, so nobody has to know where they are.
  */
 
 /** The second tap of a double tap comes this soon after the first one. */
 export const DOUBLE_TAP_MS = 300;
 
-/** The stick's middle follows a finger that is further away, so turning takes little travel. */
-export const STICK_REACH = 12;
-/** A finger must be this much further along the other axis to turn: about 5 degrees. */
-const TURN = 1.2;
+/** How many directions a stick has. */
+export type StickWays = 4 | 8;
 
-/** A stick with four directions under a finger, which `at` moves. */
-function createFourWay(sensitivity: () => number) {
+/**
+ * The stick's middle follows a finger that is further away than this, in game pixels, so
+ * turning takes little travel. Eight directions need more room to tell them apart.
+ */
+export const STICK_REACH: Readonly<Record<StickWays, number>> = { 4: 12, 8: 16 };
+/** A finger must be this many degrees past the border between two directions to turn. */
+const TURN = 5;
+
+const { up: UP, down: DOWN, left: LEFT, right: RIGHT } = BUTTON_BITS;
+/** Clockwise from the right, as angles on a screen go. */
+const ROUND = [RIGHT, RIGHT | DOWN, DOWN, DOWN | LEFT, LEFT, LEFT | UP, UP, UP | RIGHT];
+
+/** A stick under a finger, which `at` moves. */
+function createFingerStick(ways: StickWays, sensitivity: () => number) {
+  const reach = STICK_REACH[ways];
+  /** Degrees from one direction to the next. */
+  const apart = 360 / ways;
   let middle: Point | null = null;
-  let held = 0;
-  const sideways = BUTTON_BITS.left | BUTTON_BITS.right;
+  /** The direction it holds, counted clockwise from the right. */
+  let held: number | null = null;
   return {
     down(at: Point | null): void {
       middle = at && { ...at };
-      held = 0;
+      held = null;
     },
-    held: () => held,
+    held: (): number => (held === null ? 0 : ROUND[held * (8 / ways)]!),
     at(at: Point): void {
       if (!middle) return;
       const dx = (at.x - middle.x) * sensitivity();
       const dy = (at.y - middle.y) * sensitivity();
       const far = Math.hypot(dx, dy);
       // It lets go closer to the middle than it takes hold, or it would flutter there.
-      if (far <= (held ? SLOP / 2 : SLOP)) {
-        held = 0;
+      if (far <= (held === null ? SLOP : SLOP / 2)) {
+        held = null;
         return;
       }
-      const favor = held === 0 ? 1 : held & sideways ? TURN : 1 / TURN;
-      held =
-        Math.abs(dx) * favor >= Math.abs(dy)
-          ? dx < 0 ? BUTTON_BITS.left : BUTTON_BITS.right
-          : dy < 0 ? BUTTON_BITS.up : BUTTON_BITS.down;
-      if (far <= STICK_REACH) return;
-      const over = (far - STICK_REACH) / far;
+      const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+      // How far the finger is from the direction held, the short way round.
+      const off = held === null ? 360 : Math.abs(((angle - held * apart + 540) % 360) - 180);
+      if (off > apart / 2 + TURN) held = (Math.round(angle / apart) + ways) % ways;
+      if (far <= reach) return;
+      const over = (far - reach) / far;
       middle = { x: middle.x + (at.x - middle.x) * over, y: middle.y + (at.y - middle.y) * over };
     },
   };
@@ -82,12 +94,14 @@ export function createActionControls(options: {
   settings: () => TouchSettings;
   near?: number;
   slowStick?: boolean;
-  /** The first finger is a stick with four directions. */
-  fourWay?: boolean;
+  /** The first finger is a stick with this many directions. */
+  stick?: StickWays;
 }): TouchControls & { firing(): boolean } {
   const { reach, settings } = options;
-  const stick = createStick(options);
-  const fourWay = options.fourWay ? createFourWay(() => settings().sensitivity) : null;
+  const fly = createStick(options);
+  const stick = options.stick
+    ? createFingerStick(options.stick, () => settings().sensitivity)
+    : null;
   /** The finger that steers. When it lifts, the second one does not take over. */
   let first: First | null = null;
   let second: number | null = null;
@@ -113,7 +127,7 @@ export function createActionControls(options: {
         const pull = { from: at, ship: null, slop: SLOP };
         first = { id, at, since: time, pull, canTap: true, again, lift: true };
         tapped = null;
-        fourWay?.down(at);
+        stick?.down(at);
       } else if (second === null) {
         second = id;
         first.canTap = false;
@@ -123,7 +137,7 @@ export function createActionControls(options: {
     move(id, at) {
       if (first?.id !== id) return;
       first.at = at;
-      fourWay?.at(at);
+      stick?.at(at);
       const { from } = first.pull;
       if (Math.hypot(at.x - from.x, at.y - from.y) > SLOP) first.canTap = false;
     },
@@ -138,10 +152,10 @@ export function createActionControls(options: {
       // A flick can be over before a frame has seen it.
       if (!cancelled && lastShip) follow(lastShip);
       first = null;
-      fourWay?.down(null);
+      stick?.down(null);
     },
     steer(ship, _time, _ground, step) {
-      if (fourWay) return fourWay.held();
+      if (stick) return stick.held();
       lastShip = ship;
       if (!ship) {
         target = null;
@@ -153,7 +167,7 @@ export function createActionControls(options: {
       }
       follow(ship);
       if (!target) return 0;
-      const held = stick(ship, target, step);
+      const held = fly(ship, target, step);
       if (held === null) target = null;
       return held ?? 0;
     },
