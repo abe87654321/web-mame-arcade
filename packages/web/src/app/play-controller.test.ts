@@ -5,6 +5,7 @@ import type { GameEntry } from "../catalogue";
 import type { GamepadsProvider } from "../input/gamepad";
 import type { KeyboardTarget } from "../input/keyboard";
 import type { UiDocument, UiElement } from "../ui/view";
+import { createAutofireState } from "../input/autofire";
 import {
   createPlayController,
   type FrameScheduler,
@@ -172,6 +173,51 @@ describe("createPlayController", () => {
 
     expect(lockstep.tick).toHaveBeenCalledWith(BUTTON_BITS.b1, [BUTTON_BITS.b1, 0, 0, 0]);
     expect(core.step).not.toHaveBeenCalled();
+  });
+
+  it("toggles slot 0 on a ControlLeft edge and taps b1 into the mask", () => {
+    const scheduler = fakeScheduler();
+    const keyboard = fakeKeyboard();
+    // Plain rhythm (no gate) so the taps are visible without any core read.
+    const autofire = createAutofireState({ managed: [] });
+    const controller = createPlayController({
+      core: fakeCore(),
+      entry,
+      document: fakeDoc(),
+      scheduler,
+      keyboard,
+      gamepads: fakeGamepads(),
+      autofire,
+    });
+
+    keyboard.fire("keydown", {
+      code: "ControlLeft",
+      preventDefault: vi.fn(),
+    });
+    expect(autofire.isOn(0)).toBe(true);
+    // The OS auto-repeat of the same key must not flip it back.
+    keyboard.fire("keydown", {
+      code: "ControlLeft",
+      repeat: true,
+      preventDefault: vi.fn(),
+    });
+    expect(autofire.isOn(0)).toBe(true);
+
+    // One sample tick per frame: the tap rhythm lands in slot 0's mask.
+    scheduler.runNext();
+    expect(controller.inputs()).toEqual([BUTTON_BITS.b1, 0, 0, 0]);
+    scheduler.runNext();
+    expect(controller.inputs()).toEqual([BUTTON_BITS.b1, 0, 0, 0]);
+    scheduler.runNext();
+    expect(controller.inputs()).toEqual([0, 0, 0, 0]);
+    scheduler.runNext();
+    expect(controller.inputs()).toEqual([0, 0, 0, 0]);
+
+    // keyup never toggles.
+    keyboard.fire("keyup", { code: "ControlLeft" });
+    scheduler.runNext();
+    expect(autofire.isOn(0)).toBe(true);
+    controller.destroy();
   });
 
   it("stops the loop and detaches listeners on destroy", () => {

@@ -13,6 +13,7 @@ import {
   type KeyState,
   type KeyboardTarget,
 } from "../input/keyboard";
+import type { AutofireState } from "../input/autofire";
 import { createSampleState, sampleFrameInputs } from "../input/sample";
 import type { UiDocument, UiElement } from "../ui/view";
 
@@ -63,6 +64,11 @@ export interface PlayDeps {
    * absent (tests), the controller creates one.
    */
   screen?: UiElement;
+  /**
+   * The page's auto-fire state (left Ctrl / the pad's X). Absent in touch
+   * mode, where the finger controls own auto-fire.
+   */
+  autofire?: AutofireState;
   /** Status line sink (boot/errors). */
   onStatus?: (text: string) => void;
 }
@@ -98,8 +104,14 @@ export function createPlayController(deps: PlayDeps): PlayController {
   screen.className = "screen";
 
   const keys: KeyState = createKeyState();
+  const autofire = deps.autofire;
   const detachKeys = attachKeyboard(deps.keyboard, keys, {
     preventDefaultFor: boundKeyCodes(config),
+    // Left Ctrl toggles the keyboard player's auto-fire; the key is never
+    // preventDefault'd, so the browser's Ctrl shortcuts keep working.
+    ...(autofire
+      ? { onKeyEdge: (code: string) => autofire.keyToggle(code) }
+      : {}),
   });
   const sampleState = createSampleState();
 
@@ -109,7 +121,7 @@ export function createPlayController(deps: PlayDeps): PlayController {
 
   const tick = (): void => {
     if (!running) return;
-    current = sampleFrameInputs(getConfig(), keys, deps.gamepads.getGamepads(), sampleState);
+    current = sampleFrameInputs(getConfig(), keys, deps.gamepads.getGamepads(), sampleState, undefined, autofire);
     deps.onInputs?.(current);
     // Netplay: this browser's own controls come from the local slot-0 config;
     // the lockstep attributes them to our room slot.
