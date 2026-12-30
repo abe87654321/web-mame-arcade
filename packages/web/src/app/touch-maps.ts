@@ -29,6 +29,13 @@ export interface TouchGameState {
   asks?: boolean;
   /** With `stick`, in place of `ship`: this player's tank or soldier is on the field. */
   drives?: boolean;
+  /** With `runAttack`: he stands on the ground, where an attack stops him. */
+  grounded?: boolean;
+  /**
+   * The last life is lost and the game counts down, until this player pays one coin and
+   * presses their own Start. Not `playing` meanwhile.
+   */
+  offers?: boolean;
 }
 
 export interface TouchGameMap {
@@ -63,6 +70,10 @@ export interface TouchGameMap {
    * go to, and `read` needs no `ship`.
    */
   stick?: StickWays;
+  /** With `doubleTap`: button 1 is an attack, and a tap makes one while automatic fire is off. */
+  tapAttack?: boolean;
+  /** An attack stops the player, so there is one in this many frames while they run. */
+  runAttack?: number;
 }
 
 type Reader = Pick<Core, "readMemory">;
@@ -492,6 +503,46 @@ const COMMANDO: TouchGameMap = {
   },
 };
 
+/** "CONT", as the game writes it over the picture while it counts down. */
+const CONT = [0x43, 0x4f, 0x4e, 0x54];
+
+/**
+ * Rygar (`tecmo/tecmo.cpp`, set `rygar`), found by reading the program and by playing it.
+ * Two players take turns, and each of them plays with their own buttons.
+ */
+const RYGAR: TouchGameMap = {
+  picture: { left: 0, right: 256, top: 0, bottom: 224 },
+  reach: { left: 0, right: 256, top: 0, bottom: 224 },
+  aspect: 4 / 3,
+  second: "to jump",
+  turns: true,
+  doubleTap: true,
+  stick: 8,
+  tapAttack: true,
+  runAttack: 32,
+  read(core, slot) {
+    // Bit 0 a game or the demo runs, and 0x20 in the other one says that it is the demo.
+    const running = (byte(core, 0xc029) & 1) !== 0 && (byte(core, 0xc02e) & 0x20) === 0;
+    // The record of the player whose turn it is; bit 2 of its first byte: out of the game.
+    const own = slot === 0 ? 0xc09e : 0xc18e;
+    const mine = running && word(core, 0xc030) === own;
+    const out = (byte(core, own) & 4) !== 0;
+    const offers = mine && !out && bytes(core, 0xd14c, 4).every((char, i) => char === CONT[i]);
+    // Bit 0 of the second byte: in the air. Bit 2 of the fourth: on the field.
+    const body = bytes(core, slot === 0 ? 0xc0ce : 0xc1be, 4);
+    return {
+      playing: running && !offers,
+      ship: null,
+      drives: mine && !out && !offers && (body[3]! & 4) !== 0,
+      credits: byte(core, 0xc03a),
+      grounded: (body[1]! & 1) === 0,
+      ...(offers ? { offers } : {}),
+      // The end of the game, and then the name after a high score.
+      ...(mine && out ? { naming: true } : {}),
+    };
+  },
+};
+
 /** Games that can be played by touch, by MAME driver. */
 export const TOUCH_GAMES: Readonly<Record<string, TouchGameMap>> = {
   raiden: RAIDEN,
@@ -504,4 +555,5 @@ export const TOUCH_GAMES: Readonly<Record<string, TouchGameMap>> = {
   twinbee: TWINBEE,
   tankfrce: TANK_FORCE,
   commando: COMMANDO,
+  rygar: RYGAR,
 };

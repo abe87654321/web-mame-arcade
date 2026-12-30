@@ -142,7 +142,7 @@ the check.
 
 ## Touch controls (T76)
 A game with `controls: "phone"` in the catalogue (Raiden, Raiden II, Twin Cobra, Jackal, Gemini
-Wing, Tiger-Heli, Gridlee, TwinBee, Tank Force, Commando) opens the touch page when the device's main pointer is a
+Wing, Tiger-Heli, Gridlee, TwinBee, Tank Force, Commando, Rygar) opens the touch page when the device's main pointer is a
 finger, alone and in an online match. A computer keeps the usual controls, so the two can play together. The core and
 ROM are the same.
 - `input/touch.ts` turns fingers into directions and bombs: drag moves the ship by the distance the finger moves, a
@@ -198,6 +198,14 @@ ROM are the same.
   player's own buttons (T75). No button is pressed in the partner's turn, while the soldier falls, or between two areas.
 - In Commando a cleared area, the end of the game and the name after a high score are steps of a paid game. The name is
   shot letter by letter, for up to a minute; the controls tap button 1 through it, for the player whose name it is.
+- Rygar (T87) sets `stick: 8` too, and a second finger jumps. An attack on the ground stops him for 12 frames, so quick
+  tapping would leave him a sixth of his speed. `runAttack` makes it one attack in 32 frames while the stick points to a
+  side and he is on the ground; standing, crouching and in the air it is quick tapping. A jump wins over an attack in
+  the same frame, and ends one that is running. `tapAttack` lets a tap attack once while automatic fire is off.
+- Rygar's two players take turns (`turns`), but after the last life the game counts down for that player alone, who goes
+  on with one coin and their own Start. `offers` says so: it is not `playing`, and auto continue works there for player 1
+  too. Nothing is pressed meanwhile, because buttons 1 and 2 together skip the countdown. From round 21 on the game
+  offers no more. The name after a high score takes up to 90 seconds, and button 1 is tapped through it.
 - A game that starts up fills its memory with test patterns. The controls wait until its credits stand still.
 
 ## Browser wrapper (`web/src/core/`)

@@ -121,6 +121,7 @@
   },
   {
     "driver": "rygar",
+    "controls": "phone",
     "title": "Rygar",
     "genre": "Action platformer",
     "art": "shield",
