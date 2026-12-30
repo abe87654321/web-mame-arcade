@@ -38,6 +38,12 @@
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
+/* The game picture never mirrors with the document direction: the page is
+   right-to-left in Arabic, the game stays left-to-right. */
+canvas,
+.screen-art {
+  direction: ltr;
+}
 
 .topbar {
   display: flex;
@@ -260,7 +266,7 @@
 .badge {
   position: absolute;
   top: 10px;
-  right: 10px;
+  inset-inline-end: 10px;
   padding: 2px 8px;
   color: #ffffff;
   background: var(--success-edge);
@@ -354,7 +360,7 @@
   display: inline-block;
   width: 9px;
   height: 9px;
-  margin-right: 7px;
+  margin-inline-end: 7px;
   border-radius: 50%;
   background: var(--warn);
 }
@@ -409,7 +415,7 @@
 }
 .no-score {
   max-width: 9em;
-  text-align: right;
+  text-align: end;
 }
 .board-list li {
   display: grid;

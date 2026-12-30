@@ -13,7 +13,7 @@ import {
   localizedGames,
   type GameLobbyState,
 } from "./arcade-view";
-import { translate, type Locale } from "../i18n";
+import { gameName, translate, type Locale } from "../i18n";
 
 /** English throughout: these tests pin the base dictionary's wording. */
 const t = translate("en");
@@ -191,5 +191,17 @@ describe("Chinese (zh) game names and the language switcher", () => {
     expect(buttons[1]?.attrs?.["aria-pressed"]).toBe("false");
     buttons[1]?.onClick?.();
     expect(onLocale).toHaveBeenCalledWith("ja");
+  });
+});
+
+describe("Japanese (ja) game names and Arabic (ar) labels", () => {
+  it("uses the Japanese original for TwinBee and keeps gridlee in English", () => {
+    expect(gameName("twinbee", "ja", "TwinBee")).toBe("兵蜂");
+    expect(gameName("gridlee", "ja", "Gridlee")).toBe("Gridlee");
+  });
+
+  it("renders the game grid's labels in Arabic", () => {
+    const tree = buildGames([game], [], translate("ar"));
+    expect(text(tree)).toContain("الألعاب");
   });
 });

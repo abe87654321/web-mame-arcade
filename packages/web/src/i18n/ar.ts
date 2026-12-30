@@ -1,8 +1,240 @@
 import type { Dictionary, GameNames } from "./types";
-import { en } from "./en";
 
-// Placeholder until the Arabic (ar) translation is filled in.
-export const ar: Dictionary = { ...en };
+/**
+ * العربية. Key set is the English base's; a missing key is a compile error.
+ * Arabic is the only right-to-left locale; `applyLocaleToDoc` flips the
+ * document direction and the views keep the game picture LTR.
+ */
+export const ar: Dictionary = {
+  // App shell + status (app.ts, main.ts)
+  "app.title": "قاعة Web MAME",
+  "topbar.signOut": "تسجيل الخروج",
+  "status.loading": "جارٍ التحميل...",
+  "status.loadingGame": "جارٍ تحميل {title}...",
+  "status.watching": "تشاهد {title}",
+  "status.connectingRoom": "جارٍ الاتصال بالغرفة...",
+  "status.loadingReplay": "جارٍ تحميل إعادة {title}...",
+  "status.replaying": "إعادة {title}",
+  "status.failedLoad": "فشل تحميل {title}: {error}",
+  "status.signInToEnter": "سجّل الدخول للدخول إلى هذه الغرفة.",
+  "status.waitingPlayers": "بانتظار اللاعبين...",
+  "status.onlyHostCanStart": "المضيف فقط يمكنه بدء اللعبة",
+  "notFound.noSuchPage": "لا توجد هذه الصفحة: {path}",
+  "notFound.unknownGame": "لعبة غير معروفة: {driver}",
+  "match.connecting": "جارٍ الاتصال بالغرفة...",
+  "match.waitingForPeers": "بانتظار اللاعبين...",
+  "match.waiting": "جارٍ المزامنة...",
+  "match.running": "تُلعب عبر الإنترنت",
+  "match.paused": "موقوفة",
+  "match.started": "بدأت هذه المباراة بالفعل، لكن يمكنك مشاهدتها",
+  "controls.panel": "التحكم",
+  "controls.leave": "مغادرة اللعبة",
+
+  // Sign in (arcade-view buildSignIn)
+  "signin.createAccount": "إنشاء حساب",
+  "signin.signIn": "تسجيل الدخول",
+  "signin.note": "تحتاج إلى حساب للعب عبر الإنترنت والمشاهدة وحفظ نتائجك.",
+  "signin.playerName": "اسم اللاعب",
+  "signin.password": "كلمة المرور",
+  "signin.passwordLong": "كلمة المرور، 8 أحرف على الأقل",
+  "signin.createButton": "إنشاء الحساب",
+  "signin.signInButton": "تسجيل الدخول",
+  "signin.switchRegister": "لديّ حساب بالفعل",
+  "signin.switchSignin": "إنشاء حساب",
+
+  // Games + rooms (arcade-view buildGames / buildAllRooms / roomRow)
+  "games.heading": "الألعاب",
+  "games.genreDefault": "أركيد",
+  "games.roomOpen": "غرفة مفتوحة ({count})",
+  "games.roomsOpen": "{count} غرف مفتوحة",
+  "rooms.heading": "الغرف المفتوحة",
+  "rooms.relayDown":
+    "خادم الألعاب لا يستجيب، لذا اللعب عبر الإنترنت مغلق. شغّل الوسيط ثم انتظر لحظة.",
+  "rooms.loading": "جارٍ البحث عن غرف…",
+  "rooms.none": "لا توجد غرف مفتوحة. اختر لعبة لتفتح واحدة.",
+  "rooms.join": "انضمام",
+  "rooms.watch": "مشاهدة",
+  "rooms.playingNow": "تُلعب الآن",
+  "rooms.streamPlay": "بث مباشر",
+  "rooms.waiting": "بانتظار البدء",
+  "rooms.noFreeSeat": "لا توجد مقاعد شاغرة",
+  "rooms.watcher": "مشاهد ({count})",
+  "rooms.watchers": "{count} مشاهدين",
+  "rooms.mine": "أنت في هذه الغرفة في نافذة أخرى",
+
+  // Per-game lobby (arcade-view buildGameLobby)
+  "gameLobby.allGames": "كل الألعاب",
+  "gameLobby.upToPlayers": "حتى {count} لاعبين",
+  "gameLobby.onePlayer": "لاعب واحد",
+  "gameLobby.rolePlayer": "لاعب",
+  "gameLobby.roleWatcher": "مشاهد",
+  "gameLobby.signInToSee": "سجّل الدخول لرؤية من يلعب.",
+  "gameLobby.playOnline": "العب عبر الإنترنت",
+  "gameLobby.playOnlineDesc": "افتح غرفة. ستظهر في هذه القاعة ليستطيع الآخرون الانضمام أو المشاهدة.",
+  "gameLobby.openRoom": "فتح غرفة",
+  "gameLobby.playAlone": "العب وحدك",
+  "gameLobby.playAloneSignedIn": "تُحفظ أفضل نتيجة لك.",
+  "gameLobby.playAloneGuest": "يعمل دون حساب. لا تُحفظ النتائج.",
+  "gameLobby.streamPlay": "بث اللعبة",
+  "gameLobby.streamPlayDesc": "اللعبة تعمل على حاسوبك وحدك. يرى الآخرون صورتك.",
+  "gameLobby.openStream": "فتح بث",
+  "gameLobby.roomsNone": "لا توجد غرفة مفتوحة الآن.",
+  "gameLobby.watchHeading": "غرف يمكنك مشاهدتها",
+  "gameLobby.noOnline": "لا توجد مباريات لهذه اللعبة عبر الإنترنت، فلا شيء للمشاهدة.",
+  "gameLobby.watchNone": "لا أحد يلعب الآن. تظهر غرفة هنا فور أن يفتحها أحد.",
+
+  // Scores (arcade-view buildMyScores / buildBestScores / buildBoard / dayText)
+  "myScores.heading": "نتائجك",
+  "myScores.unreachable": "خادم النتائج لا يستجيب.",
+  "myScores.empty": "الألعاب التي تلعبها تظهر هنا مع أفضل نتيجة لك.",
+  "myScores.playedOnce": "لُعبت {count} مرة، آخر مرة {day}",
+  "myScores.playedTimes": "لُعبت {count} مرة، آخر مرة {day}",
+  "myScores.noScore": "النتيجة غير قابلة للقراءة بعد",
+  "myScores.rank": "المركز {rank}",
+  "best.heading": "أفضل النتائج",
+  "best.unreachable": "خادم النتائج لا يستجيب.",
+  "best.none": "لا توجد نتيجة بعد",
+  "best.note": "كما أبلغت عنها متصفحات اللاعبين. غير مُتحقق منها.",
+  "board.heading": "لوحة النتائج",
+  "board.unreachable": "خادم النتائج لا يستجيب.",
+  "board.unreadable": "نتيجة هذه اللعبة غير قابلة للقراءة بعد.",
+  "board.none": "لا توجد نتائج بعد.",
+  "board.note": "أفضل نتيجة لكل لاعب كما أبلغت عنها متصفحته. غير مُتحقق منها.",
+  "date.today": "اليوم",
+  "date.yesterday": "أمس",
+
+  // Sign-in errors (arcade-page)
+  "error.invalidLogin": "هذا الاسم وكلمة المرور لا يطابقان.",
+  "error.invalidCredentials": "أدخل اسمًا وكلمة مرور من 8 أحرف على الأقل.",
+  "error.nameTaken": "شخص ما يستخدم هذا الاسم بالفعل. اختر اسمًا آخر، أو سجّل الدخول.",
+  "error.unreachable": "خادم الحسابات لا يستجيب. شغّل API ثم أعد المحاولة.",
+  "error.signInAgain": "الرجاء تسجيل الدخول مجددًا.",
+
+  // In-game lobby overlay (lobby-view)
+  "lobby.connecting": "جارٍ الاتصال",
+  "lobby.everyoneReady": "الجميع مستعد",
+  "lobby.waitingPlayers": "بانتظار اللاعبين",
+  "lobby.playing": "تُلعب",
+  "lobby.inProgress": "المباراة جارية",
+  "lobby.ended": "انتهت المباراة",
+  "lobby.disconnected": "انقطع الاتصال",
+  "lobby.ready": "مستعد",
+  "lobby.notReady": "غير مستعد",
+  "lobby.connectingSeat": "جارٍ الاتصال",
+  "lobby.host": "المضيف",
+  "lobby.you": "أنت",
+  "lobby.openSeat": "مقعد شاغر",
+  "lobby.startGame": "بدء اللعبة",
+  "lobby.cancelReady": "إلغاء الاستعداد",
+  "lobby.imReady": "أنا مستعد",
+  "lobby.stopVideo": "إيقاف الفيديو",
+  "lobby.shareVideo": "مشاركة الفيديو",
+  "lobby.watchInstead": "شاهد بدلًا من ذلك",
+  "lobby.leaveRoom": "مغادرة الغرفة",
+  "lobby.close": "إغلاق",
+  "lobby.outOfSync": "فقدان المزامنة",
+  "lobby.paused": "موقوفة",
+  "lobby.hostStarts": "المضيف يبدأ اللعبة.",
+  "lobby.waitingForOthers": "يمكنك البدء عندما يكون كل اللاعبين الآخرين مستعدين.",
+  "lobby.startedWithoutYou": "بدأت هذه المباراة دونك. يمكنك مشاهدتها، أو المغادرة وفتح غرفة جديدة.",
+  "lobby.syncLost":
+    "لم يعد اللاعبون يشاهدون اللعبة نفسها ولم يمكن إصلاح الأمر. غادر وافتح غرفة جديدة. إذا تكرر ذلك، فيوضح سجل الخادم السبب.",
+  "lobby.videoUnavailable":
+    "مشاركة الفيديو تحتاج إلى خادم LiveKit، وهذا الوسيط لا يملك واحدًا. يمكن للأصدقاء متابعة اللعبة عبر «شاهد بدلًا من ذلك».",
+  "lobby.videoFailed": "تعذر الاتصال بخادم الفيديو. اللعبة نفسها غير متأثرة.",
+
+  // Live scoreboard (scoreboard-view)
+  "scoreboard.title": "النتيجة",
+  "scoreboard.none": "لا توجد نتائج بعد",
+
+  // Viewer overlay (viewer-view)
+  "viewer.live": "مباشر",
+  "viewer.connecting": "جارٍ الاتصال",
+  "viewer.buffering": "جارٍ التخزين المؤقت",
+  "viewer.liveStatus": "مباشر",
+  "viewer.ended": "انتهت المباراة",
+  "viewer.reconnecting": "جارٍ إعادة الاتصال",
+  "viewer.video": "فيديو",
+  "viewer.players": "اللاعبون",
+  "viewer.waitingPlayers": "بانتظار اللاعبين",
+  "viewer.leave": "مغادرة",
+
+  // Stream-play overlay (stream-view)
+  "stream.title": "بث اللعبة",
+  "stream.connecting": "جارٍ الاتصال",
+  "stream.waitingGuests": "مضيف · شارك رابط هذه الصفحة",
+  "stream.waitingHost": "بانتظار فيديو المضيف",
+  "stream.hosting": "مضيف",
+  "stream.watching": "مشاهدة",
+  "stream.streaming": "جارٍ البث",
+  "stream.disconnected": "انقطع الاتصال",
+  "stream.ping": "الزمن {rtt} · الفيديو {video}",
+  "stream.host": "المضيف",
+  "stream.you": "أنت",
+  "stream.full": "كل المقاعد مشغولة، لذلك أنت تشاهد.",
+  "stream.watchingHint": "أنت تشاهد. أزرارك لا تفعل شيئًا هنا.",
+  "stream.hostHint": "أبقِ هذا التبويب ظاهرًا: اللعبة تعمل هنا للجميع.",
+  "stream.picture": "الصورة: {mode}",
+  "stream.picturePyrowave": "PyroWave",
+  "stream.pictureVideo": "فيديو",
+  "stream.leave": "مغادرة",
+
+  // Replay overlay (replay-view)
+  "replay.title": "إعادة · {driver}",
+  "replay.loading": "جارٍ تحميل الإعادة...",
+  "replay.playing": "قيد التشغيل",
+  "replay.paused": "موقوفة",
+  "replay.ended": "انتهت المباراة",
+  "replay.error": "خطأ",
+  "replay.players": "اللاعبون",
+  "replay.noPlayers": "لا يوجد لاعبون مسجلون",
+  "replay.failedLoad": "فشل تحميل الإعادة",
+  "replay.resume": "استئناف",
+  "replay.pause": "إيقاف مؤقت",
+  "replay.restart": "من البداية",
+  "replay.leave": "مغادرة",
+
+  // Netplay dev overlay (netplay-overlay) — localized lightly; metric labels stay English.
+  "netplay.title": "netplay",
+  "netplay.noPeers": "لا يوجد لاعبون آخرون",
+
+  // Touch / Config menu (touch-view)
+  "touch.config": "الإعدادات",
+  "touch.close": "إغلاق",
+  "touch.coin": "عملة",
+  "touch.start": "بدء",
+  "touch.enemySpeed": "سرعة الأعداء",
+  "touch.sensitivity": "حساسية الإصبع",
+  "touch.topSpeed": "السرعة القصوى للمركبة",
+  "touch.autoContinue": "المتابعة التلقائية",
+  "touch.credits": "الرصيد: {count}",
+  "touch.starting": "جارٍ البدء…",
+  "touch.continuing": "جارٍ المتابعة…",
+  "touch.asked": "افتح الإعدادات واضغط بدء لاتخاذ إحدى أرواح شريكك",
+  "touch.openCoin": "افتح الإعدادات واضغط عملة",
+  "touch.openCoinTwice": "افتح الإعدادات واضغط عملة مرتين",
+  "touch.openStart": "افتح الإعدادات واضغط بدء",
+  "touch.autoFireOn": "الرماية التلقائية تعمل",
+  "touch.autoFireOff": "الرماية التلقائية متوقفة",
+  "touch.autoAttackOn": "الهجوم التلقائي يعمل",
+  "touch.autoAttackOff": "الهجوم التلقائي متوقف",
+  "touch.dragRun": "اسحب واستمر للركض",
+  "touch.dragDrive": "اسحب واستمر للقيادة",
+  // Base fragments carry no trailing period: the sentence's final `.` is
+  // appended by the view, so the aim clause never doubles it.
+  "touch.aim": " والاستهداف",
+  "touch.dragOrTapMove": "اسحب أو انقر للتحرك",
+  "touch.dragMove": "اسحب للتحرك",
+  "touch.secondFinger": " اضغط بإصبع ثانٍ {second}.",
+  "touch.slideAim": " انزعه لتستهدف اتجاهًا آخر.",
+  "touch.doubleTapFire": " انقر نقرتين لتشغيل أو إيقاف {fire} التلقائي.",
+  "touch.tapAttack": " وعندما تكون متوقفة، انقر لهجوم واحد.",
+  "touch.wordFire": "رماية",
+  "touch.wordAttack": "هجوم",
+
+  // Language switcher (arcade-view buildTopbar)
+  "lang.label": "اللغة",
+};
 
 // No per-game names in Arabic (arcade titles stay English).
 export const arGames: GameNames = {};

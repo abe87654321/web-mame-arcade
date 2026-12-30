@@ -1,10 +1,254 @@
 import type { Dictionary, GameNames } from "./types";
-import { en } from "./en";
 
-// Placeholder until the Japanese (ja) translation is filled in.
-export const ja: Dictionary = { ...en };
+/**
+ * 日本語. Key set is the English base's; a missing key is a compile error.
+ * `jaGames` uses the games' Japanese original titles.
+ */
+export const ja: Dictionary = {
+  // App shell + status (app.ts, main.ts)
+  "app.title": "Web MAME アーケード",
+  "topbar.signOut": "ログアウト",
+  "status.loading": "読み込み中...",
+  "status.loadingGame": "{title} を読み込み中...",
+  "status.watching": "{title} を観戦中",
+  "status.connectingRoom": "ルームに接続中...",
+  "status.loadingReplay": "{title} のリプレイを読み込み中...",
+  "status.replaying": "{title} を再生中",
+  "status.failedLoad": "{title} の読み込みに失敗しました：{error}",
+  "status.signInToEnter": "このルームに入るにはログインしてください。",
+  "status.waitingPlayers": "プレイヤーを待っています...",
+  "status.onlyHostCanStart": "ホストだけがゲームを開始できます",
+  "notFound.noSuchPage": "ページがありません：{path}",
+  "notFound.unknownGame": "不明なゲーム：{driver}",
+  "match.connecting": "ルームに接続中...",
+  "match.waitingForPeers": "プレイヤーを待っています...",
+  "match.waiting": "同期中...",
+  "match.running": "オンライン対戦中",
+  "match.paused": "一時停止",
+  "match.started": "この対戦はすでに始まっています。観戦できます",
+  "controls.panel": "操作設定",
+  "controls.leave": "ゲームを終了",
 
-// Japanese original titles. Task 1 keeps only the drivers the core tests exercise.
+  // Sign in (arcade-view buildSignIn)
+  "signin.createAccount": "アカウント作成",
+  "signin.signIn": "ログイン",
+  "signin.note": "オンライン対戦・観戦・スコアの保存にはアカウントが必要です。",
+  "signin.playerName": "プレイヤー名",
+  "signin.password": "パスワード",
+  "signin.passwordLong": "パスワード（8文字以上）",
+  "signin.createButton": "アカウントを作成",
+  "signin.signInButton": "ログイン",
+  "signin.switchRegister": "すでにアカウントがあります",
+  "signin.switchSignin": "アカウントを作成",
+
+  // Games + rooms (arcade-view buildGames / buildAllRooms / roomRow)
+  "games.heading": "ゲーム",
+  "games.genreDefault": "アーケード",
+  "games.roomOpen": "{count} 件のルームが公開中",
+  "games.roomsOpen": "{count} 件のルームが公開中",
+  "rooms.heading": "公開中のルーム",
+  "rooms.relayDown":
+    "ゲームサーバーが応答しないため、オンライン対戦はオフです。リレーを起動してからしばらくお待ちください。",
+  "rooms.loading": "ルームを探しています…",
+  "rooms.none": "公開中のルームはありません。ゲームを選んでルームを開きましょう。",
+  "rooms.join": "参加",
+  "rooms.watch": "観戦",
+  "rooms.playingNow": "対戦中",
+  "rooms.streamPlay": "ストリームプレイ",
+  "rooms.waiting": "開始待ち",
+  "rooms.noFreeSeat": "空き席なし",
+  "rooms.watcher": "観戦 {count} 人",
+  "rooms.watchers": "観戦 {count} 人",
+  "rooms.mine": "別のウィンドウでこのルームに参加しています",
+
+  // Per-game lobby (arcade-view buildGameLobby)
+  "gameLobby.allGames": "すべてのゲーム",
+  "gameLobby.upToPlayers": "最大 {count} 人",
+  "gameLobby.onePlayer": "1 人",
+  "gameLobby.rolePlayer": "プレイヤー",
+  "gameLobby.roleWatcher": "観戦者",
+  "gameLobby.signInToSee": "ログインすると、対戦中のプレイヤーが見えます。",
+  "gameLobby.playOnline": "オンライン対戦",
+  "gameLobby.playOnlineDesc": "ルームを開きます。このロビーに表示され、他の人が参加・観戦できます。",
+  "gameLobby.openRoom": "ルームを開く",
+  "gameLobby.playAlone": "一人プレイ",
+  "gameLobby.playAloneSignedIn": "ベストスコアが保存されます。",
+  "gameLobby.playAloneGuest": "アカウントなしでも遊べます。スコアは保存されません。",
+  "gameLobby.streamPlay": "ストリームプレイ",
+  "gameLobby.streamPlayDesc": "ゲームはあなたのコンピューターだけで動きます。他の人はあなたの映像を見ます。",
+  "gameLobby.openStream": "ストリームを開く",
+  "gameLobby.roomsNone": "今は公開中のルームはありません。",
+  "gameLobby.watchHeading": "観戦できるルーム",
+  "gameLobby.noOnline": "このゲームにはオンライン対戦がないため、観戦できるものはありません。",
+  "gameLobby.watchNone": "今はプレイしている人がいません。誰かがルームを開くとここに現れます。",
+
+  // Scores (arcade-view buildMyScores / buildBestScores / buildBoard / dayText)
+  "myScores.heading": "自分のスコア",
+  "myScores.unreachable": "スコアサーバーが応答しません。",
+  "myScores.empty": "遊んだゲームとベストスコアがここに表示されます。",
+  "myScores.playedOnce": "{count} 回プレイ、最終 {day}",
+  "myScores.playedTimes": "{count} 回プレイ、最終 {day}",
+  "myScores.noScore": "スコアはまだ読み取れません",
+  "myScores.rank": "{rank} 位",
+  "best.heading": "ベストスコア",
+  "best.unreachable": "スコアサーバーが応答しません。",
+  "best.none": "スコアはまだありません",
+  "best.note": "プレイヤーのブラウザが報告した値です。未検証。",
+  "board.heading": "スコアボード",
+  "board.unreachable": "スコアサーバーが応答しません。",
+  "board.unreadable": "このゲームのスコアはまだ読み取れません。",
+  "board.none": "スコアはまだありません。",
+  "board.note": "各プレイヤーのベストスコア（ブラウザの報告値）です。未検証。",
+  "date.today": "今日",
+  "date.yesterday": "昨日",
+
+  // Sign-in errors (arcade-page)
+  "error.invalidLogin": "名前とパスワードが一致しません。",
+  "error.invalidCredentials": "名前と、8文字以上のパスワードを入力してください。",
+  "error.nameTaken": "その名前はすでに使われています。別の名前を選んでください、またはログインしてください。",
+  "error.unreachable": "アカウントサーバーが応答しません。API を起動してからもう一度お試しください。",
+  "error.signInAgain": "もう一度ログインしてください。",
+
+  // In-game lobby overlay (lobby-view)
+  "lobby.connecting": "接続中",
+  "lobby.everyoneReady": "全員準備完了",
+  "lobby.waitingPlayers": "プレイヤーを待っています",
+  "lobby.playing": "対戦中",
+  "lobby.inProgress": "対戦進行中",
+  "lobby.ended": "対戦終了",
+  "lobby.disconnected": "接続が切れました",
+  "lobby.ready": "準備完了",
+  "lobby.notReady": "未準備",
+  "lobby.connectingSeat": "接続中",
+  "lobby.host": "ホスト",
+  "lobby.you": "あなた",
+  "lobby.openSeat": "空き席",
+  "lobby.startGame": "ゲーム開始",
+  "lobby.cancelReady": "準備を解除",
+  "lobby.imReady": "準備完了",
+  "lobby.stopVideo": "動画をやめる",
+  "lobby.shareVideo": "動画を共有",
+  "lobby.watchInstead": "観戦する",
+  "lobby.leaveRoom": "ルームを出る",
+  "lobby.close": "閉じる",
+  "lobby.outOfSync": "同期が外れました",
+  "lobby.paused": "一時停止中",
+  "lobby.hostStarts": "ホストがゲームを開始します。",
+  "lobby.waitingForOthers": "他のすべてのプレイヤーが準備できると開始できます。",
+  "lobby.startedWithoutYou":
+    "この対戦はあなたのいない状態で始まりました。観戦するか、出て新しいルームを開けます。",
+  "lobby.syncLost":
+    "プレイヤー間で同じゲームが見えなくなっており、修復できませんでした。出て新しいルームを開いてください。再発した場合は、サーバーのログに理由が記録されます。",
+  "lobby.videoUnavailable":
+    "動画の共有には LiveKit サーバーが必要ですが、このリレーにはありません。友人は「観戦する」で引き続き見られます。",
+  "lobby.videoFailed": "動画サーバーに接続できませんでした。ゲーム自体には影響ありません。",
+
+  // Live scoreboard (scoreboard-view)
+  "scoreboard.title": "スコア",
+  "scoreboard.none": "スコアはまだありません",
+
+  // Viewer overlay (viewer-view)
+  "viewer.live": "生中継",
+  "viewer.connecting": "接続中",
+  "viewer.buffering": "バッファ中",
+  "viewer.liveStatus": "生",
+  "viewer.ended": "対戦終了",
+  "viewer.reconnecting": "再接続中",
+  "viewer.video": "動画",
+  "viewer.players": "プレイヤー",
+  "viewer.waitingPlayers": "プレイヤーを待っています",
+  "viewer.leave": "退出",
+
+  // Stream-play overlay (stream-view)
+  "stream.title": "ストリームプレイ",
+  "stream.connecting": "接続中",
+  "stream.waitingGuests": "ホスト中 · このページのリンクを共有",
+  "stream.waitingHost": "ホストの動画待ち",
+  "stream.hosting": "ホスト中",
+  "stream.watching": "観戦中",
+  "stream.streaming": "配信中",
+  "stream.disconnected": "切断されました",
+  "stream.ping": "ping {rtt} · 動画 {video}",
+  "stream.host": "ホスト",
+  "stream.you": "あなた",
+  "stream.full": "すべての席が埋まっています。観戦しています。",
+  "stream.watchingHint": "観戦中です。ここでのボタンは動作しません。",
+  "stream.hostHint": "このタブを表示したままにしてください：ゲームはここで全員のために動いています。",
+  "stream.picture": "映像：{mode}",
+  "stream.picturePyrowave": "PyroWave",
+  "stream.pictureVideo": "動画",
+  "stream.leave": "退出",
+
+  // Replay overlay (replay-view)
+  "replay.title": "リプレイ · {driver}",
+  "replay.loading": "リプレイを読み込み中...",
+  "replay.playing": "再生中",
+  "replay.paused": "一時停止",
+  "replay.ended": "対戦終了",
+  "replay.error": "エラー",
+  "replay.players": "プレイヤー",
+  "replay.noPlayers": "プレイヤーが記録されていません",
+  "replay.failedLoad": "リプレイの読み込みに失敗しました",
+  "replay.resume": "再開",
+  "replay.pause": "一時停止",
+  "replay.restart": "最初から",
+  "replay.leave": "退出",
+
+  // Netplay dev overlay (netplay-overlay) — localized lightly; metric labels stay English.
+  "netplay.title": "netplay",
+  "netplay.noPeers": "ピアなし",
+
+  // Touch / Config menu (touch-view)
+  "touch.config": "設定",
+  "touch.close": "閉じる",
+  "touch.coin": "コイン",
+  "touch.start": "スタート",
+  "touch.enemySpeed": "敵の速度",
+  "touch.sensitivity": "指の感度",
+  "touch.topSpeed": "機体の最高速度",
+  "touch.autoContinue": "オートコンティニュー",
+  "touch.credits": "クレジット：{count}",
+  "touch.starting": "開始中…",
+  "touch.continuing": "継続中…",
+  "touch.asked": "設定を開いてスタートを押すと、パートナーの残り生命を 1 つ使えます",
+  "touch.openCoin": "設定を開いてコインを押してください",
+  "touch.openCoinTwice": "設定を開いてコインを 2 回押してください",
+  "touch.openStart": "設定を開いてスタートを押してください",
+  "touch.autoFireOn": "オートショット ON",
+  "touch.autoFireOff": "オートショット OFF",
+  "touch.autoAttackOn": "オートアタック ON",
+  "touch.autoAttackOff": "オートアタック OFF",
+  "touch.dragRun": "ドラッグして長押しで走る",
+  "touch.dragDrive": "ドラッグして長押しで走行",
+  // Base fragments carry no trailing period: the sentence's final `.` is
+  // appended by the view, so the aim clause never doubles it.
+  "touch.aim": " で照準",
+  "touch.dragOrTapMove": "ドラッグまたはタップで移動",
+  "touch.dragMove": "ドラッグで移動",
+  "touch.secondFinger": " 2 本目の指で {second} を押してください。",
+  "touch.slideAim": " スライドさせて別の方向に照準を合わせます。",
+  "touch.doubleTapFire": " ダブルタップでオート{fire}の ON/OFF が切れます。",
+  "touch.tapAttack": " OFF 中にタップすると 1 回だけ攻撃します。",
+  "touch.wordFire": "ショット",
+  "touch.wordAttack": "アタック",
+
+  // Language switcher (arcade-view buildTopbar)
+  "lang.label": "言語",
+};
+
+/**
+ * The games' Japanese original titles. `gridlee` and `jackal` were sold under
+ * their English names in Japan, so they keep the catalogue's English ones.
+ */
 export const jaGames: GameNames = {
-  twinbee: { title: "兵蜂" },
+  twinbee: { title: "兵蜂", genre: "縦シューティング" },
+  commando: { title: "戦場の狼", genre: "アクションシューティング" },
+  rygar: { title: "アルゴスの戦士", genre: "横スクロールアクション" },
+  raiden: { title: "雷電", genre: "縦シューティング" },
+  raiden2: { title: "雷電 II", genre: "縦シューティング" },
+  geminij: { title: "ジェミニウィング", genre: "縦シューティング" },
+  tankfrce: { title: "タンクフォース", genre: "タンクアクション" },
+  tigerh: { title: "タイガーヘリ", genre: "縦シューティング" },
+  gwar: { title: "ゲバラ", genre: "アクションシューティング" },
+  twincobr: { title: "究極タイガー", genre: "縦シューティング" },
 };

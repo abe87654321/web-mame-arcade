@@ -1,8 +1,242 @@
 import type { Dictionary, GameNames } from "./types";
-import { en } from "./en";
 
-// Placeholder until the Spanish (es) translation is filled in.
-export const es: Dictionary = { ...en };
+/**
+ * Español. Key set is the English base's; a missing key is a compile error.
+ */
+export const es: Dictionary = {
+  // App shell + status (app.ts, main.ts)
+  "app.title": "Web MAME Arcade",
+  "topbar.signOut": "Cerrar sesión",
+  "status.loading": "cargando...",
+  "status.loadingGame": "cargando {title}...",
+  "status.watching": "viendo {title}",
+  "status.connectingRoom": "conectando a la sala...",
+  "status.loadingReplay": "cargando la reproducción de {title}...",
+  "status.replaying": "reproduciendo {title}",
+  "status.failedLoad": "No se pudo cargar {title}: {error}",
+  "status.signInToEnter": "Inicia sesión para entrar a esta sala.",
+  "status.waitingPlayers": "esperando jugadores...",
+  "status.onlyHostCanStart": "solo el anfitrión puede empezar la partida",
+  "notFound.noSuchPage": "No existe esa página: {path}",
+  "notFound.unknownGame": "Juego desconocido: {driver}",
+  "match.connecting": "conectando a la sala...",
+  "match.waitingForPeers": "esperando jugadores...",
+  "match.waiting": "sincronizando...",
+  "match.running": "jugando en línea",
+  "match.paused": "en pausa",
+  "match.started": "esta partida ya empezó, pero puedes verla",
+  "controls.panel": "Controles",
+  "controls.leave": "Salir del juego",
+
+  // Sign in (arcade-view buildSignIn)
+  "signin.createAccount": "Crear una cuenta",
+  "signin.signIn": "Iniciar sesión",
+  "signin.note": "Necesitas una cuenta para jugar en línea, ver partidas y guardar tus puntuaciones.",
+  "signin.playerName": "Nombre de jugador",
+  "signin.password": "Contraseña",
+  "signin.passwordLong": "Contraseña, al menos 8 caracteres",
+  "signin.createButton": "Crear cuenta",
+  "signin.signInButton": "Iniciar sesión",
+  "signin.switchRegister": "Ya tengo una cuenta",
+  "signin.switchSignin": "Crear una cuenta",
+
+  // Games + rooms (arcade-view buildGames / buildAllRooms / roomRow)
+  "games.heading": "Juegos",
+  "games.genreDefault": "Arcade",
+  "games.roomOpen": "{count} sala abierta",
+  "games.roomsOpen": "{count} salas abiertas",
+  "rooms.heading": "Salas abiertas",
+  "rooms.relayDown":
+    "El servidor de juegos no responde, así que el juego en línea está apagado. Arranca el relay y espera un momento.",
+  "rooms.loading": "Buscando salas…",
+  "rooms.none": "No hay salas abiertas. Elige un juego para abrir una.",
+  "rooms.join": "Unirse",
+  "rooms.watch": "Ver",
+  "rooms.playingNow": "Jugando ahora",
+  "rooms.streamPlay": "Juego en directo",
+  "rooms.waiting": "Esperando para empezar",
+  "rooms.noFreeSeat": "Sin asientos libres",
+  "rooms.watcher": "{count} espectador",
+  "rooms.watchers": "{count} espectadores",
+  "rooms.mine": "Estás en esta sala en otra ventana",
+
+  // Per-game lobby (arcade-view buildGameLobby)
+  "gameLobby.allGames": "Todos los juegos",
+  "gameLobby.upToPlayers": "hasta {count} jugadores",
+  "gameLobby.onePlayer": "1 jugador",
+  "gameLobby.rolePlayer": "Jugador",
+  "gameLobby.roleWatcher": "Espectador",
+  "gameLobby.signInToSee": "Inicia sesión para ver quién está jugando.",
+  "gameLobby.playOnline": "Jugar en línea",
+  "gameLobby.playOnlineDesc":
+    "Abre una sala. Aparecerá en este lobby para que otros se unan o la vean.",
+  "gameLobby.openRoom": "Abrir una sala",
+  "gameLobby.playAlone": "Jugar solo",
+  "gameLobby.playAloneSignedIn": "Tu mejor puntuación se guarda.",
+  "gameLobby.playAloneGuest": "Funciona sin cuenta. Las puntuaciones no se guardan.",
+  "gameLobby.streamPlay": "Juego en directo",
+  "gameLobby.streamPlayDesc":
+    "El juego solo corre en tu computadora. Los demás ven tu imagen.",
+  "gameLobby.openStream": "Abrir un directo",
+  "gameLobby.roomsNone": "Ahora mismo no hay ninguna sala abierta.",
+  "gameLobby.watchHeading": "Salas que puedes ver",
+  "gameLobby.noOnline": "Este juego no tiene partidas en línea, así que no hay nada que ver.",
+  "gameLobby.watchNone":
+    "Nadie está jugando ahora. Una sala aparece aquí en cuanto alguien la abre.",
+
+  // Scores (arcade-view buildMyScores / buildBestScores / buildBoard / dayText)
+  "myScores.heading": "Tus puntuaciones",
+  "myScores.unreachable": "El servidor de puntuaciones no responde.",
+  "myScores.empty": "Los juegos que juegas aparecen aquí con tu mejor puntuación.",
+  "myScores.playedOnce": "Jugado {count} vez, la última vez {day}",
+  "myScores.playedTimes": "Jugado {count} veces, la última vez {day}",
+  "myScores.noScore": "Puntuación aún no legible",
+  "myScores.rank": "Puesto {rank}",
+  "best.heading": "Mejores puntuaciones",
+  "best.unreachable": "El servidor de puntuaciones no responde.",
+  "best.none": "Aún no hay puntuaciones",
+  "best.note": "Tal como las reportaron los navegadores de los jugadores. No verificado.",
+  "board.heading": "Marcador",
+  "board.unreachable": "El servidor de puntuaciones no responde.",
+  "board.unreadable": "La puntuación de este juego aún no se puede leer.",
+  "board.none": "Aún no hay puntuaciones.",
+  "board.note": "Mejor puntuación de cada jugador, tal como la reportó su navegador. No verificado.",
+  "date.today": "hoy",
+  "date.yesterday": "ayer",
+
+  // Sign-in errors (arcade-page)
+  "error.invalidLogin": "Ese nombre y contraseña no coinciden.",
+  "error.invalidCredentials": "Introduce un nombre y una contraseña de al menos 8 caracteres.",
+  "error.nameTaken": "Alguien ya usa ese nombre. Elige otro o inicia sesión.",
+  "error.unreachable": "El servidor de cuentas no responde. Arranca la API y vuelve a intentarlo.",
+  "error.signInAgain": "Vuelve a iniciar sesión.",
+
+  // In-game lobby overlay (lobby-view)
+  "lobby.connecting": "Conectando",
+  "lobby.everyoneReady": "Todos están listos",
+  "lobby.waitingPlayers": "Esperando jugadores",
+  "lobby.playing": "Jugando",
+  "lobby.inProgress": "Partida en curso",
+  "lobby.ended": "Partida terminada",
+  "lobby.disconnected": "Desconectado",
+  "lobby.ready": "Listo",
+  "lobby.notReady": "No listo",
+  "lobby.connectingSeat": "Conectando",
+  "lobby.host": "Anfitrión",
+  "lobby.you": "Tú",
+  "lobby.openSeat": "Asiento libre",
+  "lobby.startGame": "Empezar la partida",
+  "lobby.cancelReady": "Cancelar listo",
+  "lobby.imReady": "Estoy listo",
+  "lobby.stopVideo": "Detener vídeo",
+  "lobby.shareVideo": "Compartir vídeo",
+  "lobby.watchInstead": "Ver en su lugar",
+  "lobby.leaveRoom": "Salir de la sala",
+  "lobby.close": "Cerrar",
+  "lobby.outOfSync": "Fuera de sincronización",
+  "lobby.paused": "En pausa",
+  "lobby.hostStarts": "El anfitrión empieza la partida.",
+  "lobby.waitingForOthers": "Puedes empezar cuando todos los demás jugadores estén listos.",
+  "lobby.startedWithoutYou":
+    "Esta partida empezó sin ti. Puedes verla, o salir y abrir una sala nueva.",
+  "lobby.syncLost":
+    "Los jugadores ya no ven el mismo juego y no se pudo reparar. Sal y abre una sala nueva. Si vuelve a pasar, el registro del servidor dice por qué.",
+  "lobby.videoUnavailable":
+    "Compartir vídeo necesita un servidor LiveKit, y este relay no tiene ninguno. Los amigos pueden seguir el juego con «Ver en su lugar».",
+  "lobby.videoFailed": "No se pudo conectar al servidor de vídeo. El juego en sí no se ve afectado.",
+
+  // Live scoreboard (scoreboard-view)
+  "scoreboard.title": "Puntuación",
+  "scoreboard.none": "aún no hay puntuaciones",
+
+  // Viewer overlay (viewer-view)
+  "viewer.live": "En directo",
+  "viewer.connecting": "conectando",
+  "viewer.buffering": "almacenando",
+  "viewer.liveStatus": "en directo",
+  "viewer.ended": "partida terminada",
+  "viewer.reconnecting": "reconectando",
+  "viewer.video": "vídeo",
+  "viewer.players": "Jugadores",
+  "viewer.waitingPlayers": "esperando jugadores",
+  "viewer.leave": "Salir",
+
+  // Stream-play overlay (stream-view)
+  "stream.title": "Juego en directo",
+  "stream.connecting": "conectando",
+  "stream.waitingGuests": "anfitrión · comparte el enlace de esta página",
+  "stream.waitingHost": "esperando el vídeo del anfitrión",
+  "stream.hosting": "anfitrión",
+  "stream.watching": "viendo",
+  "stream.streaming": "emitiendo",
+  "stream.disconnected": "desconectado",
+  "stream.ping": "ping {rtt} · vídeo {video}",
+  "stream.host": "anfitrión",
+  "stream.you": "tú",
+  "stream.full": "Todos los asientos están ocupados, así que estás viendo.",
+  "stream.watchingHint": "Estás viendo. Tus botones no hacen nada aquí.",
+  "stream.hostHint": "Mantén esta pestaña visible: el juego corre aquí para todos.",
+  "stream.picture": "Imagen: {mode}",
+  "stream.picturePyrowave": "PyroWave",
+  "stream.pictureVideo": "vídeo",
+  "stream.leave": "Salir",
+
+  // Replay overlay (replay-view)
+  "replay.title": "Reproducción · {driver}",
+  "replay.loading": "cargando la reproducción...",
+  "replay.playing": "reproduciendo",
+  "replay.paused": "en pausa",
+  "replay.ended": "partida terminada",
+  "replay.error": "error",
+  "replay.players": "Jugadores",
+  "replay.noPlayers": "no hay jugadores grabados",
+  "replay.failedLoad": "no se pudo cargar la reproducción",
+  "replay.resume": "Reanudar",
+  "replay.pause": "Pausa",
+  "replay.restart": "Reiniciar",
+  "replay.leave": "Salir",
+
+  // Netplay dev overlay (netplay-overlay) — localized lightly; metric labels stay English.
+  "netplay.title": "netplay",
+  "netplay.noPeers": "sin rivales",
+
+  // Touch / Config menu (touch-view)
+  "touch.config": "Ajustes",
+  "touch.close": "Cerrar",
+  "touch.coin": "Moneda",
+  "touch.start": "Start",
+  "touch.enemySpeed": "Velocidad de los enemigos",
+  "touch.sensitivity": "Sensibilidad del dedo",
+  "touch.topSpeed": "Velocidad máxima de la nave",
+  "touch.autoContinue": "Continuar automático",
+  "touch.credits": "Créditos: {count}",
+  "touch.starting": "Empezando…",
+  "touch.continuing": "Continuando…",
+  "touch.asked": "Abre Ajustes y pulsa Start para tomar una vida de tu compañero",
+  "touch.openCoin": "Abre Ajustes y pulsa Moneda",
+  "touch.openCoinTwice": "Abre Ajustes y pulsa Moneda dos veces",
+  "touch.openStart": "Abre Ajustes y pulsa Start",
+  "touch.autoFireOn": "Disparo automático activado",
+  "touch.autoFireOff": "Disparo automático desactivado",
+  "touch.autoAttackOn": "Ataque automático activado",
+  "touch.autoAttackOff": "Ataque automático desactivado",
+  "touch.dragRun": "Arrastra y mantén para correr",
+  "touch.dragDrive": "Arrastra y mantén para conducir",
+  // Base fragments carry no trailing period: the sentence's final `.` is
+  // appended by the view, so the aim clause never doubles it.
+  "touch.aim": " y apuntar",
+  "touch.dragOrTapMove": "Arrastra o toca para moverte",
+  "touch.dragMove": "Arrastra para moverte",
+  "touch.secondFinger": " Pulsa con un segundo dedo {second}.",
+  "touch.slideAim": " Deslízalo para apuntar en otra dirección.",
+  "touch.doubleTapFire": " Doble toque para activar o desactivar el {fire} automático.",
+  "touch.tapAttack": " Cuando estén desactivados, toca para atacar una vez.",
+  "touch.wordFire": "disparo",
+  "touch.wordAttack": "ataque",
+
+  // Language switcher (arcade-view buildTopbar)
+  "lang.label": "Idioma",
+};
 
 // No per-game names in Spanish (arcade titles stay English).
 export const esGames: GameNames = {};
