@@ -7,6 +7,11 @@
     <link rel="icon" href="/logo-mark.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/src/app/arcade.css" />
     <style>
+      /* The in-game overlays below (.status, .viewer-host, .touch-*, ...) are
+         anchored with physical left/right on purpose: the game picture and
+         everything on top of it never mirrors, even when the page is
+         right-to-left (Arabic). The lobby (arcade.css) flows with the
+         document direction instead. */
       /* Dithered theme tokens (T27 baseline): warm paper surface, dark brown
          ink, burnt-orange accent, hard edges and a hard offset shadow. */
       :root {

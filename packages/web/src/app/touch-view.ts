@@ -1,6 +1,7 @@
 import type { Bounds, Point, TouchSettings } from "../input/touch";
 import type { StickWays } from "../input/touch-actions";
 import type { TouchPhase } from "./touch-game";
+import type { TouchSecond } from "./touch-maps";
 import type { StorageLike } from "../input/remap";
 import type { LocaleKey, Translate } from "../i18n";
 
@@ -27,8 +28,8 @@ export interface TouchViewOptions {
   picture: Bounds;
   /** Width by height of the picture, which MAME centers on the canvas; 3/4 if not given. */
   aspect?: number;
-  /** What a second finger does, e.g. "for a bomb"; nothing if not given. */
-  second?: string;
+  /** What a second finger does, as a `touch.second.*` key; nothing if not given. */
+  second?: TouchSecond;
   /** A double tap turns automatic fire off and on, and a tap does not move the ship. */
   doubleTap?: boolean;
   /** The finger is a stick: it holds a direction, and there is no speed to set. */
@@ -150,7 +151,9 @@ export function createTouchScreen(
           (options.aims ? t("touch.aim") : "") +
           "."
         : t(options.doubleTap ? "touch.dragMove" : "touch.dragOrTapMove") + ".") +
-        (options.second ? t("touch.secondFinger", { second: options.second }) : "") +
+        (options.second
+          ? t("touch.secondFinger", { second: t(`touch.second.${options.second}`) })
+          : "") +
         (options.aims ? t("touch.slideAim") : "") +
         (options.doubleTap
           ? t("touch.doubleTapFire", {

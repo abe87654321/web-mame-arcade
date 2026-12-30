@@ -13,16 +13,20 @@ import {
   type UiElement,
   type ViewNode,
 } from "./remap-ui";
+import { translate } from "../i18n";
+
+/** English throughout: these tests pin the base dictionary's wording. */
+const t = translate("en");
 
 const fresh = () => createRemapUi(DEFAULT_INPUT_CONFIG, EMPTY_LOCAL_INPUT_CONFIG);
 
 describe("describeBinding", () => {
   it("names each binding kind", () => {
-    expect(describeBinding({ kind: "key", code: "KeyZ" })).toBe("key KeyZ");
-    expect(describeBinding({ kind: "gamepadButton", index: 3 })).toBe(
+    expect(describeBinding({ kind: "key", code: "KeyZ" }, t)).toBe("key KeyZ");
+    expect(describeBinding({ kind: "gamepadButton", index: 3 }, t)).toBe(
       "pad button 3",
     );
-    expect(describeBinding({ kind: "gamepadAxis", axis: 0, dir: "-" })).toBe(
+    expect(describeBinding({ kind: "gamepadAxis", axis: 0, dir: "-" }, t)).toBe(
       "pad axis 0-",
     );
   });
@@ -30,9 +34,9 @@ describe("describeBinding", () => {
 
 describe("describeDevice", () => {
   it("names each device state", () => {
-    expect(describeDevice(null)).toBe("none");
-    expect(describeDevice({ kind: "keyboard" })).toBe("keyboard");
-    expect(describeDevice({ kind: "gamepad", index: 2 })).toBe("gamepad 2");
+    expect(describeDevice(null, t)).toBe("none");
+    expect(describeDevice({ kind: "keyboard" }, t)).toBe("keyboard");
+    expect(describeDevice({ kind: "gamepad", index: 2 }, t)).toBe("gamepad 2");
   });
 });
 
@@ -157,6 +161,20 @@ describe("RemapUi controller", () => {
     const players = view.children?.filter((c) => c.className === "player") ?? [];
     expect(players).toHaveLength(4);
     expect(JSON.stringify(view)).toContain("P1");
+  });
+
+  it("re-localizes the panel when the page's language changes", () => {
+    let locale: "en" | "zh" = "en";
+    const ui = createRemapUi(DEFAULT_INPUT_CONFIG, EMPTY_LOCAL_INPUT_CONFIG, {
+      t: () => translate(locale),
+    });
+    expect(JSON.stringify(ui.view())).toContain("use keyboard");
+    ui.connectGamepad(0);
+    locale = "zh";
+    const view = ui.view();
+    expect(JSON.stringify(view)).toContain("用键盘");
+    expect(JSON.stringify(view)).toContain("手柄 0 已连接");
+    expect(JSON.stringify(view)).not.toContain("use keyboard");
   });
 });
 

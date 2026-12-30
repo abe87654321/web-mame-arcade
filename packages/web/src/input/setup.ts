@@ -12,6 +12,7 @@ import {
   type InputConfig,
 } from "./bindings";
 import { loadLocalConfig, type StorageLike } from "./remap";
+import type { Translate } from "../i18n";
 
 /**
  * Per-session input wiring (T12): the peer's persisted local overrides, the
@@ -36,6 +37,11 @@ export interface InputSetupDeps {
   keyboard?: KeyboardTarget;
   hostDefault?: InputConfig;
   onChange?: (config: InputConfig) => void;
+  /**
+   * The Controls panel's translator, as a getter so a language switch repaints
+   * it; see RemapUiOptions.t. Without it the panel stays English.
+   */
+  t?: () => Translate;
 }
 
 export interface InputSetup {
@@ -61,6 +67,7 @@ export function createInputSetup(deps: InputSetupDeps = {}): InputSetup {
   const ui = createRemapUi(deps.hostDefault ?? DEFAULT_INPUT_CONFIG, local, {
     ...(deps.storage ? { storage: deps.storage } : {}),
     ...(deps.onChange ? { onChange: deps.onChange } : {}),
+    ...(deps.t ? { t: deps.t } : {}),
   });
 
   // Prefer P1 for a new pad while P1 is not yet a gamepad (keyboard or empty).

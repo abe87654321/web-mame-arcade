@@ -1676,6 +1676,9 @@ export async function startApp(options: StartOptions = {}): Promise<AppControlle
     gamepads: win.navigator,
     events: win as unknown as GamepadEventTarget,
     keyboard: win,
+    // The Controls panel repaints in the chosen language (and re-localizes a
+    // pending status line) when the page's language switches.
+    t: () => translate(locale.get()),
   });
   const detachGamepads = inputSetup.attach();
 

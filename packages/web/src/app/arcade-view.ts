@@ -474,7 +474,7 @@ export function buildGameLobby(state: GameLobbyState, options: GameLobbyOptions)
       {
         tag: "div",
         className: "roles",
-        attrs: { role: "group", "aria-label": "Your role" },
+        attrs: { role: "group", "aria-label": t("gameLobby.roleLabel") },
         children: [
           roleButton("player", t("gameLobby.rolePlayer")),
           roleButton("watcher", t("gameLobby.roleWatcher")),

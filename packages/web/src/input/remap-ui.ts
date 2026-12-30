@@ -21,6 +21,7 @@ import {
   setPlayerBindings,
   type StorageLike,
 } from "./remap";
+import { translate, type LocaleKey, type Translate, type TranslateVars } from "../i18n";
 
 export { browserUiDocument, renderTree } from "../ui/view";
 export type { UiDocument, UiElement, UiEvent, ViewNode } from "../ui/view";
@@ -33,16 +34,17 @@ export type { UiDocument, UiElement, UiEvent, ViewNode } from "../ui/view";
  * fake DOM. Hot-plug events are handled here and surfaced as a status line.
  */
 
-export function describeBinding(binding: Binding): string {
-  if (binding.kind === "key") return `key ${binding.code}`;
-  if (binding.kind === "gamepadButton") return `pad button ${binding.index}`;
-  return `pad axis ${binding.axis}${binding.dir}`;
+export function describeBinding(binding: Binding, t: Translate): string {
+  if (binding.kind === "key") return t("remap.bindingKey", { code: binding.code });
+  if (binding.kind === "gamepadButton")
+    return t("remap.bindingPadButton", { index: binding.index });
+  return t("remap.bindingPadAxis", { axis: binding.axis, dir: binding.dir });
 }
 
-export function describeDevice(device: InputDevice | null): string {
-  if (device === null) return "none";
-  if (device.kind === "keyboard") return "keyboard";
-  return `gamepad ${device.index}`;
+export function describeDevice(device: InputDevice | null, t: Translate): string {
+  if (device === null) return t("remap.deviceNone");
+  if (device.kind === "keyboard") return t("remap.deviceKeyboard");
+  return t("remap.deviceGamepad", { index: device.index });
 }
 
 export interface RemapUiOptions {
@@ -54,6 +56,12 @@ export interface RemapUiOptions {
   onChange?: (config: InputConfig) => void;
   /** Called after every local change; use to persist. */
   onSave?: (local: LocalInputConfig) => void;
+  /**
+   * The panel's translator, as a getter: the ui outlives one language, so the
+   * page passes something that re-resolves the locale (`() => translate(locale.get())`).
+   * Without it the panel stays English.
+   */
+  t?: () => Translate;
 }
 
 export interface CaptureTarget {
@@ -88,9 +96,12 @@ export function createRemapUi(
 ): RemapUi {
   let overrides = local;
   let pads = [...(options.gamepads ?? [])];
-  let status = "";
+  // The status line is stored as key + vars, not a rendered sentence, so a
+  // language switch repaints it in the new language.
+  let status: { key: LocaleKey; vars?: TranslateVars } | null = null;
   let capture: CaptureTarget | null = null;
 
+  const tr = (): Translate => options.t?.() ?? translate("en");
   const config = (): InputConfig => resolveInputConfig(hostDefault, overrides);
 
   // A slot's device and its button bindings must agree. The base config has
@@ -153,6 +164,7 @@ export function createRemapUi(
   };
 
   const players = (): ViewNode[] => {
+    const t = tr();
     const resolved = config();
     return Array.from({ length: PLAYER_SLOTS }, (_, slot) => {
       const device = resolved.devices[slot] ?? null;
@@ -164,25 +176,25 @@ export function createRemapUi(
       const controls: ViewNode[] = [
         {
           tag: "button",
-          text: "use keyboard",
+          text: t("remap.useKeyboard"),
           onClick: () => ui.assignKeyboard(slot),
         },
         ...pads.map((index) => ({
           tag: "button",
           text:
             index === currentPad
-              ? `gamepad ${index} (current)`
-              : `assign gamepad ${index}`,
+              ? t("remap.gamepadCurrent", { index })
+              : t("remap.assignGamepad", { index }),
           onClick: () => ui.setDevice(slot, { kind: "gamepad", index }),
         })),
-        { tag: "button", text: "clear", onClick: () => ui.setDevice(slot, null) },
-        { tag: "button", text: "reset", onClick: () => ui.resetSlot(slot) },
+        { tag: "button", text: t("remap.clear"), onClick: () => ui.setDevice(slot, null) },
+        { tag: "button", text: t("remap.reset"), onClick: () => ui.resetSlot(slot) },
       ];
       const rows: ViewNode[] = ALL_BUTTONS.map((button) => {
         const list = bindings?.[button] ?? [];
         const text = list.length
-          ? list.map(describeBinding).join(", ")
-          : "unbound";
+          ? list.map((binding) => describeBinding(binding, t)).join(", ")
+          : t("remap.unbound");
         return {
           tag: "div",
           className: "binding",
@@ -190,7 +202,7 @@ export function createRemapUi(
             { tag: "span", text: `${button}: ${text}` },
             {
               tag: "button",
-              text: "rebind",
+              text: t("remap.rebind"),
               onClick: () => ui.beginCapture(slot, button),
             },
           ],
@@ -201,7 +213,7 @@ export function createRemapUi(
         className: "player",
         children: [
           { tag: "h2", text: `P${slot + 1}` },
-          { tag: "p", text: `device: ${describeDevice(device)}` },
+          { tag: "p", text: t("remap.device", { device: describeDevice(device, t) }) },
           { tag: "div", className: "assign", children: controls },
           ...rows,
         ],
@@ -213,7 +225,7 @@ export function createRemapUi(
     config,
     local: () => overrides,
     gamepads: () => pads,
-    status: () => status,
+    status: () => (status === null ? "" : tr()(status.key, status.vars)),
     conflicts: () => findConflicts(config()),
     capture: () => capture,
     beginCapture: (slot, button) => {
@@ -258,7 +270,7 @@ export function createRemapUi(
           assignDevice(slot, { kind: "gamepad", index });
         }
       }
-      status = `gamepad ${index} connected`;
+      status = { key: "remap.connected", vars: { index } };
       commit();
     },
     disconnectGamepad: (index) => {
@@ -270,11 +282,12 @@ export function createRemapUi(
           assignDevice(slot, null);
         }
       });
-      status = `gamepad ${index} disconnected`;
+      status = { key: "remap.disconnected", vars: { index } };
       if (capture && config().devices[capture.slot] === null) capture = null;
       commit();
     },
     view: () => {
+      const t = tr();
       const conflicts = ui.conflicts();
       const conflictNodes: ViewNode[] =
         conflicts.length === 0
@@ -287,8 +300,14 @@ export function createRemapUi(
                   tag: "li",
                   text:
                     conflict.kind === "device"
-                      ? `${describeDevice(conflict.device)} assigned to slots ${conflict.slots.join(", ")}`
-                      : `${describeBinding(conflict.binding)} bound to ${conflict.buttons.join(", ")}`,
+                      ? t("remap.conflictDevice", {
+                          device: describeDevice(conflict.device, t),
+                          slots: conflict.slots.join(", "),
+                        })
+                      : t("remap.conflictBinding", {
+                          binding: describeBinding(conflict.binding, t),
+                          buttons: conflict.buttons.join(", "),
+                        }),
                 })),
               },
             ];
@@ -297,7 +316,7 @@ export function createRemapUi(
             {
               tag: "p",
               className: "capture",
-              text: `press a control to bind ${capture.button} on P${capture.slot + 1}`,
+              text: t("remap.capture", { button: capture.button, slot: capture.slot + 1 }),
             },
           ]
         : [];
@@ -305,16 +324,8 @@ export function createRemapUi(
         tag: "div",
         className: "remap",
         children: [
-          {
-            tag: "p",
-            className: "help",
-            text:
-              "Online, each browser is one player. Keyboard and gamepad work " +
-              "together. Coin: key 5 or pad Select; start: key 1 or pad Start. " +
-              "To fix a pad whose buttons/axes differ: click 'rebind', then press " +
-              "that control on the pad (or key) to capture it.",
-          },
-          { tag: "p", className: "status", text: status },
+          { tag: "p", className: "help", text: t("remap.help") },
+          { tag: "p", className: "status", text: ui.status() },
           ...captureNode,
           ...conflictNodes,
           ...players(),

@@ -42,6 +42,20 @@ export interface TouchGameState {
   holdFire?: boolean;
 }
 
+/**
+ * What a second finger does, per game: a `touch.second.*` dictionary key the
+ * view resolves through its translator, so the hint stays in the page's
+ * language.
+ */
+export type TouchSecond =
+  | "bomb"
+  | "grenade"
+  | "tailGun"
+  | "groundBomb"
+  | "grenadeUp"
+  | "jump"
+  | "grenadeTank";
+
 export interface TouchGameMap {
   picture: Bounds;
   /** Width by height of the picture as MAME shows it; 3/4 if not given. */
@@ -53,7 +67,7 @@ export interface TouchGameMap {
   /** What belongs to player 1, so that the enemies can be slower. */
   player?: PlayerMemory;
   /** What a second finger does, for the hint; not every game has a second button. */
-  second?: string;
+  second?: TouchSecond;
   /** The most the ship moves in one frame, in picture pixels; 2 if not given. */
   step?: number;
   /** This close to the target counts as there; 1 if not given. */
@@ -156,7 +170,7 @@ const RAIDEN: TouchGameMap = {
   picture: { left: 0, right: 224, top: 0, bottom: 256 },
   reach: { left: 12, right: 212, top: 24, bottom: 240 },
   player: { ram: { addr: 0, size: 0x7000 }, sprites: { addr: 0x7000, size: 0x1000 }, keep: keepPlayer },
-  second: "for a bomb",
+  second: "bomb",
   read(core, slot) {
     const record = RECORDS + slot * RECORD_SIZE;
     // Bit 0 of the flags: the player is in the game. The demo has players too, but
@@ -218,7 +232,7 @@ const RAIDEN2: TouchGameMap = {
   },
   picture: { left: 0, right: 240, top: 0, bottom: 320 },
   reach: { left: 14, right: 226, top: 46, bottom: 300 },
-  second: "for a bomb",
+  second: "bomb",
   read(core, slot) {
     // The first ship in the air has the first record; byte 0x10 says whose it is.
     const record = [0xd6c, 0xe4c].find(
@@ -268,7 +282,7 @@ const TWIN_COBRA: TouchGameMap = {
   },
   picture: { left: 0, right: 240, top: 0, bottom: 320 },
   reach: { left: 14, right: 226, top: 30, bottom: 300 },
-  second: "for a bomb",
+  second: "bomb",
   step: 2.4,
   near: 1.5,
   read(core, slot) {
@@ -297,7 +311,7 @@ const TWIN_COBRA: TouchGameMap = {
 const JACKAL: TouchGameMap = {
   picture: { left: 0, right: 224, top: 0, bottom: 240 },
   reach: { left: 14, right: 210, top: 30, bottom: 226 },
-  second: "for a grenade",
+  second: "grenade",
   pair: true,
   read(core, slot) {
     const record = 0xad8 + slot * 0x78;
@@ -345,7 +359,7 @@ const GEMINI_WING: TouchGameMap = {
   },
   picture: { left: 0, right: 224, top: 0, bottom: 256 },
   reach: { left: 14, right: 210, top: 40, bottom: 224 },
-  second: "to fire a gun from your tail",
+  second: "tailGun",
   near: 1.5,
   read(core, slot) {
     // Step 7 is a game; the demo is step 4.
@@ -368,7 +382,7 @@ const TIGER_HELI: TouchGameMap = {
   picture: { left: 0, right: 240, top: 0, bottom: 280 },
   aspect: 0.79,
   reach: { left: 14, right: 226, top: 30, bottom: 262 },
-  second: "for a bomb",
+  second: "bomb",
   step: 1.8,
   slowStick: true,
   turns: true,
@@ -422,7 +436,7 @@ const BEE_SIZE = 0x300;
 const TWINBEE: TouchGameMap = {
   picture: { left: 0, right: 224, top: 0, bottom: 256 },
   reach: { left: 10, right: 214, top: 40, bottom: 248 },
-  second: "to bomb the ground",
+  second: "groundBomb",
   slowStick: true,
   turns: true,
   doubleTap: true,
@@ -490,7 +504,7 @@ const TANK_FORCE: TouchGameMap = {
 const COMMANDO: TouchGameMap = {
   picture: { left: 0, right: 224, top: 0, bottom: 256 },
   reach: { left: 0, right: 224, top: 0, bottom: 256 },
-  second: "to throw a grenade up the screen",
+  second: "grenadeUp",
   turns: true,
   doubleTap: true,
   stick: 8,
@@ -525,7 +539,7 @@ const RYGAR: TouchGameMap = {
   picture: { left: 0, right: 256, top: 0, bottom: 224 },
   reach: { left: 0, right: 256, top: 0, bottom: 224 },
   aspect: 4 / 3,
-  second: "to jump",
+  second: "jump",
   turns: true,
   doubleTap: true,
   stick: 8,
@@ -567,7 +581,7 @@ const GUERRILLA_WAR: TouchGameMap = {
   // It has 400 lines, but the finger needs pixels as high as they are wide.
   picture: { left: 0, right: 224, top: 0, bottom: 299 },
   reach: { left: 0, right: 224, top: 0, bottom: 299 },
-  second: "to throw a grenade, or to get in or out of a tank",
+  second: "grenadeTank",
   pair: true,
   coinPays: [1, 2],
   doubleTap: true,
