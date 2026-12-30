@@ -179,3 +179,96 @@ describe("action controls", () => {
     }
   });
 });
+
+describe("a stick with four directions", () => {
+  const { up, down, left, right } = BUTTON_BITS;
+  const setup = (sensitivity = 1) => {
+    const controls = createActionControls({
+      reach: { left: 0, right: 288, top: 0, bottom: 224 },
+      settings: () => ({ sensitivity, speed: 0.3 }),
+      fourWay: true,
+    });
+    return {
+      controls,
+      /** The first finger goes here; what the stick holds then. */
+      to: (x: number, y: number): number => {
+        controls.move(1, { x, y });
+        return controls.steer(null, 0);
+      },
+      land: (x = 100, y = 300) => controls.down(1, { x, y }, 1000),
+    };
+  };
+
+  it("holds one direction until the finger lifts, without a ship", () => {
+    const g = setup();
+    g.land();
+    expect(g.to(104, 300)).toBe(0);
+    expect(g.to(108, 303)).toBe(right);
+    for (let i = 0; i < 30; i += 1) expect(g.controls.steer(null, i)).toBe(right);
+    g.controls.up(1, 2000);
+    expect(g.controls.steer(null, 0)).toBe(0);
+  });
+
+  it("knows all four, and never two at once", () => {
+    for (const [x, y, wanted] of [[0, -9, up], [2, 9, down], [-9, 3, left], [9, 8, right]] as const) {
+      const g = setup();
+      g.land();
+      expect(g.to(100 + x, 300 + y)).toBe(wanted);
+    }
+  });
+
+  it("does not flutter on the diagonal", () => {
+    const g = setup();
+    g.land();
+    expect(g.to(108, 300)).toBe(right);
+    expect(g.to(107, 307.5)).toBe(right);
+    expect(g.to(106, 308)).toBe(down);
+    expect(g.to(107.5, 307)).toBe(down);
+  });
+
+  it("lets go near the middle, and does not flutter there either", () => {
+    const g = setup();
+    g.land();
+    expect(g.to(106, 300)).toBe(right);
+    expect(g.to(104, 300)).toBe(right);
+    expect(g.to(102, 300)).toBe(0);
+    expect(g.to(104, 300)).toBe(0);
+  });
+
+  it("follows a finger that goes far, so that it turns at once", () => {
+    const g = setup();
+    g.land();
+    for (let x = 100; x <= 220; x += 4) g.to(x, 300);
+    // The middle is 12 behind the finger, not 120.
+    expect(g.to(220, 284)).toBe(up);
+    expect(g.to(200, 284)).toBe(left);
+  });
+
+  it("needs less travel with a higher sensitivity", () => {
+    const g = setup(2);
+    g.land();
+    expect(g.to(103, 300)).toBe(right);
+  });
+
+  it("drives on under a second finger, which does not take over", () => {
+    const g = setup();
+    g.land();
+    expect(g.to(100, 290)).toBe(up);
+    g.controls.down(2, { x: 200, y: 300 }, 1100);
+    g.controls.move(2, { x: 150, y: 300 });
+    expect(g.controls.steer(null, 0)).toBe(up);
+    g.controls.up(1, 2000);
+    g.controls.move(2, { x: 100, y: 300 });
+    expect(g.controls.steer(null, 0)).toBe(0);
+  });
+
+  it("still turns the fire off with a double tap", () => {
+    const { controls } = setup();
+    for (const at of [1000, 1200]) {
+      controls.down(1, { x: 50, y: 300 }, at);
+      expect(controls.steer(null, at)).toBe(0);
+      controls.up(1, at + 70);
+    }
+    expect(controls.firing()).toBe(false);
+  });
+});

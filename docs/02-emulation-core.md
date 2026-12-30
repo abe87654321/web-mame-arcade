@@ -142,7 +142,7 @@ the check.
 
 ## Touch controls (T76)
 A game with `controls: "phone"` in the catalogue (Raiden, Raiden II, Twin Cobra, Jackal, Gemini
-Wing, Tiger-Heli, Gridlee, TwinBee) opens the touch page when the device's main pointer is a
+Wing, Tiger-Heli, Gridlee, TwinBee, Tank Force) opens the touch page when the device's main pointer is a
 finger, alone and in an online match. A computer keeps the usual controls, so the two can play together. The core and
 ROM are the same.
 - `input/touch.ts` turns fingers into directions and bombs: drag moves the ship by the distance the finger moves, a
@@ -184,6 +184,14 @@ ROM are the same.
   play at once. After a game it waits up to a minute for names; the controls tap button 1 through that. When a player
   has lost the last life and the partner has one to spare, Start in the Config menu takes it. The machine warms up for
   about 45 seconds before it takes a coin, and the controls try the coin until then.
+- Tank Force (T85) also sets `fourWay`: the first finger is a stick with four directions, held from where the finger
+  landed until it lifts, so nothing has to know where the tank is. The stick's middle follows a finger that goes further
+  than 12 game pixels, so a turn takes little travel. The game lines a tank up with its 8 pixel grid when it turns.
+- Tank Force's work RAM is read through the bank chip (`:c117`), because the CPUs see it only behind handlers. A round, its
+  results and the map before the next one are different steps of the program and all count as playing; otherwise auto
+  continue would pay after every round. No button is pressed outside a round, because fire skips the results and
+  shortens the countdown to continue. Each player pays one coin and can join a round that is running. Holding button 1
+  fires once here too.
 - A game that starts up fills its memory with test patterns. The controls wait until its credits stand still.
 
 ## Browser wrapper (`web/src/core/`)

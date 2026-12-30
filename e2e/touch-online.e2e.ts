@@ -5,6 +5,7 @@
  *
  * Needs the built cores and the ROMs (both gitignored); a game without them is
  * skipped, as in CI. Run: pnpm --filter @wma/e2e test:e2e touch-online.e2e.ts
+ * Tank Force is driven, not flown, and has its own tests in touch-tank.e2e.ts.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -46,7 +47,7 @@ const PLANS: Record<
 const near = (value: number, wanted: number): void =>
   expect(Math.abs(value - wanted)).toBeLessThanOrEqual(4);
 
-for (const { driver, coreVersion } of games.filter((game) => game.controls === "phone"))
+for (const { driver, coreVersion } of games.filter((game) => PLANS[game.driver]))
 for (const phoneSlot of [1, 0]) {
   test(`${driver} online: a phone is player ${phoneSlot + 1} against a computer`, async ({ browser }) => {
     test.setTimeout(300_000);

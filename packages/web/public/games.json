@@ -136,6 +136,7 @@
   },
   {
     "driver": "tankfrce",
+    "controls": "phone",
     "title": "Tank Force",
     "genre": "Tank battle",
     "art": "tank",

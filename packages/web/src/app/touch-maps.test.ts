@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BUTTON_BITS } from "../input/buttons";
 import { createTouchControls } from "../input/touch";
 import { createGameControls, createTouchMatchPlayer, type TouchPhase } from "./touch-game";
-import { TOUCH_GAMES } from "./touch-maps";
+import { TOUCH_GAMES, type TouchGameMap } from "./touch-maps";
 
 /** A core whose memory is 0 but for these bytes. */
 const core = (memory: Record<number, number[]>) => {
@@ -75,7 +75,41 @@ const GAMES = {
     state: { playing: true, ship: { x: 136, y: 171.25 }, credits: 2, step: 1.25 },
     over: 0x1e983,
   },
+  tankfrce: {
+    slot: 1,
+    memory: { 0x2fc277: [4, 0xa], 0x2fc297: [0x82, 0x81], 0x2fc241: [3] },
+    state: { playing: true, ship: null, drives: true, credits: 3 },
+    over: 0x2fc277,
+  },
 } as const;
+
+/** Plays one seat of a match of this game, whose memory a test sets. */
+const playerOf =
+  (map: TouchGameMap) =>
+  (slot: number, memory: Record<number, number[]>, auto = false) => {
+    const machine = core(memory);
+    const seen: { phase: TouchPhase; missing: number; firing: boolean | undefined }[] = [];
+    let frame = 0;
+    let next: number | null = null;
+    const controls = createGameControls(map, () => ({ sensitivity: 1, speed: 1 }));
+    const player = createTouchMatchPlayer({
+      core: machine,
+      map,
+      controls,
+      slot: () => slot,
+      nextFrame: () => next ?? frame,
+      now: () => frame * 16,
+      autoContinue: () => auto,
+      onChange: (phase, _credits, missing, firing) => seen.push({ phase, missing, firing }),
+    });
+    const run = (frames: number): number[] =>
+      Array.from({ length: frames }, () => player.buttons(frame++, 0));
+    const count = (masks: number[], button: keyof typeof BUTTON_BITS): number =>
+      masks.filter((mask) => mask & BUTTON_BITS[button]).length;
+    const set = (addr: number, ...bytes: number[]): void =>
+      bytes.forEach((byte, i) => machine.ram.set(addr + i, byte));
+    return { controls, player, run, count, set, seen, next: (at: number) => (next = at) };
+  };
 
 describe("touch game maps", () => {
   it.each(Object.entries(GAMES))("reads %s", (driver, { slot, memory, state, over }) => {
@@ -130,30 +164,7 @@ describe("touch game maps", () => {
 
   describe("TwinBee", () => {
     const map = TOUCH_GAMES.twinbee!;
-    const setup = (slot: number, memory: Record<number, number[]>, auto = false) => {
-      const machine = core(memory);
-      const seen: { phase: TouchPhase; missing: number; firing: boolean | undefined }[] = [];
-      let frame = 0;
-      let next: number | null = null;
-      const controls = createGameControls(map, () => ({ sensitivity: 1, speed: 1 }));
-      const player = createTouchMatchPlayer({
-        core: machine,
-        map,
-        controls,
-        slot: () => slot,
-        nextFrame: () => next ?? frame,
-        now: () => frame * 16,
-        autoContinue: () => auto,
-        onChange: (phase, _credits, missing, firing) => seen.push({ phase, missing, firing }),
-      });
-      const run = (frames: number): number[] =>
-        Array.from({ length: frames }, () => player.buttons(frame++, 0));
-      const count = (masks: number[], button: keyof typeof BUTTON_BITS): number =>
-        masks.filter((mask) => mask & BUTTON_BITS[button]).length;
-      const set = (addr: number, ...bytes: number[]): void =>
-        bytes.forEach((byte, i) => machine.ram.set(addr + i, byte));
-      return { controls, player, run, count, set, seen, next: (at: number) => (next = at) };
-    };
+    const setup = playerOf(map);
     const FLYING = GAMES.twinbee.memory as unknown as Record<number, number[]>;
 
     it("does not take the title screen with a credit for a game", () => {
@@ -288,5 +299,68 @@ describe("touch game maps", () => {
     player.start();
     expect(seen.at(-1)).toBe(0);
     expect(run(60).some((mask) => mask & BUTTON_BITS.start)).toBe(true);
+  });
+
+  describe("Tank Force", () => {
+    const setup = playerOf(TOUCH_GAMES.tankfrce!);
+    const ROUND = GAMES.tankfrce.memory as unknown as Record<number, number[]>;
+    const TANK = 0x2fc298;
+
+    it("holds the finger's direction and keeps firing", () => {
+      const g = setup(1, ROUND);
+      g.run(60);
+      g.controls.down(1, { x: 100, y: 200 }, 0);
+      g.controls.move(1, { x: 100, y: 180 });
+      const masks = g.run(40);
+      expect(g.count(masks, "up")).toBe(40);
+      // One shot per press.
+      expect(g.count(masks, "b1")).toBe(20);
+      // A second finger does nothing: the game has one button.
+      g.controls.down(2, { x: 200, y: 200 }, 0);
+      const both = g.run(40);
+      expect(g.count(both, "up")).toBe(40);
+      expect(g.count(both, "b2")).toBe(0);
+    });
+
+    it("presses nothing while there is no tank, and goes on with the next one", () => {
+      const g = setup(1, ROUND);
+      g.run(60);
+      g.controls.down(1, { x: 100, y: 200 }, 0);
+      g.controls.move(1, { x: 120, y: 200 });
+      g.set(TANK, 1);
+      expect(g.run(60).every((mask) => mask === 0)).toBe(true);
+      expect(g.seen.at(-1)!.phase).toBe("playing");
+      g.set(TANK, 0x80);
+      expect(g.count(g.run(20), "right")).toBe(20);
+    });
+
+    it("is still in the game between two rounds, and skips nothing there with fire", () => {
+      const g = setup(1, ROUND, true);
+      g.run(60);
+      for (const step of [[4, 0x16], [6, 6], [8, 6], [4, 0x12], [0x10, 4]]) {
+        g.set(0x2fc277, ...step);
+        expect(g.run(200).every((mask) => mask === 0)).toBe(true);
+        expect(g.seen.at(-1)!.phase).toBe("playing");
+      }
+    });
+
+    it("comes back with one coin while the partner plays on", () => {
+      const g = setup(1, { ...ROUND, 0x2fc241: [0] }, true);
+      g.run(80);
+      g.set(TANK, 0);
+      const coins = g.run(110);
+      expect(g.count(coins, "coin")).toBe(4);
+      g.set(0x2fc241, 1);
+      const after = g.run(100);
+      expect(g.count(after, "start")).toBeGreaterThan(0);
+      expect(g.count(after, "coin")).toBe(0);
+    });
+
+    it("does not take the demo or the title screen for a game", () => {
+      for (const step of [0xe, 2, 0xc, 0xa]) {
+        const machine = core({ ...ROUND, 0x2fc277: [step, 0xa] });
+        expect(TOUCH_GAMES.tankfrce!.read(machine, 1)).toMatchObject({ playing: false });
+      }
+    });
   });
 });

@@ -421,6 +421,12 @@ Each task: read the listed docs only, plan first (Plan agent), then build, then 
   Docs: 02 ("Touch controls"). Depends: T76, T83.
   Test: `pnpm --filter @wma/e2e test:e2e touch -g twinbee` (real core and ROM, emulated phone). Not run: a real phone,
   and a whole first stage.
+- [x] **T85 Tank Force with a finger on a phone** – alone, online and in stream play: drag and hold to drive in four
+  directions, a double tap turns automatic fire off and on. The second of the five games in
+  `docs/superpowers/specs/2026-12-29-one-finger-touch-design.md`. No core was rebuilt.
+  Docs: 02 ("Touch controls"). Depends: T84.
+  Test: `pnpm --filter @wma/e2e test:e2e touch-tank` (real core and ROM, emulated phone). Not run: a real phone, and
+  more than the first round and the start of the second.
 - [ ] **T45 Server-authoritative live emulation (SLO C)** – one authoritative native MAME per match on
   the server: input aggregation with a fixed input delay + jitter buffer, frame capture + hardware
   encode, and LiveKit WebRTC publish; clients send inputs and watch video, so synchronization is

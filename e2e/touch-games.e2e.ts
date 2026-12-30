@@ -6,6 +6,7 @@
  *
  * Needs the built cores and the ROMs (both gitignored); a game without them is
  * skipped, as in CI. Run: pnpm --filter @wma/e2e test:e2e touch-games.e2e.ts
+ * Tank Force is driven, not flown, and has its own tests in touch-tank.e2e.ts.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -69,7 +70,7 @@ async function begin(page: Page, driver: string, coreVersion: string) {
 
 test.use({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
 
-for (const { driver, coreVersion } of games.filter((game) => game.controls === "phone")) {
+for (const { driver, coreVersion } of games.filter((game) => PLANS[game.driver])) {
   test(`${driver}: is played with fingers`, async ({ page }) => {
     test.setTimeout(420_000);
     const plan = PLANS[driver]!;
